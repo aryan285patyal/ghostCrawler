@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Move stages reference</title><link rel="stylesheet" href="../assets/lesson.css"></head><body>
+<header class="band top"><h1>The four stages of a Move</h1><p>From <a href="../lessons/0001-one-move-four-stages.html">lesson 1</a>. File names are inside <code>src/ghostcrawler/</code>.</p></header>
+<main class="band"><div class="scroll"><table>
+<thead><tr><th>Stage</th><th>Question it answers</th><th>When it fails</th><th>Code</th></tr></thead><tbody>
+<tr><td><b>Describe</b></td><td>Is this a sensible request?</td><td>Refused, <code>perform</code> never runs</td><td><code>cli.py</code>, <code>actions.py</code></td></tr>
+<tr><td><b>Check</b></td><td>Is the target on a monitor?</td><td>Refused, pointer stays put</td><td><code>perform.py</code></td></tr>
+<tr><td><b>Glide</b></td><td>Where should the pointer be by now?</td><td>A late update catches up; if Windows rejects the input, the Move fails</td><td><code>perform.py</code>, <code>path.py</code></td></tr>
+<tr><td><b>Confirm</b></td><td>Did it land on the exact pixel?</td><td>Reported as failed, with where it stopped</td><td><code>perform.py</code></td></tr>
+</tbody></table></div>
+<h2 style="margin-top:32px">Around the stages</h2><div class="scroll"><table><tbody>
+<tr><td><code>windows.py</code></td><td>The only code that talks to Windows</td></tr>
+<tr><td><code>backend.py</code></td><td>What any mouse must be able to do, plus the fake one used in tests</td></tr>
+<tr><td><code>geometry.py</code></td><td>Points, monitor areas and coordinate conversion</td></tr>
+<tr><td><code>settings.py</code></td><td>Defaults: 0.5 seconds, 120 updates a second</td></tr>
+</tbody></table></div></main></body></html>

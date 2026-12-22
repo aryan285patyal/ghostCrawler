@@ -1,0 +1,28 @@
+[project]
+name = "ghostcrawler"
+version = "0.1.0"
+description = "Carries out plain-English instructions on a Windows PC with the real mouse and keyboard"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2"]
+
+[project.scripts]
+ghostcrawler = "ghostcrawler.cli:main"
+
+[dependency-groups]
+dev = ["mypy", "pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -m 'not real_pointer'"
+markers = ["real_pointer: moves the real mouse pointer (Windows only); run with -m real_pointer"]
+
+[tool.mypy]
+files = ["src", "tests"]
+strict = true
+# The Win32 code is only checked when the target platform is Windows.
+platform = "win32"

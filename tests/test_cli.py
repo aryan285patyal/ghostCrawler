@@ -69,20 +69,21 @@ def test_negative_duration_is_refused_readably(capsys: pytest.CaptureFixture[str
     assert mouse.moves == []
 
 
-def test_jitter_options_reach_the_move() -> None:
+def test_jitter_and_curve_options_reach_the_move() -> None:
     def widest(*options: str) -> float:
         mouse = FakeMouseBackend(start=Point(0, 0))
         assert main(["mouse", "move", "1000", "500", "--duration", "0.2", *options], mouse) == 0
         return max(abs(point.y * 2 - point.x) / 5**0.5 for point in mouse.moves)
 
-    assert widest("--jitter", "0") <= 1
-    assert widest("--jitter", "30", "--jitter-spacing", "60", "--seed", "4") > 10
+    assert widest("--curve", "0", "--jitter", "0") <= 1
+    assert widest("--curve", "0.2", "--jitter", "0", "--seed", "4") > 10
+    assert widest("--curve", "0", "--jitter", "30", "--jitter-spacing", "60", "--seed", "4") > 10
 
 
 def test_speed_option_reaches_the_move() -> None:
     def early_share(speed: str) -> float:
         mouse = FakeMouseBackend()
-        options = ["--speed", speed, "--duration", "0.4"]
+        options = ["--speed", speed, "--duration", "0.4", "--curve", "0"]
         assert main(["mouse", "move", "1000", "0", *options], mouse) == 0
         # The share of updates spent in the first tenth of the way.
         return sum(point.x < 100 for point in mouse.moves) / len(mouse.moves)

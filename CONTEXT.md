@@ -20,8 +20,12 @@ _Avoid_: step, command
 An **Action** that takes the mouse pointer from where it is to a target point, over a chosen duration.
 _Avoid_: jump, travel
 
+**Curve**:
+The gentle bow of a **Move** to one side of the straight line, by a normally distributed random amount. It never changes where the **Move** ends.
+_Avoid_: arc, bend
+
 **Jitter**:
-Normally distributed random deviation from the straight line of a **Move**. It never changes where the **Move** ends.
+Normally distributed random wandering to either side of a **Move**'s path. It never changes where the **Move** ends.
 _Avoid_: noise, wobble
 
 **Hold**:

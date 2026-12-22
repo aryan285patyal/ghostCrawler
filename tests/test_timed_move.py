@@ -11,7 +11,7 @@ START, TARGET = Point(100, 900), Point(1500, 200)
 def test_timed_move_follows_the_straight_line_without_going_backwards() -> None:
     mouse = FakeMouseBackend(start=START)
 
-    result = perform(MoveAction(x=TARGET.x, y=TARGET.y, duration_s=0.3, jitter_std_px=0), mouse)
+    result = perform(MoveAction(x=TARGET.x, y=TARGET.y, duration_s=0.3, jitter_std_px=0, curve_std=0), mouse)
 
     assert result.ok
     assert result.end == mouse.moves[-1] == TARGET
@@ -37,7 +37,7 @@ def test_constant_speed_is_kept_throughout() -> None:
 
     mouse = TimedMouse()
     began = time.perf_counter()
-    perform(MoveAction(x=1000, y=0, duration_s=0.4, speed="constant"), mouse)
+    perform(MoveAction(x=1000, y=0, duration_s=0.4, speed="constant", curve_std=0), mouse)
 
     assert len(mouse.moves) > 5
     # 1000 px in 0.4 s is 2.5 px per ms. Allow 20 ms for a busy machine.

@@ -25,6 +25,7 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
             y=args.y,
             duration_s=args.duration,
             speed=args.speed,
+            curve_std=args.curve,
             jitter_std_px=args.jitter,
             jitter_spacing_px=args.jitter_spacing,
             seed=args.seed,
@@ -126,10 +127,17 @@ def _add_path_options(command: argparse.ArgumentParser) -> None:
         f"(default: {defaults.speed})",
     )
     command.add_argument(
+        "--curve",
+        type=float,
+        metavar="FRACTION",
+        help="how far the path typically bows to one side, as a fraction of its length; "
+        f"0 turns it off (default: {defaults.curve_std:g})",
+    )
+    command.add_argument(
         "--jitter",
         type=float,
         metavar="PIXELS",
-        help="how far the path typically strays from the straight line; 0 turns Jitter off "
+        help="how far the path typically wanders to either side; 0 turns Jitter off "
         f"(default: {defaults.jitter_std_px:g})",
     )
     command.add_argument(

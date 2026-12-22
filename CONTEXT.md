@@ -40,6 +40,10 @@ _Avoid_: long press, drag
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture
 
+**Sighting**:
+Where a described thing was found in one particular image. It was true when the image was taken, and may not be now.
+_Avoid_: location, detection, coordinates
+
 **Action file**:
 A list of **Actions** written by hand or by a program, carried out in order. Unlike a **Procedure**, nothing says that it achieves a goal.
 _Avoid_: script, macro, sequence

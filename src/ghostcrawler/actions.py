@@ -86,7 +86,8 @@ class HoldAction(BaseModel):
         return None
 
 
-Action = MoveAction | ClickAction | HoldAction
+Action = Annotated[MoveAction | ClickAction | HoldAction, Field(discriminator="type")]
+"""Every kind of Action. A kind added here also works in Action files."""
 
 
 class ActionResult(BaseModel):

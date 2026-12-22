@@ -73,12 +73,16 @@ def _move(
 
 
 def _click(button: Button, hold_s: float, mouse: MouseBackend) -> None:
-    mouse.press(button)
     # Windows would keep the button down even after the program ends, so always release it.
+    # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:
+        mouse.press(button)
         mouse.wait(hold_s)
     finally:
-        mouse.release(button)
+        try:
+            mouse.release(button)
+        except OSError as failure:
+            raise ActionError(f"The {button} button may still be pressed: {failure}") from failure
 
 
 def _follow(

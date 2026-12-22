@@ -9,6 +9,7 @@ from ghostcrawler import (
     Point,
     perform,
 )
+from ghostcrawler.settings import Button
 
 
 def test_click_presses_waits_and_releases_where_the_pointer_is() -> None:
@@ -103,3 +104,27 @@ def test_the_button_is_released_if_the_click_is_interrupted(problem: BaseExcepti
 def test_impossible_clicks_are_refused(fields: dict[str, object], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         ClickAction.model_validate(fields)
+
+
+def test_the_button_is_released_if_interrupted_just_after_the_press() -> None:
+    class InterruptedMouse(FakeMouseBackend):
+        def press(self, button: Button) -> None:
+            super().press(button)
+            raise KeyboardInterrupt
+
+    mouse = InterruptedMouse()
+
+    with pytest.raises(KeyboardInterrupt):
+        perform(ClickAction(), mouse)
+
+    assert mouse.calls == [("press", "left"), ("release", "left")]
+
+
+def test_a_failed_release_says_the_button_may_still_be_pressed() -> None:
+    class StuckButton(FakeMouseBackend):
+        def release(self, button: Button) -> None:
+            raise OSError("input refused")
+
+    result = perform(ClickAction(button="right"), StuckButton())
+
+    assert result.error == "The right button may still be pressed: input refused"

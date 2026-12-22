@@ -25,7 +25,7 @@ def test_timed_move_follows_the_straight_line_without_going_backwards() -> None:
     assert progress == sorted(progress)
 
 
-def test_timed_move_has_constant_speed() -> None:
+def test_constant_speed_is_kept_throughout() -> None:
     class TimedMouse(FakeMouseBackend):
         def __init__(self) -> None:
             super().__init__()
@@ -37,7 +37,7 @@ def test_timed_move_has_constant_speed() -> None:
 
     mouse = TimedMouse()
     began = time.perf_counter()
-    perform(MoveAction(x=1000, y=0, duration_s=0.4), mouse)
+    perform(MoveAction(x=1000, y=0, duration_s=0.4, speed="constant"), mouse)
 
     assert len(mouse.moves) > 5
     # 1000 px in 0.4 s is 2.5 px per ms. Allow 20 ms for a busy machine.

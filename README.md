@@ -18,7 +18,7 @@ Print where the pointer is now, as `X Y`. Hover over something first to find the
 uv run ghostcrawler mouse position
 ```
 
-Move the pointer to a coordinate, close to a straight line at constant speed:
+Move the pointer to a coordinate, close to a straight line:
 
 ```powershell
 uv run ghostcrawler mouse move 800 400
@@ -30,6 +30,8 @@ A Move takes 0.5 seconds unless you say otherwise. `--duration 0` goes straight 
 uv run ghostcrawler mouse move 800 400 --duration 1.5
 ```
 
+The pointer speeds up from rest and slows down into the target, as a hand does. `--speed constant` keeps one speed throughout. Either way the Move takes the same time.
+
 Jitter makes the path wander a little to either side of the line. It never changes where the Move ends or how long it takes:
 
 | Option | Meaning | Default |
@@ -38,7 +40,7 @@ Jitter makes the path wander a little to either side of the line. It never chang
 | `--jitter-spacing` | distance between random offsets, in pixels; larger is a gentler wander, smaller is shakier | 40 |
 | `--seed` | any whole number; the same one repeats the same path | different every time |
 
-To tune these by eye, save a picture of five sample paths. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`:
+To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`:
 
 ```powershell
 uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80
@@ -55,7 +57,7 @@ result = perform(MoveAction(x=800, y=400, duration_s=1.5))
 print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
 
-Leave out `duration_s` to use the default. The Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
+Leave out `duration_s` to use the default. The speed is `speed`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
 ## Develop
 

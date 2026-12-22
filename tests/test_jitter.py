@@ -11,7 +11,7 @@ STEPS = [step / 500 for step in range(501)]
 
 
 def jitter(std_px: float, spacing_px: float = 40) -> MouseSettings:
-    return MouseSettings(jitter_std_px=std_px, jitter_spacing_px=spacing_px)
+    return MouseSettings(jitter_std_px=std_px, jitter_spacing_px=spacing_px, speed="constant")
 
 
 def test_no_jitter_is_exactly_the_straight_line() -> None:

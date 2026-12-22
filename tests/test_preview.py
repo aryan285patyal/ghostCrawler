@@ -40,6 +40,20 @@ def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:
     assert a != c
 
 
+def test_preview_shows_the_speed(tmp_path: Path) -> None:
+    line = ("0", "0", "600", "0", "--seed", "1", "--jitter", "0")
+    preview(tmp_path / "natural", *line)
+    preview(tmp_path / "constant", *line, "--speed", "constant")
+
+    def marks_near_start(name: str) -> int:
+        with Image.open(tmp_path / name) as image:
+            # Marks are the only black pixels below the caption.
+            strip = image.crop((40, 24, 130, image.height)).convert("L")
+            return sum(strip.histogram()[:10])
+
+    assert marks_near_start("natural") > marks_near_start("constant") > 0
+
+
 @pytest.mark.parametrize(
     "line", [("-500", "-300", "-900", "200"), ("5", "5", "5", "5"), ("5", "5", "6", "5")]
 )

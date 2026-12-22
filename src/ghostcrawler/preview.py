@@ -16,6 +16,7 @@ MAX_LENGTH_PX = 20_000
 MAX_PIXELS = 60_000_000
 MARGIN_PX = 30
 CAPTION_PX = 24
+TIME_MARKS = 20
 
 
 class PreviewError(Exception):
@@ -29,6 +30,7 @@ def save_preview(
 
     The samples are drawn side by side, each over the straight line it strays from. With a
     seed, the first is the path that seed gives and the others use the seeds after it.
+    Black marks are equal steps of time, so they are further apart where the pointer is faster.
     """
     target = Point(action.x, action.y)
     across, down = target.x - start.x, target.y - start.y
@@ -40,7 +42,8 @@ def save_preview(
     aside = (-down / length, across / length) if length else (0.0, 1.0)
     gap = 40 + 6 * settings.jitter_std_px
     first_seed = random.randrange(2**32) if action.seed is None else action.seed
-    steps = max(1, math.ceil(length))
+    # Enough steps not to skip pixels, as the pointer can move at almost twice its average speed.
+    steps = TIME_MARKS * max(1, math.ceil(2 * length / TIME_MARKS))
 
     lines: list[list[tuple[float, float]]] = []
     paths: list[list[tuple[float, float]]] = []
@@ -56,16 +59,19 @@ def save_preview(
     size = (math.ceil(max(xs) + MARGIN_PX - left), math.ceil(max(ys) + MARGIN_PX - top))
     if size[0] * size[1] > MAX_PIXELS:
         raise PreviewError("The preview would be too big to draw at actual size")
-    image = Image.new("RGB", (max(size[0], 420), size[1]), "white")
+    image = Image.new("RGB", (max(size[0], 620), size[1]), "white")
     draw = ImageDraw.Draw(image)
     caption = (
-        f"{SAMPLES} samples at actual size. Jitter {settings.jitter_std_px:g} px, "
+        f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
+        f"Speed {settings.speed}, Jitter {settings.jitter_std_px:g} px, "
         f"spacing {settings.jitter_spacing_px:g} px"
     )
     draw.text((10, 8), caption, fill="black")
     for line, points_drawn in zip(lines, paths, strict=True):
         draw.line([(x - left, y - top) for x, y in line], fill="#c4c4c4")
         draw.line([(x - left, y - top) for x, y in points_drawn], fill="#0a4fd0", width=2)
+        for x, y in points_drawn[:: steps // TIME_MARKS]:
+            draw.ellipse((x - left - 2, y - top - 2, x - left + 2, y - top + 2), fill="black")
         for (x, y), colour in zip(line, ("#1a7f37", "#cf222e"), strict=True):
             draw.ellipse((x - left - 4, y - top - 4, x - left + 4, y - top + 4), fill=colour)
     image.save(output, "PNG")

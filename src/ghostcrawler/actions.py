@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from ghostcrawler.geometry import Point
-from ghostcrawler.settings import JitterSpacing, JitterStd, MouseSettings, Seconds
+from ghostcrawler.settings import JitterSpacing, JitterStd, MouseSettings, Seconds, Speed
 
 
 class MoveAction(BaseModel):
@@ -20,6 +20,7 @@ class MoveAction(BaseModel):
     x: int
     y: int
     duration_s: Seconds | None = None
+    speed: Speed | None = None
     jitter_std_px: JitterStd | None = None
     jitter_spacing_px: JitterSpacing | None = None
     seed: int | None = None

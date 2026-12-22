@@ -90,3 +90,26 @@ class PathMouse(FakeMouseBackend):
 
     def widest(self) -> float:
         return max(abs(point.y * 2 - point.x) / 5**0.5 for point in self.moves)
+
+
+def test_speed_option_reaches_the_move() -> None:
+    def early_share(speed: str) -> float:
+        mouse = FakeMouseBackend()
+        options = ["--speed", speed, "--duration", "0.4"]
+        assert main(["mouse", "move", "1000", "0", *options], mouse) == 0
+        # The share of updates spent in the first tenth of the way.
+        return sum(point.x < 100 for point in mouse.moves) / len(mouse.moves)
+
+    assert early_share("constant") < 0.15
+    assert early_share("natural") > 0.18
+
+
+def test_unknown_speed_is_refused_and_lists_the_valid_ones(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main(["mouse", "move", "800", "400", "--speed", "warp"], FakeMouseBackend())
+
+    assert stopped.value.code != 0
+    error = capsys.readouterr().err
+    assert "natural" in error and "constant" in error

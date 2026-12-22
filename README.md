@@ -71,6 +71,18 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
+## Confirm that it works
+
+```powershell
+uv run ghostcrawler bench
+```
+
+This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 25 seconds. The page goes full screen and GhostCrawler Moves and Clicks on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
+
+The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
+
+The page can only tell positions apart to about one of its own pixels, so at 225% scaling it confirms a landing to about 3 physical pixels. GhostCrawler itself checks for the exact pixel. The bench tests the monitor that the page is on.
+
 ## Develop
 
 ```powershell

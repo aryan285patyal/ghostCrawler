@@ -48,6 +48,10 @@ _Avoid_: script, macro, recipe
 Handing control back to Claude when a **Procedure** no longer matches the screen (the UI changed or something broke), so Claude can re-plan and remap the affected **Actions**.
 _Avoid_: fallback, retry
 
+**Bench**:
+A web page that records the pointer's trail and button presses while **Actions** are carried out on it, to confirm that they did what was asked.
+_Avoid_: test page, harness
+
 ## Relationships
 
 - An **Instruction** is achieved either by Claude planning fresh **Actions** or by replaying a matching **Procedure**

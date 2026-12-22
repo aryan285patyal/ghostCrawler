@@ -17,6 +17,8 @@ from ghostcrawler.settings import Button, MouseSettings, Speed
 
 def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.section == "bench":
+        return _bench(mouse, args.output)
     if args.command == "position":
         return _position(mouse)
     try:
@@ -45,6 +47,28 @@ def _shared_fields(args: argparse.Namespace) -> dict[str, Any]:
         "jitter_spacing_px": args.jitter_spacing,
         "seed": args.seed,
     }
+
+
+def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
+    from ghostcrawler.bench import BenchError, run_bench
+
+    try:
+        report = run_bench(mouse)
+        if output:
+            output.write_text(report.model_dump_json(indent=1), encoding="utf-8")
+    except KeyboardInterrupt:
+        return _fail("Stopped")
+    except (BenchError, OSError) as failure:
+        return _fail(str(failure))
+    for check in report.checks:
+        print(f"{check.status.upper()}  {check.name}")
+        for ok, detail in check.findings:
+            print(f"      {'' if ok else 'WRONG: '}{detail}")
+    passed = sum(check.status == "pass" for check in report.checks)
+    print(f"{passed} of {len(report.checks)} checks passed")
+    if output:
+        print(f"Saved {output.resolve()}")
+    return 0 if report.ok else 1
 
 
 def _position(mouse: MouseBackend | None) -> int:
@@ -94,6 +118,18 @@ def _fail(message: str) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ghostcrawler")
     sections = parser.add_subparsers(dest="section", required=True)
+    bench = sections.add_parser(
+        "bench",
+        help="confirm that Moves and Clicks work, using a web page that watches the mouse",
+        description="Opens a web page and carries out checks on it with the real mouse. "
+        "The exit code is 0 only if every check passes.",
+    )
+    bench.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="also save everything the page recorded as JSON, replacing any file there",
+    )
     mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
     commands = mouse.add_subparsers(dest="command", required=True)
     commands.add_parser("position", help="print the pointer's coordinates")

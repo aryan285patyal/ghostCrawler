@@ -1,0 +1,121 @@
+"""Decides from what the page saw whether an Action did what was asked."""
+
+import math
+from dataclasses import dataclass
+from typing import Literal, NamedTuple
+
+from pydantic import BaseModel
+
+from ghostcrawler.geometry import Point
+from ghostcrawler.settings import Button
+
+HOLD_TOLERANCE_S = 0.05
+
+
+class PageEvent(BaseModel):
+    """One thing the page saw the mouse do, in page pixels and milliseconds."""
+
+    kind: Literal["move", "down", "up"]
+    x: float
+    y: float
+    t: float
+    button: str | None = None
+    section: str | None = None
+    """The named part of the page it happened in."""
+
+
+class Finding(NamedTuple):
+    ok: bool
+    detail: str
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What the page saw during one check, with positions in physical pixels."""
+
+    events: list[PageEvent]
+    start: Point
+    target: Point
+    tolerance: float
+
+    @property
+    def trail(self) -> list[PageEvent]:
+        return [event for event in self.events if event.kind == "move"]
+
+    def landed(self) -> Finding:
+        if not self.trail:
+            return Finding(False, "the page saw no movement")
+        off = self._off_target(self.trail[-1])
+        return Finding(off <= self.tolerance, f"landed {off:.1f} px from the target")
+
+    def stayed_still(self) -> Finding:
+        return Finding(not self.trail, "the pointer moved" if self.trail else "did not move")
+
+    def took(self, asked_s: float) -> Finding:
+        if len(self.trail) < 2:
+            return Finding(False, "too little movement to time")
+        # The first and last pixels of a natural Move are slow, so the page sees a bit less.
+        seen = (self.trail[-1].t - self.trail[0].t) / 1000
+        ok = 0.8 * asked_s <= seen <= asked_s + 0.1
+        return Finding(ok, f"moved for {seen:.2f} s of {asked_s:g} s")
+
+    def went_straight(self) -> Finding:
+        return self._strayed(straight=True)
+
+    def wandered(self) -> Finding:
+        return self._strayed(straight=False)
+
+    def _strayed(self, straight: bool) -> Finding:
+        if not self.trail:
+            return Finding(False, "the page saw no movement")
+        widest = max(abs(self._along_and_aside(event)[1]) for event in self.trail)
+        detail = f"strayed up to {widest:.0f} px from the straight line"
+        return Finding((widest <= self.tolerance) == straight, detail)
+
+    def kept_constant_speed(self, asked_s: float) -> Finding:
+        return self._covered_early(asked_s, 0.14, 0.26)
+
+    def sped_up_from_rest(self, asked_s: float) -> Finding:
+        return self._covered_early(asked_s, 0.0, 0.12)
+
+    def _covered_early(self, asked_s: float, least: float, most: float) -> Finding:
+        """How far it got in the first fifth of the time: 6% if natural, 20% if constant."""
+        if len(self.trail) < 2:
+            return Finding(False, "too little movement to judge the speed")
+        # Counted back from the end, because the first pixels may be too slow to be seen.
+        fifth = self.trail[-1].t - 0.8 * asked_s * 1000
+        early = [event for event in self.trail if event.t <= fifth]
+        covered = self._along_and_aside(early[-1])[0] if early else 0.0
+        detail = f"covered {covered:.0%} of the way in the first fifth of the time"
+        return Finding(least <= covered <= most, detail)
+
+    def clicked(self, button: Button, section: str, hold_s: float) -> list[Finding]:
+        presses = [event for event in self.events if event.kind != "move"]
+        if [event.kind for event in presses] != ["down", "up"]:
+            kinds = ", ".join(event.kind for event in presses) or "nothing"
+            return [Finding(False, f"expected one press and release, saw {kinds}")]
+        down, up = presses
+        held = (up.t - down.t) / 1000
+        off = self._off_target(down)
+        return [
+            Finding(down.button == up.button == button, f"{down.button} button"),
+            Finding(down.section == section, f"pressed in section: {down.section or 'none'}"),
+            Finding(off <= self.tolerance, f"pressed {off:.1f} px from the target"),
+            Finding(
+                abs(held - hold_s) <= HOLD_TOLERANCE_S, f"held for {held:.2f} s of {hold_s:g} s"
+            ),
+        ]
+
+    def pressed_nothing(self) -> Finding:
+        count = sum(event.kind == "down" for event in self.events)
+        return Finding(not count, f"{count} unexpected presses" if count else "no buttons pressed")
+
+    def _off_target(self, event: PageEvent) -> float:
+        return max(abs(event.x - self.target.x), abs(event.y - self.target.y))
+
+    def _along_and_aside(self, event: PageEvent) -> tuple[float, float]:
+        """The fraction of the straight line covered, and pixels to the side of it."""
+        dx, dy = self.target.x - self.start.x, self.target.y - self.start.y
+        length = math.hypot(dx, dy) or 1.0
+        x, y = event.x - self.start.x, event.y - self.start.y
+        return (x * dx + y * dy) / length**2, (y * dx - x * dy) / length

@@ -47,6 +47,20 @@ To tune these by eye, save a picture of five sample paths, with a mark at every 
 uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80
 ```
 
+A Move can trace a Figure part-way, then carry on to the target:
+
+```powershell
+uv run ghostcrawler mouse move 1200 500 --figure circle --duration 3
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--figure` | `circle`, `triangle`, `none`, or `random` for a different one each time | none |
+| `--figure-size` | how wide it is, in pixels | 100 |
+| `--figure-at` | how far along to trace it, from 0 to 1 | random, 0.2 to 0.8 |
+
+The Move still takes the same time, so the pointer moves faster to fit the Figure in. If there is no room for the Figure on one side of the path, it goes on the other. If there is none on either, the Move is refused and the pointer stays where it is. `mouse preview` shows Figures too, and with `--hold left` a drawing app draws them.
+
 Click where the pointer is, or move somewhere and click there:
 
 ```powershell
@@ -98,10 +112,10 @@ Each Action has a `type` and its own fields, and any that are left out use the d
 - `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
 - `hold` needs `hold_s`, and can have `button`.
-- `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px` and `seed`.
+- `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px`, `figure`, `figure_size_px`, `figure_at` and `seed`.
 - All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
 
-The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `for result in perform_all(actions):`, which carries out each Action as the loop reaches it.
+The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. Only whether a Figure fits is left until its Move, because that depends on where the pointer is. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `for result in perform_all(actions):`, which carries out each Action as the loop reaches it.
 
 Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
 
@@ -114,7 +128,7 @@ result = perform(MoveAction(x=800, y=400, duration_s=1.5))
 print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
 
-Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
+Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
 ## Confirm that it works
 

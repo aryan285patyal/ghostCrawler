@@ -176,3 +176,12 @@ def test_every_action_command_can_wait(command: str) -> None:
     assert main(arguments, mouse) == 0
     assert mouse.calls[0] == ("wait", 2)
     assert mouse.calls[-1] == ("wait", 1)
+
+
+def test_a_move_command_traces_a_figure() -> None:
+    mouse = FakeMouseBackend(start=Point(100, 500))
+    options = "--duration 0.3 --curve 0 --jitter 0 --figure circle --figure-size 200 --figure-at 0.5"
+
+    assert main(["mouse", "move", "1100", "500", *options.split()], mouse) == 0
+    assert max(at.y for at in mouse.moves) > 650
+    assert mouse.moves[-1] == Point(1100, 500)

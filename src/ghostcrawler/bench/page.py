@@ -24,6 +24,8 @@ class BenchError(Exception):
 class PageMessage(BaseModel):
     """What the page sends, about 25 times a second."""
 
+    tab: str
+    """Different for each browser tab the page is open in."""
     events: list[PageEvent]
     started: bool
     ping: int
@@ -66,12 +68,18 @@ class Page:
         self._reply = _View(ping=self._ping, **view).model_dump_json().encode()
 
     def receive(self, message: PageMessage) -> bytes:
+        # The tab where Start was pressed is the one to watch.
+        if self.latest is None and message.started:
+            self.latest = message
+        elif self.latest and message.tab == self.latest.tab:
+            self.latest = message
+        else:
+            return self._reply
         self.events += message.events
-        self.latest = message
         return self._reply
 
     def wait_for_start(self) -> None:
-        while not (self.latest and self.latest.started):
+        while self.latest is None:
             time.sleep(0.05)
 
     def catch_up(self, view: dict[str, Any] | None = None) -> PageMessage:

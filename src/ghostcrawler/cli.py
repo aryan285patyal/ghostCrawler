@@ -54,8 +54,6 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
 
     try:
         report = run_bench(mouse)
-        if output:
-            output.write_text(report.model_dump_json(indent=1), encoding="utf-8")
     except KeyboardInterrupt:
         return _fail("Stopped")
     except (BenchError, OSError) as failure:
@@ -67,6 +65,10 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
     passed = sum(check.status == "pass" for check in report.checks)
     print(f"{passed} of {len(report.checks)} checks passed")
     if output:
+        try:
+            output.write_text(report.model_dump_json(indent=1), encoding="utf-8")
+        except OSError as failure:
+            return _fail(str(failure))
         print(f"Saved {output.resolve()}")
     return 0 if report.ok else 1
 

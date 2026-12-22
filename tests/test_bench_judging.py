@@ -1,6 +1,7 @@
 import pytest
 
-from ghostcrawler import MouseSettings, Point
+from ghostcrawler import ActionResult, FakeMouseBackend, MouseSettings, MoveAction, Point, perform
+from ghostcrawler.bench.checks import CHECKS
 from ghostcrawler.bench.judging import PageEvent, Seen
 from ghostcrawler.path import plan_path
 
@@ -48,11 +49,12 @@ def test_time(took_s: float, ok: bool) -> None:
 def test_route_and_speed_tell_human_from_robotic() -> None:
     human, robotic = seen_move(HUMAN), seen_move(ROBOTIC)
 
-    assert human.wandered().ok and not robotic.wandered().ok
+    assert human.curved().ok and not robotic.curved().ok
+    assert not seen_move(MouseSettings(curve_std=0)).curved().ok  # Jitter alone is no Curve.
     assert robotic.went_straight().ok and not human.went_straight().ok
     assert human.sped_up_from_rest(1).ok and not robotic.sped_up_from_rest(1).ok
     assert robotic.kept_constant_speed(1).ok and not human.kept_constant_speed(1).ok
-    for judged in (NOTHING.wandered(), NOTHING.went_straight(), NOTHING.kept_constant_speed(1)):
+    for judged in (NOTHING.curved(), NOTHING.went_straight(), NOTHING.kept_constant_speed(1)):
         assert not judged.ok
 
 
@@ -74,7 +76,7 @@ def test_a_good_click_passes_every_finding() -> None:
         ),
         (seen_click(("down", 0), ("up", 80), button="right"), "right button"),
         (seen_click(("down", 0), ("up", 80), off=12), "pressed 12.0 px from the target"),
-        (seen_click(("down", 0), ("up", 1)), "held for 0.00 s of 0.08 s"),
+        (seen_click(("down", 0), ("up", 1)), "pressed for 0.00 s of 0.08 s"),
     ],
 )
 def test_faulty_clicks_are_caught(seen: Seen, wrong: str) -> None:
@@ -92,4 +94,31 @@ def test_a_click_in_the_wrong_section_is_caught() -> None:
 def test_unwanted_input_is_caught() -> None:
     assert NOTHING.pressed_nothing().ok and NOTHING.stayed_still().ok
     assert not seen_click(("down", 0), ("up", 80)).pressed_nothing().ok
+    assert not seen_click(("up", 80)).pressed_nothing().ok
     assert not seen_move(HUMAN).stayed_still().ok
+
+
+def test_a_move_that_should_take_no_time() -> None:
+    at_once = Seen(seen_move(HUMAN).trail[-1:], START, TARGET, tolerance=3)
+
+    assert at_once.moved_at_once().ok
+    assert not seen_move(HUMAN, asked_s=0.6).moved_at_once().ok
+    assert not NOTHING.moved_at_once().ok
+
+
+def judge(name: str, result: ActionResult) -> list[str]:
+    """What the named check finds wrong when the page saw nothing."""
+    check = next(check for check in CHECKS if check.name == name)
+    return [finding.detail for finding in check.judge(NOTHING, result) if not finding.ok]
+
+
+def test_only_a_refusal_for_the_right_reason_counts() -> None:
+    impossible = MoveAction(x=999_999, y=0, duration_s=0)
+    refusal = perform(impossible, FakeMouseBackend())
+    other = refusal.model_copy(update={"error": "Windows did not accept the mouse input"})
+    accepted = refusal.model_copy(update={"ok": True, "error": None})
+
+    assert judge("Refuse an impossible click", refusal) == []
+    assert judge("Refuse an impossible click", other) == [other.error]
+    assert judge("Refuse an impossible click", accepted) == ["was not refused"]
+    assert judge("Reach the left edge", other)[0] == other.error

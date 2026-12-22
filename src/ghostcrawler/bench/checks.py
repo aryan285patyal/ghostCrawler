@@ -1,4 +1,4 @@
-"""The checks the test bench runs. A new kind of Action needs one more entry in CHECKS."""
+"""The checks the Bench runs. A new kind of Action needs one more entry in CHECKS."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,7 +35,7 @@ def _reported(result: ActionResult) -> Finding:
 
 
 def _refused(seen: Seen, result: ActionResult) -> list[Finding]:
-    refusal = Finding(not result.ok, "was not refused" if result.ok else "refused")
+    refusal = Finding("not on any monitor" in (result.error or ""), result.error or "was not refused")
     return [refusal, seen.stayed_still(), seen.pressed_nothing()]
 
 
@@ -45,7 +45,12 @@ CHECKS = [
         "A Move that takes no time",
         "Move A",
         _move(duration_s=0),
-        lambda seen, result: [_reported(result), seen.landed(), seen.pressed_nothing()],
+        lambda seen, result: [
+            _reported(result),
+            seen.landed(),
+            seen.moved_at_once(),
+            seen.pressed_nothing(),
+        ],
     ),
     Check(
         "Move like a hand",
@@ -56,7 +61,7 @@ CHECKS = [
             _reported(result),
             seen.landed(),
             seen.took(1),
-            seen.wandered(),
+            seen.curved(),
             seen.sped_up_from_rest(1),
             seen.pressed_nothing(),
         ],

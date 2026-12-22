@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from ghostcrawler.actions import ActionResult, ClickAction, MoveAction
+from ghostcrawler.actions import Action, ActionResult
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.bench.checks import CHECKS, Check
 from ghostcrawler.bench.judging import Finding, PageEvent, Seen
@@ -26,7 +26,7 @@ class CheckReport(BaseModel):
     asks: str
     status: Literal["waiting", "running", "pass", "fail"] = "waiting"
     findings: list[Finding] = []
-    action: MoveAction | ClickAction | None = None
+    action: Action | None = None
     result: ActionResult | None = None
     trail: list[PageEvent] = []
     """Everything the page saw during the check, in page pixels."""
@@ -66,8 +66,7 @@ def _run_checks(page: Page, mouse: MouseBackend) -> BenchReport:
     page.show({"phase": "running", "checks": reports, "current": None})
     time.sleep(COUNTDOWN_S)
     message = page.catch_up()
-    pointer = mouse.position()
-    screen = next(monitor for monitor in mouse.monitors() if pointer in monitor)
+    screen = _find_screen(page, message, mouse)
 
     for number, check in enumerate(CHECKS):
         reports[number] = reports[number].model_copy(update={"status": "running"})
@@ -75,7 +74,9 @@ def _run_checks(page: Page, mouse: MouseBackend) -> BenchReport:
         time.sleep(PAUSE_S)
         message = page.catch_up()
         _require_full_screen(message, screen)
-        reports[number] = _run_check(check, message, screen, page, mouse)
+        reports[number] = _run_check(
+            check, reports[number], message, screen, page, mouse
+        )
 
     page.catch_up({"phase": "done", "checks": reports, "current": None})
     return BenchReport(
@@ -84,7 +85,12 @@ def _run_checks(page: Page, mouse: MouseBackend) -> BenchReport:
 
 
 def _run_check(
-    check: Check, message: PageMessage, screen: Area, page: Page, mouse: MouseBackend
+    check: Check,
+    report: CheckReport,
+    message: PageMessage,
+    screen: Area,
+    page: Page,
+    mouse: MouseBackend,
 ) -> CheckReport:
     scale = message.scale
     x, y = message.sections[check.section]
@@ -101,19 +107,48 @@ def _run_check(
         events=[_to_physical(event, screen, scale) for event in trail],
         start=start,
         target=start if action.x is None else aim,
-        # The page only sees whole pixels of its own, which are `scale` physical pixels wide.
-        tolerance=scale + 1,
+        tolerance=_tolerance(scale),
     )
     findings = check.judge(seen, result)
-    return CheckReport(
-        name=check.name,
-        asks=check.asks,
-        status="pass" if all(finding.ok for finding in findings) else "fail",
-        findings=findings,
-        action=action,
-        result=result,
-        trail=trail,
+    return report.model_copy(
+        update={
+            "status": "pass" if all(finding.ok for finding in findings) else "fail",
+            "findings": findings,
+            "action": action,
+            "result": result,
+            "trail": trail,
+        }
     )
+
+
+def _find_screen(page: Page, message: PageMessage, mouse: MouseBackend) -> Area:
+    """The monitor the page fills, confirmed by moving the pointer without clicking.
+
+    Without that, clicks could land on another monitor of the same size.
+    """
+    pointer = mouse.position()
+    screen = next((monitor for monitor in mouse.monitors() if pointer in monitor), None)
+    if screen is None:
+        raise BenchError("The pointer is not on any monitor")
+    _require_full_screen(message, screen)
+    centre = Point(screen.left + screen.width // 2, screen.top + screen.height // 2)
+    # Two points, because the page sees nothing if the pointer is already at the first.
+    for point in (centre, Point(centre.x + 50, centre.y + 50)):
+        mouse.move_to(point)
+        page.catch_up()
+    seen = _to_physical(page.events[-1], screen, message.scale) if page.events else None
+    off = max(abs(seen.x - point.x), abs(seen.y - point.y)) if seen else math.inf
+    if off > _tolerance(message.scale):
+        raise BenchError(
+            "The page did not see the pointer where it was put. "
+            "Leave the pointer on the page's monitor after pressing Start"
+        )
+    return screen
+
+
+def _tolerance(scale: float) -> float:
+    """The page only sees whole pixels of its own, which are `scale` physical pixels wide."""
+    return scale + 1
 
 
 def _to_physical(event: PageEvent, screen: Area, scale: float) -> PageEvent:

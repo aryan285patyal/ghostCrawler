@@ -9,11 +9,16 @@ from pydantic import BaseModel
 from ghostcrawler.geometry import Point
 from ghostcrawler.settings import Button
 
-HOLD_TOLERANCE_S = 0.05
+PRESS_TOLERANCE_S = 0.05
+LEAST_CURVE = 0.03
+"""How far a curved Move must stray, as a fraction of its length. Jitter strays far less."""
 
 
 class PageEvent(BaseModel):
-    """One thing the page saw the mouse do, in page pixels and milliseconds."""
+    """One thing the page saw the mouse do, in page pixels and milliseconds.
+
+    `Seen` holds copies whose positions have been converted to physical pixels.
+    """
 
     kind: Literal["move", "down", "up"]
     x: float
@@ -51,6 +56,12 @@ class Seen:
     def stayed_still(self) -> Finding:
         return Finding(not self.trail, "the pointer moved" if self.trail else "did not move")
 
+    def moved_at_once(self) -> Finding:
+        if not self.trail:
+            return Finding(False, "the page saw no movement")
+        seen = (self.trail[-1].t - self.trail[0].t) / 1000
+        return Finding(seen <= 0.1, f"moved for {seen:.2f} s")
+
     def took(self, asked_s: float) -> Finding:
         if len(self.trail) < 2:
             return Finding(False, "too little movement to time")
@@ -60,17 +71,18 @@ class Seen:
         return Finding(ok, f"moved for {seen:.2f} s of {asked_s:g} s")
 
     def went_straight(self) -> Finding:
-        return self._strayed(straight=True)
+        return self._strayed(0, self.tolerance)
 
-    def wandered(self) -> Finding:
-        return self._strayed(straight=False)
+    def curved(self) -> Finding:
+        length = math.dist((self.start.x, self.start.y), (self.target.x, self.target.y))
+        return self._strayed(LEAST_CURVE * length, math.inf)
 
-    def _strayed(self, straight: bool) -> Finding:
+    def _strayed(self, least: float, most: float) -> Finding:
         if not self.trail:
             return Finding(False, "the page saw no movement")
         widest = max(abs(self._along_and_aside(event)[1]) for event in self.trail)
         detail = f"strayed up to {widest:.0f} px from the straight line"
-        return Finding((widest <= self.tolerance) == straight, detail)
+        return Finding(least <= widest <= most, detail)
 
     def kept_constant_speed(self, asked_s: float) -> Finding:
         return self._covered_early(asked_s, 0.14, 0.26)
@@ -89,26 +101,27 @@ class Seen:
         detail = f"covered {covered:.0%} of the way in the first fifth of the time"
         return Finding(least <= covered <= most, detail)
 
-    def clicked(self, button: Button, section: str, hold_s: float) -> list[Finding]:
+    def clicked(self, button: Button, section: str, asked_s: float) -> list[Finding]:
         presses = [event for event in self.events if event.kind != "move"]
         if [event.kind for event in presses] != ["down", "up"]:
             kinds = ", ".join(event.kind for event in presses) or "nothing"
             return [Finding(False, f"expected one press and release, saw {kinds}")]
         down, up = presses
-        held = (up.t - down.t) / 1000
+        pressed = (up.t - down.t) / 1000
         off = self._off_target(down)
         return [
             Finding(down.button == up.button == button, f"{down.button} button"),
             Finding(down.section == section, f"pressed in section: {down.section or 'none'}"),
             Finding(off <= self.tolerance, f"pressed {off:.1f} px from the target"),
             Finding(
-                abs(held - hold_s) <= HOLD_TOLERANCE_S, f"held for {held:.2f} s of {hold_s:g} s"
+                abs(pressed - asked_s) <= PRESS_TOLERANCE_S,
+                f"pressed for {pressed:.2f} s of {asked_s:g} s",
             ),
         ]
 
     def pressed_nothing(self) -> Finding:
-        count = sum(event.kind == "down" for event in self.events)
-        return Finding(not count, f"{count} unexpected presses" if count else "no buttons pressed")
+        kinds = ", ".join(event.kind for event in self.events if event.kind != "move")
+        return Finding(not kinds, f"unexpected: {kinds}" if kinds else "no buttons pressed")
 
     def _off_target(self, event: PageEvent) -> float:
         return max(abs(event.x - self.target.x), abs(event.y - self.target.y))

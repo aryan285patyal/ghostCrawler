@@ -14,6 +14,7 @@ from ghostcrawler import Area, FakeMouseBackend, Point
 from ghostcrawler.bench import page as bench_page
 from ghostcrawler.bench import run as bench_run
 from ghostcrawler.bench.checks import CHECKS
+from ghostcrawler.bench.judging import PageEvent
 from ghostcrawler.cli import main
 from ghostcrawler.settings import Button
 
@@ -33,8 +34,8 @@ SECTIONS = {
 class WatchedMouse(FakeMouseBackend):
     """A fake mouse on a monitor to the left of the primary one, seen by a scripted page."""
 
-    def __init__(self) -> None:
-        super().__init__(start=Point(-100, 500), monitors=(SCREEN, Area(0, 0, 1920, 1080)))
+    def __init__(self, start: Point = Point(-100, 500)) -> None:
+        super().__init__(start=start, monitors=(SCREEN, Area(0, 0, 1920, 1080)))
         self.seen: list[dict[str, Any]] = []
 
     def move_to(self, target: Point) -> None:
@@ -54,6 +55,8 @@ class WatchedMouse(FakeMouseBackend):
 
     def _show(self, kind: str, button: Button | None = None) -> None:
         at = self.position()
+        if at not in SCREEN:
+            return
         x, y = (at.x - SCREEN.left) // SCALE, (at.y - SCREEN.top) // SCALE
         hit = [name for name, (left, top) in SECTIONS.items() if abs(x - left) + abs(y - top) < 9]
         self.seen.append(
@@ -71,9 +74,10 @@ class WatchedMouse(FakeMouseBackend):
 class Browser:
     """Presses Start straight away and reports what the mouse did until the run is over."""
 
-    def __init__(self, mouse: WatchedMouse, height: int = 540) -> None:
+    def __init__(self, mouse: WatchedMouse, height: int = 540, focused: bool = True) -> None:
         self.mouse = mouse
         self.height = height
+        self.focused = focused
         self.views: list[dict[str, Any]] = [{"ping": 0, "phase": "ready"}]
 
     def open(self, url: str) -> bool:
@@ -91,12 +95,13 @@ class Browser:
             events, self.mouse.seen[:count] = self.mouse.seen[:count], []
             message = {
                 "events": events,
+                "tab": "the one that pressed Start",
                 "started": True,
                 "ping": self.views[-1]["ping"],
                 "scale": SCALE,
                 "width": 960,
                 "height": self.height,
-                "focused": True,
+                "focused": self.focused,
                 "browser": "scripted",
                 "sections": SECTIONS,
             }
@@ -152,17 +157,83 @@ def test_a_mouse_whose_clicks_are_lost_fails(
     assert "WRONG: expected one press and release, saw nothing" in printed
 
 
-def test_nothing_is_touched_unless_the_page_is_full_screen(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("height", "focused"), [(480, True), (540, False)])
+def test_nothing_is_touched_unless_the_page_is_full_screen_and_in_front(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    height: int,
+    focused: bool,
 ) -> None:
     mouse = WatchedMouse()
-    browser = Browser(mouse, height=480)
+    browser = Browser(mouse, height, focused)
     monkeypatch.setattr("webbrowser.open", browser.open)
 
     assert main(["bench"], mouse) == 1
     assert "not full screen" in capsys.readouterr().err
     assert mouse.calls == []
     assert browser.views[-1]["phase"] == "stopped"
+
+
+@pytest.mark.parametrize(
+    ("start", "message"),
+    [
+        (Point(500, 500), "The page did not see the pointer"),  # The other, same-sized monitor.
+        (Point(5000, 500), "The pointer is not on any monitor"),
+    ],
+)
+def test_nothing_is_clicked_if_the_pointer_is_not_on_the_pages_monitor(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    start: Point,
+    message: str,
+) -> None:
+    mouse = WatchedMouse(start)
+    browser = Browser(mouse)
+    monkeypatch.setattr("webbrowser.open", browser.open)
+
+    assert main(["bench"], mouse) == 1
+    assert message in capsys.readouterr().err
+    assert [call for call in mouse.calls if call[0] != "move"] == []
+    assert browser.views[-1]["phase"] == "stopped"
+
+
+def test_results_are_shown_even_if_they_cannot_be_saved(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mouse = WatchedMouse()
+    monkeypatch.setattr("webbrowser.open", Browser(mouse).open)
+    monkeypatch.setattr(bench_run, "CHECKS", CHECKS[:1])
+
+    exit_code = main(["bench", "--output", str(tmp_path / "missing" / "bench.json")], mouse)
+
+    shown = capsys.readouterr()
+    assert exit_code == 1
+    assert "1 of 1 checks passed" in shown.out
+    assert shown.err.startswith("Error: ")
+
+
+def test_a_second_tab_is_ignored() -> None:
+    def message(tab: str, x: float, started: bool) -> bench_page.PageMessage:
+        return bench_page.PageMessage(
+            tab=tab,
+            events=[PageEvent(kind="move", x=x, y=0, t=0)],
+            started=started,
+            ping=0,
+            scale=1,
+            width=1,
+            height=1,
+            focused=True,
+            browser="",
+            sections={},
+        )
+
+    with bench_page.Page() as page:
+        page.receive(message("second", 1, started=False))
+        page.receive(message("first", 2, started=True))
+        page.receive(message("second", 3, started=True))
+
+        assert [event.x for event in page.events] == [2]
+        assert page.latest and page.latest.tab == "first"
 
 
 def test_closing_the_page_stops_the_run(

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>GhostCrawler test bench</title>
+<title>GhostCrawler Bench</title>
 <style>
   :root { --ink:#1b2330; --soft:#5d6878; --line:#cfd6df; --ground:#eef1f5; --panel:#fff; --trail:#1f5fd0; --pass:#18794e; --fail:#c62828; }
   * { box-sizing:border-box; }
@@ -10,7 +10,7 @@
   #stage { position:fixed; inset:0 340px 0 0; }
   .section { position:absolute; display:grid; place-items:center; background:var(--panel); border:1px solid var(--line); border-radius:8px; font-weight:600; }
   .section.pressed { background:var(--ink); color:#fff; }
-  #tiny { width:10px; height:10px; padding:0; border-radius:2px; background:var(--ink); }
+  #tiny { width:10px; height:10px; border-radius:2px; background:var(--ink); }
   #tiny.pressed { background:var(--trail); }
   #edge { border-radius:0 8px 8px 0; border-left:0; }
   .tag { position:absolute; color:var(--soft); }
@@ -21,7 +21,7 @@
   #start { font:inherit; font-weight:600; color:#fff; background:var(--trail); border:0; border-radius:6px; padding:9px 16px; margin-bottom:12px; cursor:pointer; }
   #start:focus-visible, .check:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
   .check { display:grid; grid-template-columns:1fr auto; width:100%; text-align:left; font:inherit; color:inherit; background:none; border:0; border-top:1px solid var(--line); padding:7px 6px; cursor:pointer; }
-  .check:disabled { cursor:default; color:inherit; }
+  .check:disabled { cursor:default; }
   .check[aria-pressed=true] { background:var(--ground); }
   .check b { font-weight:600; }
   .word { font-weight:600; color:var(--soft); }
@@ -41,7 +41,7 @@
 </div>
 <canvas></canvas>
 <aside>
-  <h1>GhostCrawler test bench</h1>
+  <h1>GhostCrawler Bench</h1>
   <p id="status" role="status">Press Start, then take your hand off the mouse for about 25 seconds. Esc stops it.</p>
   <button id="start">Start</button>
   <div id="checks"></div>
@@ -49,6 +49,7 @@
 <script>
 const $ = s => document.querySelector(s), sections = [...document.querySelectorAll('[data-section]')];
 const canvas = $('canvas'), pen = canvas.getContext('2d');
+const tab = crypto.randomUUID(), css = getComputedStyle(document.documentElement);
 const BUTTONS = {0:'left', 1:'middle', 2:'right'};
 let outbox = [], started = false, ping = 0, state = {phase:'ready', checks:[]}, live = [], chosen = null, current = null, shown = '';
 
@@ -78,11 +79,11 @@ async function talk() {
   const events = outbox, finished = ['done', 'stopped'].includes(state.phase); outbox = [];
   const middle = s => { const r = s.getBoundingClientRect(); return [s.id === 'edge' ? 0 : r.x + r.width / 2, r.y + r.height / 2]; };
   try {
-    const reply = await fetch(location.pathname, {method:'POST', body:JSON.stringify({events, started, ping, scale:devicePixelRatio,
+    const reply = await fetch(location.pathname, {method:'POST', body:JSON.stringify({tab, events, started, ping, scale:devicePixelRatio,
       width:innerWidth, height:innerHeight, focused:document.hasFocus(), browser:navigator.userAgent,
       sections:Object.fromEntries(sections.map(s => [s.dataset.section, middle(s)]))})});
     state = await reply.json(); ping = state.ping; render();
-  } catch { if (!finished) $('#status').textContent = 'The bench has stopped. Run it again and use the new page.'; }
+  } catch { outbox = events.concat(outbox); if (!finished) $('#status').textContent = 'The bench has stopped. Run it again and use the new page.'; }
   // The program ends once it knows this page has everything.
   if (!finished) setTimeout(talk, 40);
 }
@@ -126,12 +127,12 @@ function draw() {
 
 function drawTrail(trail) {
   const moves = trail.filter(e => e.kind === 'move');
-  pen.strokeStyle = pen.fillStyle = '#1f5fd0'; pen.lineWidth = 1.5; pen.beginPath();
+  pen.strokeStyle = pen.fillStyle = css.getPropertyValue('--trail'); pen.lineWidth = 1.5; pen.beginPath();
   moves.forEach(({x, y}, i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y)); pen.stroke();
   // Equal times between dots, so close dots mean a slow pointer.
   let next = -Infinity;
   for (const {x, y, t} of moves) if (t >= next) { pen.beginPath(); pen.arc(x, y, 2.5, 0, 7); pen.fill(); next = t + 50; }
-  pen.strokeStyle = '#c62828'; pen.lineWidth = 2;
+  pen.strokeStyle = css.getPropertyValue('--fail'); pen.lineWidth = 2;
   for (const {kind, x, y} of trail) if (kind === 'down') { pen.beginPath(); pen.arc(x, y, 10, 0, 7); pen.stroke(); }
 }
 talk(); draw();

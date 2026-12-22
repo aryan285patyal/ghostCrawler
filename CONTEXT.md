@@ -28,6 +28,10 @@ _Avoid_: noise, wobble
 Keeping a mouse button pressed, either for a set time or for the length of a **Move**.
 _Avoid_: long press, drag
 
+**Figure**:
+A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
+_Avoid_: pattern, gesture
+
 **Procedure**:
 A saved, replayable sequence of **Actions** that is known to achieve a goal, so it can run again later with little or no model reasoning.
 _Avoid_: script, macro, recipe

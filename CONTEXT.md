@@ -1,0 +1,52 @@
+# GhostCrawler
+
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard, returning whatever information the instruction asked for.
+
+## Language
+
+**Instruction**:
+A plain-English request from the user, such as "open Chrome in my ASU profile, open my Workday, and give me the latest 10 jobs."
+_Avoid_: command, prompt, task
+
+**Outcome**:
+What an **Instruction** hands back: a report of what was done plus any information it asked for (e.g. the 10 job titles).
+_Avoid_: result, output
+
+**Action**:
+One physical input on the real desktop: a mouse move, click, scroll, or keystroke sequence.
+_Avoid_: step, command
+
+**Move**:
+An **Action** that takes the mouse pointer from where it is to a target point, over a chosen duration.
+_Avoid_: jump, travel
+
+**Jitter**:
+Normally distributed random deviation from the straight line of a **Move**. It never changes where the **Move** ends.
+_Avoid_: noise, wobble
+
+**Hold**:
+Keeping a mouse button pressed, either for a set time or for the length of a **Move**.
+_Avoid_: long press, drag
+
+**Procedure**:
+A saved, replayable sequence of **Actions** that is known to achieve a goal, so it can run again later with little or no model reasoning.
+_Avoid_: script, macro, recipe
+
+**Escalation**:
+Handing control back to Claude when a **Procedure** no longer matches the screen (the UI changed or something broke), so Claude can re-plan and remap the affected **Actions**.
+_Avoid_: fallback, retry
+
+## Relationships
+
+- An **Instruction** is achieved either by Claude planning fresh **Actions** or by replaying a matching **Procedure**
+- A successful fresh run of an **Instruction** can be saved as a **Procedure**
+- A **Procedure** that fails triggers an **Escalation**; the remapped version replaces the old **Procedure**
+
+## Example dialogue
+
+> **User:** "Open Chrome in my ASU profile and get the latest 10 Workday jobs."
+> **Claude:** "First time through, I plan each **Action**. Once it works, it's saved as a **Procedure**, so next time it replays without me, and I only get an **Escalation** if Workday's layout changes."
+
+## Flagged ambiguities
+
+- "Task" was used loosely for both the user's request and one UI interaction: resolved as **Instruction** (the request) vs **Action** (one input).

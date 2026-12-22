@@ -4,14 +4,14 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, assert_never, get_args
 
 from pydantic import ValidationError
 
-from ghostcrawler.actions import Action, ClickAction, HoldAction, MoveAction
+from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
-from ghostcrawler.perform import perform
+from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.settings import Button, MouseSettings, Speed
 
 
@@ -19,6 +19,8 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
     args = _parser().parse_args(argv)
     if args.section == "bench":
         return _bench(mouse, args.output)
+    if args.section == "run":
+        return _run(args.file, args.check, args.json, mouse)
     if args.command == "position":
         return _position(mouse)
     try:
@@ -75,6 +77,41 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
     return 0 if report.ok else 1
 
 
+def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> int:
+    from ghostcrawler.action_file import ActionFileError, read_actions
+
+    number = 0
+    started = False
+    try:
+        actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
+        if check:
+            return _check(actions, mouse)
+        started = True
+        for number, result in enumerate(perform_all(actions, mouse), start=1):
+            if as_json:
+                print(result.model_dump_json(), flush=True)
+            elif result.ok:
+                print(f"{number}. {_describe(actions[number - 1], result)}", flush=True)
+            if not result.ok:
+                return _fail(f"Action {number} failed: {result.error}")
+    except (ActionFileError, ActionError, OSError) as problem:
+        return _fail(str(problem))
+    except KeyboardInterrupt:
+        return _fail(f"Stopped during Action {number + 1}" if started else "Stopped")
+    return 0
+
+
+def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
+    try:
+        mouse = mouse or real_mouse()
+    except OSError as failure:
+        print(f"Could not check that the targets are on a monitor: {failure}", file=sys.stderr)
+    else:
+        check_targets(actions, mouse)
+    print(f"No mistakes found in {len(actions)} Action{'' if len(actions) == 1 else 's'}")
+    return 0
+
+
 def _position(mouse: MouseBackend | None) -> int:
     try:
         position = (mouse or real_mouse()).position()
@@ -103,14 +140,21 @@ def _perform(action: Action, mouse: MouseBackend | None) -> int:
         return _fail("Stopped")
     if result.error is not None:
         return _fail(result.error)
-    if isinstance(action, ClickAction):
-        print(f"Clicked {action.button} at {result.end}")
-    elif isinstance(action, HoldAction):
-        print(f"Held {action.button} at {result.end} for {action.hold_s:g} seconds")
-    else:
-        holding = f" holding {action.hold}" if action.hold else ""
-        print(f"Moved from {result.start} to {result.end}{holding}")
+    print(_describe(action, result))
     return 0
+
+
+def _describe(action: Action, result: ActionResult) -> str:
+    match action:
+        case MoveAction():
+            holding = f" holding {action.hold}" if action.hold else ""
+            return f"Moved from {result.start} to {result.end}{holding}"
+        case ClickAction():
+            return f"Clicked {action.button} at {result.end}"
+        case HoldAction():
+            return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
+        case _:
+            assert_never(action)
 
 
 def _explain(invalid: ValidationError) -> str:
@@ -139,6 +183,22 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="also save everything the page recorded as JSON, replacing any file there",
+    )
+    run = sections.add_parser(
+        "run",
+        help="carry out the Actions listed in a file, in order",
+        description="The whole file is checked before anything moves. "
+        "A failure stops the run there.",
+    )
+    run.add_argument(
+        "file", metavar="FILE", help="YAML or JSON with a list called actions; - reads piped input"
+    )
+    modes = run.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--check", action="store_true", help="only look for mistakes, without moving anything"
+    )
+    modes.add_argument(
+        "--json", action="store_true", help="print each result as a line of JSON, for programs"
     )
     mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
     commands = mouse.add_subparsers(dest="command", required=True)

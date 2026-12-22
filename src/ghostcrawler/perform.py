@@ -2,12 +2,12 @@
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 
 from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
-from ghostcrawler.geometry import Point, surrounding
+from ghostcrawler.geometry import Area, Point, surrounding
 from ghostcrawler.path import PointerPath, plan_path
 from ghostcrawler.settings import Button, MouseSettings
 
@@ -50,6 +50,43 @@ def perform(
     )
 
 
+def perform_all(
+    actions: Sequence[Action],
+    mouse: MouseBackend | None = None,
+    settings: MouseSettings = MouseSettings(),
+) -> Iterator[ActionResult]:
+    """Carry out Actions in order, giving each result as it comes and stopping at a failure.
+
+    Loop over it: each Action is carried out only when its result is asked for.
+    Every target is checked first, so that one that is on no monitor cannot leave the Actions
+    half done: it raises ActionError before anything moves. Raises OSError without a mouse.
+    """
+    mouse = mouse or real_mouse()
+    check_targets(actions, mouse)
+    for action in actions:
+        result = perform(action, mouse, settings)
+        yield result
+        if not result.ok:
+            return
+
+
+def check_targets(actions: Sequence[Action], mouse: MouseBackend) -> None:
+    """Raise ActionError, naming the Action, if any target is on no monitor."""
+    monitors = mouse.monitors()
+    for number, action in enumerate(actions, start=1):
+        try:
+            if action.target:
+                _require_on_a_monitor(action.target, monitors)
+        except ActionError as problem:
+            raise ActionError(f"Action {number}: x, y: {problem}") from problem
+
+
+def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:
+    if not any(target in monitor for monitor in monitors):
+        shown = "; ".join(str(monitor) for monitor in monitors)
+        raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
+
+
 def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
     try:
         return mouse.position() if mouse else None
@@ -81,9 +118,7 @@ def _plan(
     target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
 ) -> PointerPath:
     monitors = mouse.monitors()
-    if not any(target in monitor for monitor in monitors):
-        shown = "; ".join(str(monitor) for monitor in monitors)
-        raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
+    _require_on_a_monitor(target, monitors)
     return plan_path(start, target, settings, seed, surrounding(monitors))
 
 

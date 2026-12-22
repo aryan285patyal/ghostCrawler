@@ -16,13 +16,17 @@ from ghostcrawler.settings import (
 )
 
 
+# Strict, so that a value of the wrong type is a mistake and not a guess: true is not 1.
+_AS_WRITTEN = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
 class _MovingAction(BaseModel):
     """What Actions that can move the pointer have in common.
 
     A field that is also a setting, such as duration_s, uses that setting when None.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = _AS_WRITTEN
 
     duration_s: Seconds | None = None
     speed: Speed | None = None
@@ -75,7 +79,7 @@ class ClickAction(_MovingAction):
 class HoldAction(BaseModel):
     """Keep a button pressed for a time, where the pointer is."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = _AS_WRITTEN
 
     type: Literal["hold"] = "hold"
     button: Button = "left"
@@ -86,7 +90,8 @@ class HoldAction(BaseModel):
         return None
 
 
-Action = MoveAction | ClickAction | HoldAction
+Action = Annotated[MoveAction | ClickAction | HoldAction, Field(discriminator="type")]
+"""Every kind of Action. A kind added here also works in Action files."""
 
 
 class ActionResult(BaseModel):

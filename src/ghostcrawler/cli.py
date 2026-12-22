@@ -25,13 +25,17 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
         return _position(mouse)
     try:
         if args.command == "hold":
-            return _perform(HoldAction(button=args.button, hold_s=args.hold_s), mouse)
+            hold = HoldAction(button=args.button, hold_s=args.hold_s, **_wait_fields(args))
+            return _perform(hold, mouse)
         if args.command == "click":
             click = ClickAction(
-                button=args.button, click_hold_s=args.click_hold, **_shared_fields(args)
+                button=args.button,
+                click_hold_s=args.click_hold,
+                **_path_fields(args),
+                **_wait_fields(args),
             )
             return _perform(click, mouse)
-        move = MoveAction(hold=args.hold, **_shared_fields(args))
+        move = MoveAction(hold=args.hold, **_path_fields(args), **_wait_fields(args))
     except ValidationError as invalid:
         return _fail(_explain(invalid))
     if args.command == "preview":
@@ -39,8 +43,12 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
     return _perform(move, mouse)
 
 
-def _shared_fields(args: argparse.Namespace) -> dict[str, Any]:
-    """The Action fields that every mouse command has options for."""
+def _wait_fields(args: argparse.Namespace) -> dict[str, Any]:
+    return {"wait_before_s": args.wait_before, "wait_after_s": args.wait_after}
+
+
+def _path_fields(args: argparse.Namespace) -> dict[str, Any]:
+    """The fields of every Action that can move the pointer."""
     return {
         "x": args.x,
         "y": args.y,
@@ -249,6 +257,8 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="how long to keep the button pressed",
     )
+    for command in (move, click, hold):
+        _add_wait_options(command)
     preview = commands.add_parser(
         "preview",
         help="save a picture of sample paths without moving the pointer",
@@ -263,7 +273,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
-    preview.set_defaults(duration=None, hold=None)
+    preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)
     _add_path_options(preview)
     return parser
 
@@ -275,6 +285,13 @@ def _add_button_option(command: argparse.ArgumentParser) -> None:
         default="left",
         help="left is the main button, even if you have swapped them (default: %(default)s)",
     )
+
+
+def _add_wait_options(command: argparse.ArgumentParser) -> None:
+    for name, moment in [("--wait-before", "before starting"), ("--wait-after", "after finishing")]:
+        command.add_argument(
+            name, type=float, metavar="SECONDS", help=f"how long to wait {moment} (default: 0)"
+        )
 
 
 def _add_duration_option(command: argparse.ArgumentParser) -> None:

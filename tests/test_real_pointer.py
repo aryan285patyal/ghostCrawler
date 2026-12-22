@@ -205,3 +205,16 @@ def test_a_program_that_ends_during_a_hold_releases_the_button(
             release("left")  # Do not leave the button stuck because of a failing test.
 
     assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]
+
+
+@pytest.mark.parametrize("wait_s", [0.2, 1])
+def test_waits_take_the_requested_time(mouse: MouseBackend, wait_s: float) -> None:
+    at = mouse.position()
+    action = MoveAction(x=at.x, y=at.y, duration_s=0, wait_before_s=wait_s, wait_after_s=wait_s)
+    began = time.perf_counter()
+
+    result = perform(action)
+
+    assert result.ok, result.error
+    assert time.perf_counter() - began == pytest.approx(2 * wait_s, rel=0.05)
+    assert result.waited_s == pytest.approx(2 * wait_s, rel=0.05)

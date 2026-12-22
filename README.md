@@ -65,6 +65,14 @@ uv run ghostcrawler mouse move 800 400 --hold left
 
 The button is released when the time is up or the pointer has arrived, and also after an error, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
 
+Every mouse command can also wait, for example to give you time to switch windows:
+
+```powershell
+uv run ghostcrawler mouse move 800 400 --wait-before 2 --wait-after 1
+```
+
+Waiting never lengthens the Move, click or Hold itself, and nothing is pressed meanwhile.
+
 Windows blocks simulated input to programs running as administrator and doesn't report it: the command says it clicked, but nothing happens in that program. To control such a program, run the terminal as administrator too.
 
 Carry out several Actions in order from a file:
@@ -91,6 +99,7 @@ Each Action has a `type` and its own fields, and any that are left out use the d
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
 - `hold` needs `hold_s`, and can have `button`.
 - `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px` and `seed`.
+- All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
 
 The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `for result in perform_all(actions):`, which carries out each Action as the loop reaches it.
 

@@ -5,10 +5,10 @@ import random
 from collections.abc import Callable, Sequence
 
 from ghostcrawler.geometry import Area, Point
-from ghostcrawler.settings import MouseSettings
+from ghostcrawler.settings import MouseSettings, Speed
 
-Path = Callable[[float], Point]
-"""Gives the pixel to be on when progress (0 to 1) of the Move is done."""
+PointerPath = Callable[[float], Point]
+"""Gives the pixel to be on when a fraction (0 to 1) of the Move's time has passed."""
 
 
 def plan_path(
@@ -17,9 +17,10 @@ def plan_path(
     settings: MouseSettings,
     seed: int | None = None,
     desktop: Area | None = None,
-) -> Path:
+) -> PointerPath:
     """A straight line from start to target, with Jitter to either side of it.
 
+    The speed setting decides how quickly each part of the line is covered.
     The same seed gives the same path. Points are kept inside desktop, if there is one.
     """
     across, down = target.x - start.x, target.y - start.y
@@ -27,7 +28,8 @@ def plan_path(
     spacing_px = settings.jitter_spacing_px
     offsets = control_offsets(length, settings.jitter_std_px, spacing_px, random.Random(seed))
 
-    def path(progress: float) -> Point:
+    def path(time_passed: float) -> Point:
+        progress = _distance_covered(time_passed, settings.speed)
         x, y = across * progress, down * progress
         if length and settings.jitter_std_px:
             travelled = length * progress
@@ -39,6 +41,15 @@ def plan_path(
         return desktop.nearest(point) if desktop else point
 
     return path
+
+
+def _distance_covered(time_passed: float, speed: Speed) -> float:
+    """The fraction of the way along the path to be at after a fraction of the time."""
+    if speed == "constant":
+        return time_passed
+    # The minimum-jerk model of aimed hand movement (Flash and Hogan, 1985).
+    t = time_passed
+    return t * t * t * (10 - 15 * t + 6 * t * t)
 
 
 def control_offsets(

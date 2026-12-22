@@ -4,6 +4,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import get_args
 
 from pydantic import ValidationError
 
@@ -11,7 +12,7 @@ from ghostcrawler.actions import MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import perform
-from ghostcrawler.settings import MouseSettings
+from ghostcrawler.settings import MouseSettings, Speed
 
 
 def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -> int:
@@ -22,7 +23,8 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
         action = MoveAction(
             x=args.x,
             y=args.y,
-            duration_s=getattr(args, "duration", None),
+            duration_s=args.duration,
+            speed=args.speed,
             jitter_std_px=args.jitter,
             jitter_spacing_px=args.jitter_spacing,
             seed=args.seed,
@@ -110,12 +112,19 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    preview.set_defaults(duration=None)
     _add_path_options(preview)
     return parser
 
 
 def _add_path_options(command: argparse.ArgumentParser) -> None:
     defaults = MouseSettings()
+    command.add_argument(
+        "--speed",
+        choices=get_args(Speed),
+        help="natural speeds up and slows down as a hand does; constant does not "
+        f"(default: {defaults.speed})",
+    )
     command.add_argument(
         "--jitter",
         type=float,

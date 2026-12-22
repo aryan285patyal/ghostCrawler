@@ -1,11 +1,11 @@
 """The validated description of an Action, and what performing one gives back."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ghostcrawler.geometry import Point
-from ghostcrawler.settings import JitterSpacing, JitterStd, MouseSettings, Seconds
+from ghostcrawler.settings import JitterSpacing, JitterStd, MouseSettings, Seconds, Speed
 
 
 class MoveAction(BaseModel):
@@ -20,9 +20,10 @@ class MoveAction(BaseModel):
     x: int
     y: int
     duration_s: Seconds | None = None
+    speed: Speed | None = None
     jitter_std_px: JitterStd | None = None
     jitter_spacing_px: JitterSpacing | None = None
-    seed: int | None = None
+    seed: Annotated[int, Field(ge=0)] | None = None
     """Repeats the same random path. None gives a different one each time."""
 
     def settings_with(self, defaults: MouseSettings) -> MouseSettings:

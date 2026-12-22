@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from ghostcrawler import FakeMouseBackend
+from ghostcrawler import FakeMouseBackend, MoveAction, Point
 from ghostcrawler.cli import main
+from ghostcrawler.preview import save_preview
 
 
 class UntouchableMouse(FakeMouseBackend):
@@ -30,6 +31,17 @@ def test_preview_saves_a_png_and_says_where(
     assert str(output) in capsys.readouterr().out
 
 
+def test_preview_options_do_the_same_as_the_action(tmp_path: Path) -> None:
+    options = ["--jitter", "9", "--jitter-spacing", "60", "--seed", "4", "--speed", "constant"]
+    preview(tmp_path / "cli", "0", "0", "500", "90", *options)
+    action = MoveAction(
+        x=500, y=90, jitter_std_px=9, jitter_spacing_px=60, seed=4, speed="constant"
+    )
+    save_preview(Point(0, 0), action, tmp_path / "python")
+
+    assert (tmp_path / "cli").read_bytes() == (tmp_path / "python").read_bytes()
+
+
 def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:
     line = ("0", "0", "600", "0")
     for name, seed in [("a", "1"), ("b", "1"), ("c", "2")]:
@@ -38,6 +50,20 @@ def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:
     a, b, c = ((tmp_path / name).read_bytes() for name in "abc")
     assert a == b
     assert a != c
+
+
+def test_preview_shows_the_speed(tmp_path: Path) -> None:
+    line = ("0", "0", "600", "0", "--seed", "1", "--jitter", "0")
+    preview(tmp_path / "natural", *line)
+    preview(tmp_path / "constant", *line, "--speed", "constant")
+
+    def marks_near_start(name: str) -> int:
+        with Image.open(tmp_path / name) as image:
+            # Marks are the only black pixels below the caption.
+            strip = image.crop((40, 24, 130, image.height)).convert("L")
+            return sum(strip.histogram()[:10])
+
+    assert marks_near_start("natural") > marks_near_start("constant") > 0
 
 
 @pytest.mark.parametrize(
@@ -52,6 +78,7 @@ def test_preview_works_for_any_direction_and_length(tmp_path: Path, line: tuple[
     ("args", "message"),
     [
         (("0", "0", "999999999", "0"), "too far apart"),
+        (("0", "0", "9" * 400, "0"), "too far apart"),
         (("0", "0", "9000", "9000", "--jitter", "1000"), "too big to draw"),
         (("0", "0", "500", "0", "--jitter", "-1"), "jitter_std_px"),
         (("0", "0", "500", "0", "--jitter-spacing", "0"), "jitter_spacing_px"),

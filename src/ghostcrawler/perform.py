@@ -6,7 +6,7 @@ import time
 from ghostcrawler.actions import ActionResult, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point, surrounding
-from ghostcrawler.path import Path, plan_path
+from ghostcrawler.path import PointerPath, plan_path
 from ghostcrawler.settings import MouseSettings
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
@@ -70,7 +70,9 @@ def _move(
     return _confirm_arrival(target, mouse)
 
 
-def _follow(path: Path, duration_s: float, sample_rate_hz: float, mouse: MouseBackend) -> None:
+def _follow(
+    path: PointerPath, duration_s: float, sample_rate_hz: float, mouse: MouseBackend
+) -> None:
     """Update the pointer until duration_s is up, stopping just short of the target.
 
     Each point comes from the time that has really passed, so a late update catches up.

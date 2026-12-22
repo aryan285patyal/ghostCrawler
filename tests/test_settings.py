@@ -9,6 +9,7 @@ def test_defaults_match_the_design() -> None:
 
     assert settings.duration_s == 0.5
     assert settings.sample_rate_hz == 120
+    assert settings.speed == "natural"
     assert settings.jitter_std_px == 2.0
     assert settings.jitter_spacing_px == 40
 
@@ -34,3 +35,9 @@ def test_impossible_settings_are_rejected(field: str, value: float, message: str
 def test_an_action_cannot_have_a_negative_duration() -> None:
     with pytest.raises(ValidationError, match="greater than or equal to 0"):
         MoveAction(x=1, y=1, duration_s=-1)
+
+
+def test_an_action_cannot_have_a_negative_seed() -> None:
+    # Python gives -1 and 1 the same random numbers, so they would not be different paths.
+    with pytest.raises(ValidationError, match="(?s)seed.*greater than or equal to 0"):
+        MoveAction(x=1, y=1, seed=-1)

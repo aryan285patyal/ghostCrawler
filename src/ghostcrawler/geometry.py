@@ -1,5 +1,6 @@
 """Points and areas on the desktop, in physical pixels."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -32,8 +33,25 @@ class Area:
     def __contains__(self, point: Point) -> bool:
         return self.left <= point.x < self.right and self.top <= point.y < self.bottom
 
+    def nearest(self, point: Point) -> Point:
+        """The pixel of this area closest to point."""
+        return Point(
+            min(max(point.x, self.left), self.right - 1),
+            min(max(point.y, self.top), self.bottom - 1),
+        )
+
     def __str__(self) -> str:
         return f"{Point(self.left, self.top)} to {Point(self.right - 1, self.bottom - 1)}"
+
+
+def surrounding(areas: Sequence[Area]) -> Area:
+    """The smallest area that holds all of areas, such as the desktop around its monitors."""
+    return Area(
+        min(area.left for area in areas),
+        min(area.top for area in areas),
+        max(area.right for area in areas),
+        max(area.bottom for area in areas),
+    )
 
 
 def to_absolute(point: Point, desktop: Area) -> tuple[int, int]:

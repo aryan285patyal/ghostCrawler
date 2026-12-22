@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Carries out plain-English instructions on a Windows PC with the real mouse and keyboard"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2"]
+dependencies = [
+    "pillow>=13.0.0",
+    "pydantic>=2",
+]
 
 [project.scripts]
 ghostcrawler = "ghostcrawler.cli:main"

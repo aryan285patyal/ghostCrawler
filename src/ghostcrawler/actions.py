@@ -5,11 +5,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from ghostcrawler.geometry import Point
-from ghostcrawler.settings import Seconds
+from ghostcrawler.settings import JitterSpacing, JitterStd, MouseSettings, Seconds
 
 
 class MoveAction(BaseModel):
-    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left."""
+    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left.
+
+    A field that is also a setting, such as duration_s, uses that setting when None.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -17,7 +20,15 @@ class MoveAction(BaseModel):
     x: int
     y: int
     duration_s: Seconds | None = None
-    """How long the Move takes. None uses the setting."""
+    jitter_std_px: JitterStd | None = None
+    jitter_spacing_px: JitterSpacing | None = None
+    seed: int | None = None
+    """Repeats the same random path. None gives a different one each time."""
+
+    def settings_with(self, defaults: MouseSettings) -> MouseSettings:
+        """The settings for this Move: its own where it has them, otherwise the defaults."""
+        own = self.model_dump(include=set(MouseSettings.model_fields), exclude_none=True)
+        return defaults.model_copy(update=own)
 
 
 class ActionResult(BaseModel):

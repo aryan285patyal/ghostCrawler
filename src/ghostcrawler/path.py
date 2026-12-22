@@ -1,11 +1,65 @@
 """The shape of a Move: where the pointer should be at each moment. No Windows calls."""
 
-from ghostcrawler.geometry import Point
+import math
+import random
+from collections.abc import Callable, Sequence
+
+from ghostcrawler.geometry import Area, Point
+from ghostcrawler.settings import MouseSettings
+
+Path = Callable[[float], Point]
+"""Gives the pixel to be on when progress (0 to 1) of the Move is done."""
 
 
-def straight_line(start: Point, target: Point, progress: float) -> Point:
-    """The pixel that is `progress` (0 to 1) of the way from start to target."""
-    return Point(
-        start.x + round((target.x - start.x) * progress),
-        start.y + round((target.y - start.y) * progress),
-    )
+def plan_path(
+    start: Point,
+    target: Point,
+    settings: MouseSettings,
+    seed: int | None = None,
+    desktop: Area | None = None,
+) -> Path:
+    """A straight line from start to target, with Jitter to either side of it.
+
+    The same seed gives the same path. Points are kept inside desktop, if there is one.
+    """
+    across, down = target.x - start.x, target.y - start.y
+    length = math.hypot(across, down)
+    spacing_px = settings.jitter_spacing_px
+    offsets = control_offsets(length, settings.jitter_std_px, spacing_px, random.Random(seed))
+
+    def path(progress: float) -> Point:
+        x, y = across * progress, down * progress
+        if length and settings.jitter_std_px:
+            travelled = length * progress
+            sideways = _interpolate(offsets, travelled / spacing_px)
+            sideways *= _fade(travelled, length, spacing_px)
+            x -= sideways * down / length
+            y += sideways * across / length
+        point = Point(start.x + round(x), start.y + round(y))
+        return desktop.nearest(point) if desktop else point
+
+    return path
+
+
+def control_offsets(
+    length: float, std_px: float, spacing_px: float, rng: random.Random
+) -> list[float]:
+    """How far to stray sideways at each control point, spacing_px apart, before fading."""
+    count = math.ceil(length / spacing_px) + 1
+    return [rng.gauss(0, std_px) for _ in range(count)]
+
+
+def _interpolate(values: Sequence[float], position: float) -> float:
+    """A smooth curve through values (a Catmull-Rom spline), read at a fractional index."""
+    index = math.floor(position)
+    t = position - index
+    last = len(values) - 1
+    a, b, c, d = (values[min(max(i, 0), last)] for i in range(index - 1, index + 3))
+    return b + t / 2 * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+
+
+def _fade(travelled: float, length: float, spacing_px: float) -> float:
+    """0 at both ends of the line, rising smoothly to 1 within one spacing of them."""
+    reach = min(spacing_px, length / 2)
+    t = max(0.0, min(1.0, travelled / reach, (length - travelled) / reach))
+    return t * t * (3 - 2 * t)

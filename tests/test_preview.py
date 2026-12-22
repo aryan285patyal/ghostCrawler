@@ -1,0 +1,72 @@
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from ghostcrawler import FakeMouseBackend
+from ghostcrawler.cli import main
+
+
+class UntouchableMouse(FakeMouseBackend):
+    def move_to(self, target: object) -> None:
+        raise AssertionError("a preview must not move the pointer")
+
+
+def preview(output: Path, *args: str) -> int:
+    return main(["mouse", "preview", *args, "--output", str(output)], UntouchableMouse())
+
+
+def test_preview_saves_a_png_and_says_where(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "paths.png"
+
+    assert preview(output, "100", "100", "900", "500", "--jitter", "5") == 0
+
+    with Image.open(output) as image:
+        assert image.format == "PNG"
+        # Drawn at actual size, so it is at least as big as the Move.
+        assert image.width >= 800 and image.height >= 400
+    assert str(output) in capsys.readouterr().out
+
+
+def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:
+    line = ("0", "0", "600", "0")
+    for name, seed in [("a", "1"), ("b", "1"), ("c", "2")]:
+        preview(tmp_path / name, *line, "--seed", seed)
+
+    a, b, c = ((tmp_path / name).read_bytes() for name in "abc")
+    assert a == b
+    assert a != c
+
+
+@pytest.mark.parametrize(
+    "line", [("-500", "-300", "-900", "200"), ("5", "5", "5", "5"), ("5", "5", "6", "5")]
+)
+def test_preview_works_for_any_direction_and_length(tmp_path: Path, line: tuple[str, ...]) -> None:
+    assert preview(tmp_path / "p.png", *line) == 0
+    assert (tmp_path / "p.png").exists()
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (("0", "0", "999999999", "0"), "too far apart"),
+        (("0", "0", "9000", "9000", "--jitter", "1000"), "too big to draw"),
+        (("0", "0", "500", "0", "--jitter", "-1"), "jitter_std_px"),
+        (("0", "0", "500", "0", "--jitter-spacing", "0"), "jitter_spacing_px"),
+    ],
+)
+def test_impossible_previews_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], args: tuple[str, ...], message: str
+) -> None:
+    assert preview(tmp_path / "p.png", *args) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "p.png").exists()
+
+
+def test_preview_that_cannot_be_saved_is_explained(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert preview(tmp_path / "missing" / "p.png", "0", "0", "500", "0") == 1
+    assert "Error:" in capsys.readouterr().err

@@ -11,7 +11,7 @@ START, TARGET = Point(100, 900), Point(1500, 200)
 def test_timed_move_follows_the_straight_line_without_going_backwards() -> None:
     mouse = FakeMouseBackend(start=START)
 
-    result = perform(MoveAction(x=TARGET.x, y=TARGET.y, duration_s=0.3), mouse)
+    result = perform(MoveAction(x=TARGET.x, y=TARGET.y, duration_s=0.3, jitter_std_px=0), mouse)
 
     assert result.ok
     assert result.end == mouse.moves[-1] == TARGET

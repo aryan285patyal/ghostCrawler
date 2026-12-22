@@ -67,3 +67,26 @@ def test_negative_duration_is_refused_readably(capsys: pytest.CaptureFixture[str
     error = capsys.readouterr().err
     assert error == "Error: duration_s: Input should be greater than or equal to 0\n"
     assert mouse.moves == []
+
+
+def test_jitter_options_do_the_same_as_the_action() -> None:
+    from_cli, from_python = PathMouse(), PathMouse()
+
+    options = ["--jitter", "30", "--jitter-spacing", "60", "--seed", "4", "--duration", "0.2"]
+    main(["mouse", "move", "1000", "500", *options], from_cli)
+    action = MoveAction(
+        x=1000, y=500, duration_s=0.2, jitter_std_px=30, jitter_spacing_px=60, seed=4
+    )
+    perform(action, from_python)
+
+    # Updates fall at slightly different moments, so compare how far each strays from the line.
+    assert from_cli.widest() == pytest.approx(from_python.widest(), abs=3)
+    assert from_cli.widest() > 10
+
+
+class PathMouse(FakeMouseBackend):
+    def __init__(self) -> None:
+        super().__init__(start=Point(0, 0))
+
+    def widest(self) -> float:
+        return max(abs(point.y * 2 - point.x) / 5**0.5 for point in self.moves)

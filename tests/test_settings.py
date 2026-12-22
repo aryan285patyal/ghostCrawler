@@ -9,6 +9,8 @@ def test_defaults_match_the_design() -> None:
 
     assert settings.duration_s == 0.5
     assert settings.sample_rate_hz == 120
+    assert settings.jitter_std_px == 2.0
+    assert settings.jitter_spacing_px == 40
 
 
 @pytest.mark.parametrize(
@@ -19,6 +21,9 @@ def test_defaults_match_the_design() -> None:
         ("sample_rate_hz", 0, "greater than 0"),
         ("sample_rate_hz", -5, "greater than 0"),
         ("sample_rate_hz", 1001, "less than or equal to 1000"),
+        ("jitter_std_px", -1, "greater than or equal to 0"),
+        ("jitter_std_px", float("nan"), "finite number"),
+        ("jitter_spacing_px", 0, "greater than or equal to 1"),
     ],
 )
 def test_impossible_settings_are_rejected(field: str, value: float, message: str) -> None:

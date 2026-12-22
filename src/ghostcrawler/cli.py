@@ -3,11 +3,13 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from pydantic import ValidationError
 
 from ghostcrawler.actions import MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.geometry import Point
 from ghostcrawler.perform import perform
 from ghostcrawler.settings import MouseSettings
 
@@ -17,9 +19,18 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
     if args.command == "position":
         return _position(mouse)
     try:
-        action = MoveAction(x=args.x, y=args.y, duration_s=args.duration)
+        action = MoveAction(
+            x=args.x,
+            y=args.y,
+            duration_s=getattr(args, "duration", None),
+            jitter_std_px=args.jitter,
+            jitter_spacing_px=args.jitter_spacing,
+            seed=args.seed,
+        )
     except ValidationError as invalid:
         return _fail(_explain(invalid))
+    if args.command == "preview":
+        return _preview(Point(args.start_x, args.start_y), action, args.output)
     return _perform(action, mouse)
 
 
@@ -29,6 +40,18 @@ def _position(mouse: MouseBackend | None) -> int:
     except OSError as failure:
         return _fail(str(failure))
     print(position.x, position.y)
+    return 0
+
+
+def _preview(start: Point, action: MoveAction, output: Path) -> int:
+    # Loaded only when needed: importing Pillow would slow down every other command.
+    from ghostcrawler.preview import PreviewError, save_preview
+
+    try:
+        save_preview(start, action, output)
+    except (PreviewError, OSError) as failure:
+        return _fail(str(failure))
+    print(f"Saved {output.resolve()}")
     return 0
 
 
@@ -72,4 +95,41 @@ def _parser() -> argparse.ArgumentParser:
         help="how long the Move takes; 0 goes straight there "
         f"(default: {MouseSettings().duration_s})",
     )
+    _add_path_options(move)
+    preview = commands.add_parser(
+        "preview",
+        help="save a picture of sample paths without moving the pointer",
+        description="Draws several paths from (X1, Y1) to (X2, Y2) at actual size.",
+    )
+    for name, label in [("start_x", "X1"), ("start_y", "Y1"), ("x", "X2"), ("y", "Y2")]:
+        preview.add_argument(name, type=int, metavar=label)
+    preview.add_argument(
+        "--output",
+        type=Path,
+        default=Path("preview.png"),
+        metavar="FILE",
+        help="where to save the picture, replacing any there (default: %(default)s)",
+    )
+    _add_path_options(preview)
     return parser
+
+
+def _add_path_options(command: argparse.ArgumentParser) -> None:
+    defaults = MouseSettings()
+    command.add_argument(
+        "--jitter",
+        type=float,
+        metavar="PIXELS",
+        help="how far the path typically strays from the straight line; 0 turns Jitter off "
+        f"(default: {defaults.jitter_std_px:g})",
+    )
+    command.add_argument(
+        "--jitter-spacing",
+        type=float,
+        metavar="PIXELS",
+        help="distance between random offsets; larger is a gentler wander, smaller is shakier "
+        f"(default: {defaults.jitter_spacing_px:g})",
+    )
+    command.add_argument(
+        "--seed", type=int, metavar="NUMBER", help="repeat the same random path every time"
+    )

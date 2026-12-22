@@ -5,8 +5,8 @@ import time
 
 from ghostcrawler.actions import ActionResult, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
-from ghostcrawler.geometry import Point
-from ghostcrawler.path import straight_line
+from ghostcrawler.geometry import Point, surrounding
+from ghostcrawler.path import Path, plan_path
 from ghostcrawler.settings import MouseSettings
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
@@ -63,16 +63,15 @@ def _move(
     if not any(target in monitor for monitor in monitors):
         shown = "; ".join(str(monitor) for monitor in monitors)
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
-    duration_s = settings.duration_s if action.duration_s is None else action.duration_s
-    _glide(start, target, duration_s, settings.sample_rate_hz, mouse)
+    settings = action.settings_with(settings)
+    path = plan_path(start, target, settings, action.seed, surrounding(monitors))
+    _follow(path, settings.duration_s, settings.sample_rate_hz, mouse)
     mouse.move_to(target)
     return _confirm_arrival(target, mouse)
 
 
-def _glide(
-    start: Point, target: Point, duration_s: float, sample_rate_hz: float, mouse: MouseBackend
-) -> None:
-    """Update the pointer until duration_s is up, stopping just short of target.
+def _follow(path: Path, duration_s: float, sample_rate_hz: float, mouse: MouseBackend) -> None:
+    """Update the pointer until duration_s is up, stopping just short of the target.
 
     Each point comes from the time that has really passed, so a late update catches up.
     """
@@ -83,7 +82,7 @@ def _glide(
         time.sleep(max(0.0, min(next_update, duration_s) - elapsed))
         elapsed = time.perf_counter() - began
         if elapsed < duration_s:
-            mouse.move_to(straight_line(start, target, elapsed / duration_s))
+            mouse.move_to(path(elapsed / duration_s))
 
 
 def _confirm_arrival(target: Point, mouse: MouseBackend) -> Point:

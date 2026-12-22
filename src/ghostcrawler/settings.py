@@ -5,6 +5,8 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+JitterStd = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
+JitterSpacing = Annotated[float, Field(ge=1, allow_inf_nan=False)]
 
 
 class MouseSettings(BaseModel):
@@ -15,3 +17,9 @@ class MouseSettings(BaseModel):
 
     sample_rate_hz: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] = 120
     """How many times a second the pointer is updated during a Move."""
+
+    jitter_std_px: JitterStd = 2.0
+    """How far Jitter typically strays from the line: its standard deviation. 0 turns it off."""
+
+    jitter_spacing_px: JitterSpacing = 40
+    """Distance between random offsets. Larger is a gentler wander, smaller is shakier."""

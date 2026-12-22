@@ -39,6 +39,7 @@ def test_timed_move_has_constant_speed() -> None:
     began = time.perf_counter()
     perform(MoveAction(x=1000, y=0, duration_s=0.4), mouse)
 
+    assert len(mouse.moves) > 5
     # 1000 px in 0.4 s is 2.5 px per ms. Allow 20 ms for a busy machine.
     for moment, point in zip(mouse.times, mouse.moves, strict=True):
         assert point.x == pytest.approx((moment - began) * 2500, abs=50)
@@ -67,7 +68,8 @@ def test_sample_rate_sets_how_often_the_pointer_is_updated() -> None:
     perform(MoveAction(x=1000, y=0), mouse, MouseSettings(duration_s=0.4, sample_rate_hz=10))
 
     # Updates at 0.1, 0.2 and 0.3 s, then the target.
-    assert len(mouse.moves) == 4
+    # One more is allowed, as a sleep may end a hair early.
+    assert len(mouse.moves) in (4, 5)
 
 
 def test_duration_comes_from_the_settings_unless_the_action_has_one() -> None:

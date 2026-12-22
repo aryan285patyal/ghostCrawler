@@ -18,6 +18,7 @@ def test_defaults_match_the_design() -> None:
         ("duration_s", float("inf"), "finite number"),
         ("sample_rate_hz", 0, "greater than 0"),
         ("sample_rate_hz", -5, "greater than 0"),
+        ("sample_rate_hz", 1001, "less than or equal to 1000"),
     ],
 )
 def test_impossible_settings_are_rejected(field: str, value: float, message: str) -> None:

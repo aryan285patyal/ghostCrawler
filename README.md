@@ -30,7 +30,7 @@ A Move takes 0.5 seconds unless you say otherwise. `--duration 0` goes straight 
 uv run ghostcrawler mouse move 800 400 --duration 1.5
 ```
 
-Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with code 1.
+Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
 
 The same Move from Python:
 

@@ -1,3 +1,4 @@
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,21 @@ def test_preview_options_do_the_same_as_the_action(tmp_path: Path) -> None:
     save_preview(Point(0, 0), action, tmp_path / "python")
 
     assert (tmp_path / "cli").read_bytes() == (tmp_path / "python").read_bytes()
+
+
+def test_preview_samples_never_overlap(tmp_path: Path) -> None:
+    # With this seed, two strongly curved samples bow towards each other.
+    options = ["--curve", "0.2", "--jitter", "0", "--seed", "407"]
+    preview(tmp_path / "p.png", "0", "0", "1000", "0", *options)
+
+    with Image.open(tmp_path / "p.png") as image:
+        has_blue = [
+            any(image.getpixel((x, y)) == (10, 79, 208) for x in range(image.width))
+            for y in range(image.height)
+        ]
+    # Reading down the picture, each sample is a band of its own with clear space between.
+    bands = sum(blue and not above for above, blue in pairwise(has_blue))
+    assert bands == 5
 
 
 def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:

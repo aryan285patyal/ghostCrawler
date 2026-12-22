@@ -53,7 +53,7 @@ def test_the_widest_point_is_between_30_and_70_percent_of_the_way() -> None:
     assert 0.65 < max(places) <= 0.71
 
 
-def test_a_curve_is_one_arc_without_corners_or_s_shapes() -> None:
+def test_a_curve_turns_only_one_way_without_corners_or_s_shapes() -> None:
     for seed in range(100):
         path = curved(seed=seed)
         points = [path(step) for step in STEPS]

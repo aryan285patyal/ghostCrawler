@@ -137,7 +137,7 @@ def _add_path_options(command: argparse.ArgumentParser) -> None:
         "--jitter",
         type=float,
         metavar="PIXELS",
-        help="how far the path typically wobbles to either side; 0 turns Jitter off "
+        help="how far the path typically wanders to either side; 0 turns Jitter off "
         f"(default: {defaults.jitter_std_px:g})",
     )
     command.add_argument(

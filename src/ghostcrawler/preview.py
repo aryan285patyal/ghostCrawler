@@ -16,6 +16,7 @@ TIME_MARKS = 20
 MAX_LENGTH_PX = 20_000
 MAX_PIXELS = 60_000_000
 MARGIN_PX = 30
+GAP_PX = 30
 CAPTION_PX = 24
 CAPTION_WIDTH_PX = 700
 
@@ -39,7 +40,7 @@ def save_preview(
     samples = _sample_paths(start, Point(action.x, action.y), settings, action.seed)
     caption = (
         f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
-        f"Speed {settings.speed}, curve {settings.curve_std:g}, Jitter {settings.jitter_std_px:g} px, "
+        f"Speed {settings.speed}, Curve {settings.curve_std:g}, Jitter {settings.jitter_std_px:g} px, "
         f"spacing {settings.jitter_spacing_px:g} px"
     )
     _draw(samples, caption).save(output, "PNG")
@@ -55,16 +56,21 @@ def _sample_paths(
     length = math.hypot(across, down)
     # Apart means at right angles to the line. A Move to where it started has no line.
     aside = (-down / length, across / length) if length else (0.0, 1.0)
-    gap = 40 + 6 * settings.jitter_std_px + 3 * settings.curve_std * length
     first_seed = random.randrange(2**32) if seed is None else seed
     # About one point per pixel. They are joined by lines, so it need not be exact.
     steps = TIME_MARKS * math.ceil((length + 1) / TIME_MARKS)
 
     samples = []
+    used = 0.0
     for sample in range(SAMPLES):
         path = plan_path(start, target, settings, first_seed + sample)
         points = [path(step / steps) for step in range(steps + 1)]
-        shift_x, shift_y = (gap * sample * part for part in aside)
+        reach = [
+            (point.x - start.x) * aside[0] + (point.y - start.y) * aside[1] for point in points
+        ]
+        shift = used - min(reach)
+        used += max(reach) - min(reach) + GAP_PX
+        shift_x, shift_y = (shift * part for part in aside)
         samples.append([(point.x + shift_x, point.y + shift_y) for point in points])
     return samples
 

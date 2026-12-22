@@ -5,6 +5,7 @@ import random
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import accumulate, pairwise
 
 from ghostcrawler.geometry import Area, Point
@@ -42,10 +43,9 @@ def plan_path(
     )
 
     def path(time_passed: float) -> Point:
-        along, bow = curve.at(_distance_covered(time_passed, settings.speed))
+        along, aside = curve.at(_distance_covered(time_passed, settings.speed))
         # To the side means at right angles to the straight line, where (across, down) turns
         # into (-down, across). Both are as long as the Move, as along and aside are fractions.
-        aside = bow
         if offsets:
             covered = length * along
             jitter = _interpolate(offsets, covered / spacing_px)
@@ -76,32 +76,30 @@ class Curve:
 
     bow: float
     lean: float
-    lengths: Sequence[float]
-    """How far along the curve each of its equally spaced parameter values is."""
 
     def at(self, progress: float) -> tuple[float, float]:
         """How far along the line, and to the side, after a fraction of the curve's length."""
         if not self.bow:
             return progress, 0.0
-        wanted = progress * self.lengths[-1]
-        last = len(self.lengths) - 1
-        index = min(bisect_right(self.lengths, wanted) - 1, last - 1)
-        before, after = self.lengths[index], self.lengths[index + 1]
-        return _bezier(self.bow, self.lean, (index + (wanted - before) / (after - before)) / last)
+        wanted = progress * self._lengths[-1]
+        index = min(bisect_right(self._lengths, wanted), CURVE_STEPS) - 1
+        before, after = self._lengths[index], self._lengths[index + 1]
+        return self._bezier((index + (wanted - before) / (after - before)) / CURVE_STEPS)
+
+    def _bezier(self, t: float) -> tuple[float, float]:
+        return 2 * self.lean * t * (1 - t) + t * t, 4 * self.bow * t * (1 - t)
+
+    @cached_property
+    def _lengths(self) -> list[float]:
+        """How far along the curve it is to each of CURVE_STEPS + 1 equally spaced values of t."""
+        points = [self._bezier(step / CURVE_STEPS) for step in range(CURVE_STEPS + 1)]
+        return list(accumulate((math.dist(a, b) for a, b in pairwise(points)), initial=0.0))
 
 
 def random_curve(curve_std: float, rng: random.Random) -> Curve:
     """A curve bowing by a normally distributed amount, widest 30% to 70% of the way along."""
-    bow = rng.gauss(0, curve_std)
-    # The widest point is at parameter 0.5, which is 0.25 + lean / 2 of the way along.
-    lean = rng.uniform(0.1, 0.9)
-    points = [_bezier(bow, lean, step / CURVE_STEPS) for step in range(CURVE_STEPS + 1)]
-    lengths = list(accumulate((math.dist(a, b) for a, b in pairwise(points)), initial=0.0))
-    return Curve(bow, lean, lengths)
-
-
-def _bezier(bow: float, lean: float, t: float) -> tuple[float, float]:
-    return 2 * lean * t * (1 - t) + t * t, 4 * bow * t * (1 - t)
+    # The widest point is at t = 0.5, which is 0.25 + lean / 2 of the way along.
+    return Curve(bow=rng.gauss(0, curve_std), lean=rng.uniform(0.1, 0.9))
 
 
 def control_offsets(

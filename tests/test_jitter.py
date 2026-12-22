@@ -120,7 +120,8 @@ def test_move_with_jitter_lands_on_target_in_the_same_time() -> None:
     mouse = FakeMouseBackend(start=START)
 
     result = perform(
-        MoveAction(x=1100, y=100, duration_s=0.3, jitter_std_px=15, jitter_spacing_px=20), mouse
+        MoveAction(x=1100, y=100, duration_s=0.3, jitter_std_px=15, jitter_spacing_px=20, curve_std=0),
+        mouse,
     )
 
     assert result.end == mouse.moves[-1] == TARGET

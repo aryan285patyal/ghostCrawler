@@ -2,8 +2,10 @@
 
 import math
 import time
+from collections.abc import Callable
+from functools import partial
 
-from ghostcrawler.actions import Action, ActionResult, ClickAction
+from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point, surrounding
 from ghostcrawler.path import PointerPath, plan_path
@@ -33,12 +35,9 @@ def perform(
     error = None
     try:
         mouse = mouse or real_mouse()
-        settings = action.settings_with(settings)
-        start = end = mouse.position()
-        if action.x is not None and action.y is not None:
-            end = _move(Point(action.x, action.y), start, action.seed, mouse, settings)
-        if isinstance(action, ClickAction):
-            _click(action.button, settings.click_hold_s, mouse)
+        start = mouse.position()
+        _carry_out(action, start, mouse, settings)
+        end = action.target or start
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = _position_if_readable(mouse)
@@ -58,31 +57,62 @@ def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
         return None
 
 
-def _move(
+def _carry_out(
+    action: Action, start: Point, mouse: MouseBackend, settings: MouseSettings
+) -> None:
+    """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
+    if isinstance(action, HoldAction):
+        _while_pressed(action.button, mouse, lambda: mouse.wait(action.hold_s))
+        return
+    settings = action.settings_with(settings)
+    if action.target:
+        # Planned before anything is pressed, because the target may be impossible.
+        path = _plan(action.target, start, action.seed, mouse, settings)
+        move = partial(_move, action.target, path, mouse, settings)
+        if isinstance(action, MoveAction) and action.hold:
+            _while_pressed(action.hold, mouse, move)
+        else:
+            move()
+    if isinstance(action, ClickAction):
+        _while_pressed(action.button, mouse, lambda: mouse.wait(settings.click_hold_s))
+
+
+def _plan(
     target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
-) -> Point:
-    """Carry out a Move and return where the pointer was confirmed to be."""
+) -> PointerPath:
     monitors = mouse.monitors()
     if not any(target in monitor for monitor in monitors):
         shown = "; ".join(str(monitor) for monitor in monitors)
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
-    path = plan_path(start, target, settings, seed, surrounding(monitors))
+    return plan_path(start, target, settings, seed, surrounding(monitors))
+
+
+def _move(target: Point, path: PointerPath, mouse: MouseBackend, settings: MouseSettings) -> None:
     _follow(path, settings.duration_s, settings.sample_rate_hz, mouse)
     mouse.move_to(target)
-    return _confirm_arrival(target, mouse)
+    _confirm_arrival(target, mouse)
 
 
-def _click(button: Button, hold_s: float, mouse: MouseBackend) -> None:
+def _while_pressed(button: Button, mouse: MouseBackend, act: Callable[[], None]) -> None:
+    """Do something with a button pressed, and release it however that ends."""
     # Windows would keep the button down even after the program ends, so always release it.
     # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:
         mouse.press(button)
-        mouse.wait(hold_s)
+        act()
     finally:
         try:
-            mouse.release(button)
+            _release(button, mouse)
         except OSError as failure:
             raise ActionError(f"The {button} button may still be pressed: {failure}") from failure
+
+
+def _release(button: Button, mouse: MouseBackend) -> None:
+    try:
+        mouse.release(button)
+    except KeyboardInterrupt:  # Ctrl+C was pressed again.
+        mouse.release(button)
+        raise
 
 
 def _follow(
@@ -102,10 +132,9 @@ def _follow(
             mouse.move_to(path(elapsed / duration_s))
 
 
-def _confirm_arrival(target: Point, mouse: MouseBackend) -> Point:
+def _confirm_arrival(target: Point, mouse: MouseBackend) -> None:
     deadline = time.perf_counter() + ARRIVAL_TIMEOUT_S
     while (position := mouse.position()) != target:
         if time.perf_counter() >= deadline:
             raise ActionError(f"The pointer stopped at {position} instead of {target}")
         time.sleep(ARRIVAL_POLL_S)
-    return position

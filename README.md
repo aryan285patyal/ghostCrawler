@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, and click.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, and hold a button.
 
 ## Install
 
@@ -56,6 +56,15 @@ uv run ghostcrawler mouse click 800 400 --button right
 
 `mouse click X Y` takes the same options as `mouse move`, and clicks only once the pointer has arrived. The button is `left` unless you choose `right`. `left` always means the main button, even if you have swapped them in Windows settings. The button stays down for 0.08 seconds, which `--click-hold` changes. From Python, use `ClickAction`.
 
+Keep a button pressed for a time, or for a whole Move to drag something or select text:
+
+```powershell
+uv run ghostcrawler mouse hold --button left --for 2
+uv run ghostcrawler mouse move 800 400 --hold left
+```
+
+The button is released when the time is up or the pointer has arrived, and also after an error, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
+
 Windows blocks simulated input to programs running as administrator and doesn't report it: the command says it clicked, but nothing happens in that program. To control such a program, run the terminal as administrator too.
 
 Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
@@ -77,7 +86,7 @@ Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `c
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 25 seconds. The page goes full screen and GhostCrawler Moves and Clicks on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
+This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves, Clicks and Holds on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 

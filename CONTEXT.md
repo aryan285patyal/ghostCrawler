@@ -13,7 +13,7 @@ What an **Instruction** hands back: a report of what was done plus any informati
 _Avoid_: result, output
 
 **Action**:
-One physical input on the real desktop: a mouse move, click, scroll, or keystroke sequence.
+One physical input on the real desktop: a mouse move, click, hold, scroll, or keystroke sequence.
 _Avoid_: step, command
 
 **Move**:

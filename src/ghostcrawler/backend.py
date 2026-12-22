@@ -70,6 +70,20 @@ class FakeMouseBackend:
         self.calls.append(("wait", seconds))
 
 
+def press(button: Button, mouse: MouseBackend | None = None) -> None:
+    """Push a button down on the real mouse, unless given another.
+
+    It stays down until `release`, or until this program ends. To keep one pressed for a time
+    or during a Move, prefer `perform`, which always releases it. Raises OSError on failure.
+    """
+    (mouse or real_mouse()).press(button)
+
+
+def release(button: Button, mouse: MouseBackend | None = None) -> None:
+    """Let go of a button on the real mouse, unless given another. Raises OSError on failure."""
+    (mouse or real_mouse()).release(button)
+
+
 def real_mouse() -> MouseBackend:
     """The mouse of the PC this is running on. Raises OSError anywhere but Windows."""
     if sys.platform != "win32":

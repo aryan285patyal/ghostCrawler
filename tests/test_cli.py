@@ -132,3 +132,36 @@ def test_click_with_half_a_point_is_refused(capsys: pytest.CaptureFixture[str]) 
     assert main(["mouse", "click", "800"], mouse) == 1
     assert capsys.readouterr().err == "Error: x and y must be given together\n"
     assert mouse.calls == []
+
+
+def test_hold_command_holds_the_button(capsys: pytest.CaptureFixture[str]) -> None:
+    mouse = FakeMouseBackend(start=Point(5, 6))
+
+    assert main(["mouse", "hold", "--button", "right", "--for", "2"], mouse) == 0
+    assert mouse.calls == [("press", "right"), ("wait", 2), ("release", "right")]
+    assert capsys.readouterr().out == "Held right at (5, 6) for 2 seconds\n"
+
+
+def test_hold_command_needs_a_time() -> None:
+    with pytest.raises(SystemExit):
+        main(["mouse", "hold"], FakeMouseBackend())
+
+
+def test_move_command_can_hold_a_button(capsys: pytest.CaptureFixture[str]) -> None:
+    mouse = FakeMouseBackend()
+
+    assert main(["mouse", "move", "8", "9", "--duration", "0", "--hold", "left"], mouse) == 0
+    assert mouse.calls == [("press", "left"), ("move", Point(8, 9)), ("release", "left")]
+    assert capsys.readouterr().out == "Moved from (0, 0) to (8, 9) holding left\n"
+
+
+def test_ctrl_c_stops_a_command_without_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
+    class InterruptedMouse(FakeMouseBackend):
+        def wait(self, seconds: float) -> None:
+            raise KeyboardInterrupt
+
+    mouse = InterruptedMouse()
+
+    assert main(["mouse", "hold", "--for", "2"], mouse) == 1
+    assert capsys.readouterr().err == "Error: Stopped\n"
+    assert mouse.calls[-1] == ("release", "left")

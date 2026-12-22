@@ -1,16 +1,23 @@
 """Moves the real pointer. Run on Windows with: uv run pytest -m real_pointer"""
 
+import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, TypeVar
 
 import pytest
 
-from ghostcrawler import ClickAction, MouseBackend, MoveAction, Point, perform
+from ghostcrawler import ClickAction, HoldAction, MouseBackend, MoveAction, Point, perform, release
 from ghostcrawler.backend import real_mouse
 from ghostcrawler.settings import Button
+
+if TYPE_CHECKING:
+    import tkinter
+
+T = TypeVar("T")
 
 pytestmark = [
     pytest.mark.real_pointer,
@@ -68,45 +75,133 @@ def test_timed_move_takes_the_requested_time(mouse: MouseBackend, duration_s: fl
     assert time.perf_counter() - began == pytest.approx(duration_s, rel=0.05)
 
 
-@pytest.mark.parametrize(("button", "number"), [("left", 1), ("right", 3)])
-def test_click_presses_and_releases_the_real_button(
-    mouse: MouseBackend, button: Button, number: int
-) -> None:
+class Window:
+    """A small window of the test's own, so that nothing else can be pressed."""
+
+    def __init__(self, tk: "tkinter.Tk") -> None:
+        self._tk = tk
+        self.events: list[tuple[str, int]] = []
+        self.times: list[float] = []
+        self.places: list[Point] = []
+        tk.geometry("300x200+200+200")
+        tk.attributes("-topmost", True)
+        tk.bind("<ButtonPress>", self._record)
+        tk.bind("<ButtonRelease>", self._record)
+        tk.update()
+        self.left = Point(tk.winfo_rootx() + 50, tk.winfo_rooty() + 100)
+        self.right = Point(tk.winfo_rootx() + 250, tk.winfo_rooty() + 100)
+        for point in (self.left, self.right):
+            if tk.winfo_containing(point.x, point.y) is None:
+                pytest.skip("another window is in front of the test window")
+
+    def point_at_left(self) -> None:
+        """Make sure that whatever is pressed next is pressed in this window."""
+        result = perform(MoveAction(x=self.left.x, y=self.left.y, duration_s=0))
+        assert result.ok, result.error
+
+    def _record(self, event: "tkinter.Event[tkinter.Misc]") -> None:
+        self.events.append((str(event.type.name), int(event.num)))
+        self.times.append(time.perf_counter())
+        self.places.append(Point(event.x_root, event.y_root))
+
+    def watch(self, act: Callable[[], T]) -> T:
+        """Do something in the background while noting when each press arrives here."""
+        with ThreadPoolExecutor() as background:
+            acting = background.submit(act)
+            settled = 0
+            while settled < 100:  # A little longer, for the last events to arrive.
+                self._tk.update()
+                time.sleep(0.001)
+                settled += acting.done()
+            return acting.result()
+
+
+@pytest.fixture
+def window(mouse: MouseBackend) -> Iterator[Window]:
     import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
 
-    # Clicks only inside a window of its own, so that nothing else can be pressed.
-    window = tkinter.Tk()
+    tk = tkinter.Tk()
     try:
-        window.geometry("300x200+200+200")
-        window.attributes("-topmost", True)
-        events: list[tuple[str, int]] = []
-        times: list[float] = []
-
-        def record(event: "tkinter.Event[tkinter.Misc]") -> None:
-            events.append((str(event.type.name), int(event.num)))
-            times.append(time.perf_counter())
-
-        window.bind("<ButtonPress>", record)
-        window.bind("<ButtonRelease>", record)
-        window.update()
-        target = Point(window.winfo_rootx() + 150, window.winfo_rooty() + 100)
-        if window.winfo_containing(target.x, target.y) is None:
-            pytest.skip("another window is in front of the test window")
-
-        click = ClickAction(
-            x=target.x, y=target.y, button=button, click_hold_s=0.2, duration_s=0.2
-        )
-        # In the background, so that the window can note when each event arrives.
-        with ThreadPoolExecutor() as background:
-            clicking = background.submit(perform, click)
-            deadline = time.perf_counter() + 2
-            while len(events) < 2 and time.perf_counter() < deadline:
-                window.update()
-                time.sleep(0.001)
-            result = clicking.result()
+        yield Window(tk)
     finally:
-        window.destroy()
+        tk.destroy()
+
+
+BUTTONS = pytest.mark.parametrize(("button", "number"), [("left", 1), ("right", 3)])
+
+
+@BUTTONS
+def test_click_presses_and_releases_the_real_button(
+    window: Window, button: Button, number: int
+) -> None:
+    to = window.left
+    click = ClickAction(x=to.x, y=to.y, button=button, click_hold_s=0.2, duration_s=0.2)
+
+    result = window.watch(lambda: perform(click))
 
     assert result.ok, result.error
-    assert events == [("ButtonPress", number), ("ButtonRelease", number)]
-    assert times[1] - times[0] == pytest.approx(0.2, abs=0.04)
+    assert window.events == [("ButtonPress", number), ("ButtonRelease", number)]
+    assert window.times[1] - window.times[0] == pytest.approx(0.2, abs=0.04)
+
+
+@BUTTONS
+def test_hold_lasts_the_requested_time(window: Window, button: Button, number: int) -> None:
+    window.point_at_left()
+
+    result = window.watch(lambda: perform(HoldAction(button=button, hold_s=2)))
+
+    assert result.ok, result.error
+    assert window.events == [("ButtonPress", number), ("ButtonRelease", number)]
+    assert window.times[1] - window.times[0] == pytest.approx(2, rel=0.05)
+
+
+@BUTTONS
+def test_move_with_a_hold_presses_at_the_start_and_releases_on_the_target(
+    window: Window, button: Button, number: int
+) -> None:
+    window.point_at_left()
+    move = MoveAction(x=window.right.x, y=window.right.y, duration_s=0.3, hold=button)
+
+    result = window.watch(lambda: perform(move))
+
+    assert result.ok, result.error
+    assert window.events == [("ButtonPress", number), ("ButtonRelease", number)]
+    assert window.places == [window.left, window.right]
+
+
+@pytest.mark.parametrize("ending", ["ctrl_c", "ctrl_break", "forgotten"])
+def test_a_program_that_ends_during_a_hold_releases_the_button(
+    window: Window, ending: str
+) -> None:
+    window.point_at_left()
+    code = {
+        "ctrl_c": "import signal, threading; from ghostcrawler import *;"
+        "threading.Timer(0.5, signal.raise_signal, [signal.SIGINT]).start();"
+        "perform(HoldAction(hold_s=20))",
+        "ctrl_break": "from ghostcrawler import *; perform(HoldAction(hold_s=20))",
+        "forgotten": "from ghostcrawler import *; import time; press('left'); time.sleep(0.3)",
+    }[ending]
+
+    def run() -> None:
+        # Its own group, so that Ctrl+Break does not reach the tests too.
+        group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP")
+        program = subprocess.Popen(
+            [sys.executable, "-c", code], creationflags=group, stderr=subprocess.DEVNULL
+        )
+        try:
+            if ending == "ctrl_break":
+                deadline = time.perf_counter() + 10
+                while not window.events and time.perf_counter() < deadline:
+                    time.sleep(0.01)
+                program.send_signal(getattr(signal, "CTRL_BREAK_EVENT"))
+            program.wait(10)
+        finally:
+            program.kill()
+
+    try:
+        window.watch(run)
+    finally:
+        if len(window.events) != 2:
+            release("left")  # Do not leave the button stuck because of a failing test.
+
+    assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]

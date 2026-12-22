@@ -50,7 +50,7 @@ class Seen:
     def landed(self) -> Finding:
         if not self.trail:
             return Finding(False, "the page saw no movement")
-        off = self._off_target(self.trail[-1])
+        off = self._distance(self.trail[-1], self.target)
         return Finding(off <= self.tolerance, f"landed {off:.1f} px from the target")
 
     def stayed_still(self) -> Finding:
@@ -102,13 +102,12 @@ class Seen:
         return Finding(least <= covered <= most, detail)
 
     def clicked(self, button: Button, section: str, asked_s: float) -> list[Finding]:
-        presses = [event for event in self.events if event.kind != "move"]
-        if [event.kind for event in presses] != ["down", "up"]:
-            kinds = ", ".join(event.kind for event in presses) or "nothing"
-            return [Finding(False, f"expected one press and release, saw {kinds}")]
+        presses = self._one_press()
+        if isinstance(presses, Finding):
+            return [presses]
         down, up = presses
         pressed = (up.t - down.t) / 1000
-        off = self._off_target(down)
+        off = self._distance(down, self.target)
         return [
             Finding(down.button == up.button == button, f"{down.button} button"),
             Finding(down.section == section, f"pressed in section: {down.section or 'none'}"),
@@ -119,12 +118,33 @@ class Seen:
             ),
         ]
 
+    def held_for_the_move(self, button: Button) -> list[Finding]:
+        """Whether a button was kept pressed for the whole Move, and only then."""
+        presses = self._one_press()
+        if isinstance(presses, Finding):
+            return [presses]
+        down, up = presses
+        early, late = self._distance(down, self.start), self._distance(up, self.target)
+        return [
+            Finding(down.button == up.button == button, f"{down.button} button"),
+            Finding(early <= self.tolerance, f"pressed {early:.1f} px from the start"),
+            Finding(late <= self.tolerance, f"released {late:.1f} px from the target"),
+        ]
+
+    def _one_press(self) -> tuple[PageEvent, PageEvent] | Finding:
+        presses = [event for event in self.events if event.kind != "move"]
+        if [event.kind for event in presses] != ["down", "up"]:
+            kinds = ", ".join(event.kind for event in presses) or "nothing"
+            return Finding(False, f"expected one press and release, saw {kinds}")
+        return presses[0], presses[1]
+
     def pressed_nothing(self) -> Finding:
         kinds = ", ".join(event.kind for event in self.events if event.kind != "move")
         return Finding(not kinds, f"unexpected: {kinds}" if kinds else "no buttons pressed")
 
-    def _off_target(self, event: PageEvent) -> float:
-        return max(abs(event.x - self.target.x), abs(event.y - self.target.y))
+    @staticmethod
+    def _distance(event: PageEvent, point: Point) -> float:
+        return max(abs(event.x - point.x), abs(event.y - point.y))
 
     def _along_and_aside(self, event: PageEvent) -> tuple[float, float]:
         """The fraction of the straight line covered, and pixels to the side of it."""

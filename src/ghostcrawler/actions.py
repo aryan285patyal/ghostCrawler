@@ -16,8 +16,8 @@ from ghostcrawler.settings import (
 )
 
 
-class _MouseAction(BaseModel):
-    """What every mouse Action has in common: how the pointer moves.
+class _MovingAction(BaseModel):
+    """What Actions that can move the pointer have in common.
 
     A field that is also a setting, such as duration_s, uses that setting when None.
     """
@@ -38,15 +38,21 @@ class _MouseAction(BaseModel):
         return defaults.model_copy(update=own)
 
 
-class MoveAction(_MouseAction):
+class MoveAction(_MovingAction):
     """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left."""
 
     type: Literal["move"] = "move"
     x: int
     y: int
+    hold: Button | None = None
+    """A button to keep pressed from the start of the Move until the pointer arrives."""
+
+    @property
+    def target(self) -> Point:
+        return Point(self.x, self.y)
 
 
-class ClickAction(_MouseAction):
+class ClickAction(_MovingAction):
     """Click a button at (x, y), moving there first, or where the pointer is without a point."""
 
     type: Literal["click"] = "click"
@@ -61,8 +67,26 @@ class ClickAction(_MouseAction):
             raise ValueError("x and y must be given together")
         return self
 
+    @property
+    def target(self) -> Point | None:
+        return None if self.x is None or self.y is None else Point(self.x, self.y)
 
-Action = MoveAction | ClickAction
+
+class HoldAction(BaseModel):
+    """Keep a button pressed for a time, where the pointer is."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["hold"] = "hold"
+    button: Button = "left"
+    hold_s: Seconds
+
+    @property
+    def target(self) -> None:
+        return None
+
+
+Action = MoveAction | ClickAction | HoldAction
 
 
 class ActionResult(BaseModel):

@@ -8,7 +8,7 @@ from typing import Any, get_args
 
 from pydantic import ValidationError
 
-from ghostcrawler.actions import Action, ClickAction, MoveAction
+from ghostcrawler.actions import Action, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import perform
@@ -22,12 +22,14 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.command == "hold":
+            return _perform(HoldAction(button=args.button, hold_s=args.hold_s), mouse)
         if args.command == "click":
             click = ClickAction(
                 button=args.button, click_hold_s=args.click_hold, **_shared_fields(args)
             )
             return _perform(click, mouse)
-        move = MoveAction(**_shared_fields(args))
+        move = MoveAction(hold=args.hold, **_shared_fields(args))
     except ValidationError as invalid:
         return _fail(_explain(invalid))
     if args.command == "preview":
@@ -95,13 +97,19 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
 
 
 def _perform(action: Action, mouse: MouseBackend | None) -> int:
-    result = perform(action, mouse)
+    try:
+        result = perform(action, mouse)
+    except KeyboardInterrupt:
+        return _fail("Stopped")
     if result.error is not None:
         return _fail(result.error)
     if isinstance(action, ClickAction):
         print(f"Clicked {action.button} at {result.end}")
+    elif isinstance(action, HoldAction):
+        print(f"Held {action.button} at {result.end} for {action.hold_s:g} seconds")
     else:
-        print(f"Moved from {result.start} to {result.end}")
+        holding = f" holding {action.hold}" if action.hold else ""
+        print(f"Moved from {result.start} to {result.end}{holding}")
     return 0
 
 
@@ -122,7 +130,7 @@ def _parser() -> argparse.ArgumentParser:
     sections = parser.add_subparsers(dest="section", required=True)
     bench = sections.add_parser(
         "bench",
-        help="confirm that Moves and Clicks work, using a web page that watches the mouse",
+        help="confirm that Moves, Clicks and Holds work, using a web page that watches the mouse",
         description="Opens a web page and carries out checks on it with the real mouse. "
         "The exit code is 0 only if every check passes.",
     )
@@ -143,6 +151,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     move.add_argument("x", type=int, metavar="X")
     move.add_argument("y", type=int, metavar="Y")
+    move.add_argument(
+        "--hold",
+        choices=get_args(Button),
+        help="keep a button pressed for the whole Move, to drag something or select text",
+    )
     _add_duration_option(move)
     _add_path_options(move)
     click = commands.add_parser(
@@ -152,12 +165,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     click.add_argument("x", type=int, metavar="X", nargs="?")
     click.add_argument("y", type=int, metavar="Y", nargs="?")
-    click.add_argument(
-        "--button",
-        choices=get_args(Button),
-        default="left",
-        help="left is the main button, even if you have swapped them (default: %(default)s)",
-    )
+    _add_button_option(click)
     click.add_argument(
         "--click-hold",
         type=float,
@@ -167,6 +175,20 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_duration_option(click)
     _add_path_options(click)
+    hold = commands.add_parser(
+        "hold",
+        help="keep a button pressed where the pointer is, then release it",
+        description="To keep a button pressed during a Move, use `mouse move X Y --hold left`.",
+    )
+    _add_button_option(hold)
+    hold.add_argument(
+        "--for",
+        dest="hold_s",
+        type=float,
+        required=True,
+        metavar="SECONDS",
+        help="how long to keep the button pressed",
+    )
     preview = commands.add_parser(
         "preview",
         help="save a picture of sample paths without moving the pointer",
@@ -181,9 +203,18 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
-    preview.set_defaults(duration=None)
+    preview.set_defaults(duration=None, hold=None)
     _add_path_options(preview)
     return parser
+
+
+def _add_button_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--button",
+        choices=get_args(Button),
+        default="left",
+        help="left is the main button, even if you have swapped them (default: %(default)s)",
+    )
 
 
 def _add_duration_option(command: argparse.ArgumentParser) -> None:

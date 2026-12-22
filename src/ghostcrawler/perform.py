@@ -31,13 +31,23 @@ def perform(
     Failures come back in the result rather than being raised.
     """
     began = time.perf_counter()
+    waited_s = 0.0
     start = end = None
     error = None
     try:
         mouse = mouse or real_mouse()
+        settings = action.settings_with(settings)
         start = mouse.position()
+        if action.target:
+            # Before waiting, because there is no point in waiting to be refused.
+            _require_on_a_monitor(action.target, mouse.monitors())
+        if settings.wait_before_s:
+            waited_s += _wait(settings.wait_before_s, mouse)
+            start = mouse.position()
         _carry_out(action, start, mouse, settings)
         end = action.target or start
+        if settings.wait_after_s:
+            waited_s += _wait(settings.wait_after_s, mouse)
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = _position_if_readable(mouse)
@@ -45,9 +55,17 @@ def perform(
         ok=error is None,
         start=start,
         end=end,
-        duration_s=time.perf_counter() - began,
+        duration_s=time.perf_counter() - began - waited_s,
+        waited_s=waited_s,
         error=error,
     )
+
+
+def _wait(seconds: float, mouse: MouseBackend) -> float:
+    """Wait, and return how long that really took."""
+    began = time.perf_counter()
+    mouse.wait(seconds)
+    return time.perf_counter() - began
 
 
 def perform_all(
@@ -101,7 +119,6 @@ def _carry_out(
     if isinstance(action, HoldAction):
         _while_pressed(action.button, mouse, lambda: mouse.wait(action.hold_s))
         return
-    settings = action.settings_with(settings)
     if action.target:
         # Planned before anything is pressed, because the target may be impossible.
         path = _plan(action.target, start, action.seed, mouse, settings)
@@ -118,7 +135,7 @@ def _plan(
     target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
 ) -> PointerPath:
     monitors = mouse.monitors()
-    _require_on_a_monitor(target, monitors)
+    _require_on_a_monitor(target, monitors)  # Again, as one may have gone during a wait.
     return plan_path(start, target, settings, seed, surrounding(monitors))
 
 

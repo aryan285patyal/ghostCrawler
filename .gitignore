@@ -5,4 +5,3 @@ dist/
 .pytest_cache/
 .mypy_cache/
 preview.png
-bench_result.json

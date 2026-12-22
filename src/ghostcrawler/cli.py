@@ -4,15 +4,15 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 from pydantic import ValidationError
 
-from ghostcrawler.actions import MoveAction
+from ghostcrawler.actions import Action, ClickAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import perform
-from ghostcrawler.settings import MouseSettings, Speed
+from ghostcrawler.settings import Button, MouseSettings, Speed
 
 
 def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -> int:
@@ -20,21 +20,31 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
     if args.command == "position":
         return _position(mouse)
     try:
-        action = MoveAction(
-            x=args.x,
-            y=args.y,
-            duration_s=args.duration,
-            speed=args.speed,
-            curve_std=args.curve,
-            jitter_std_px=args.jitter,
-            jitter_spacing_px=args.jitter_spacing,
-            seed=args.seed,
-        )
+        if args.command == "click":
+            click = ClickAction(
+                button=args.button, click_hold_s=args.click_hold, **_shared_fields(args)
+            )
+            return _perform(click, mouse)
+        move = MoveAction(**_shared_fields(args))
     except ValidationError as invalid:
         return _fail(_explain(invalid))
     if args.command == "preview":
-        return _preview(Point(args.start_x, args.start_y), action, args.output)
-    return _perform(action, mouse)
+        return _preview(Point(args.start_x, args.start_y), move, args.output)
+    return _perform(move, mouse)
+
+
+def _shared_fields(args: argparse.Namespace) -> dict[str, Any]:
+    """The Action fields that every mouse command has options for."""
+    return {
+        "x": args.x,
+        "y": args.y,
+        "duration_s": args.duration,
+        "speed": args.speed,
+        "curve_std": args.curve,
+        "jitter_std_px": args.jitter,
+        "jitter_spacing_px": args.jitter_spacing,
+        "seed": args.seed,
+    }
 
 
 def _position(mouse: MouseBackend | None) -> int:
@@ -58,17 +68,21 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
     return 0
 
 
-def _perform(action: MoveAction, mouse: MouseBackend | None) -> int:
+def _perform(action: Action, mouse: MouseBackend | None) -> int:
     result = perform(action, mouse)
     if result.error is not None:
         return _fail(result.error)
-    print(f"Moved from {result.start} to {result.end}")
+    if isinstance(action, ClickAction):
+        print(f"Clicked {action.button} at {result.end}")
+    else:
+        print(f"Moved from {result.start} to {result.end}")
     return 0
 
 
 def _explain(invalid: ValidationError) -> str:
     return "; ".join(
-        f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}" for problem in invalid.errors()
+        ": ".join([*map(str, problem["loc"]), problem["msg"].removeprefix("Value error, ")])
+        for problem in invalid.errors()
     )
 
 
@@ -91,14 +105,30 @@ def _parser() -> argparse.ArgumentParser:
     )
     move.add_argument("x", type=int, metavar="X")
     move.add_argument("y", type=int, metavar="Y")
-    move.add_argument(
-        "--duration",
+    _add_duration_option(move)
+    _add_path_options(move)
+    click = commands.add_parser(
+        "click",
+        help="click where the pointer is, or move to a coordinate and click there",
+        description="With X and Y, moves there first, like `mouse move`.",
+    )
+    click.add_argument("x", type=int, metavar="X", nargs="?")
+    click.add_argument("y", type=int, metavar="Y", nargs="?")
+    click.add_argument(
+        "--button",
+        choices=get_args(Button),
+        default="left",
+        help="left is the main button, even if you have swapped them (default: %(default)s)",
+    )
+    click.add_argument(
+        "--click-hold",
         type=float,
         metavar="SECONDS",
-        help="how long the Move takes; 0 goes straight there "
-        f"(default: {MouseSettings().duration_s})",
+        help="time between press and release; some apps ignore a click that is too quick "
+        f"(default: {MouseSettings().click_hold_s})",
     )
-    _add_path_options(move)
+    _add_duration_option(click)
+    _add_path_options(click)
     preview = commands.add_parser(
         "preview",
         help="save a picture of sample paths without moving the pointer",
@@ -116,6 +146,16 @@ def _parser() -> argparse.ArgumentParser:
     preview.set_defaults(duration=None)
     _add_path_options(preview)
     return parser
+
+
+def _add_duration_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--duration",
+        type=float,
+        metavar="SECONDS",
+        help="how long the Move takes; 0 goes straight there "
+        f"(default: {MouseSettings().duration_s})",
+    )
 
 
 def _add_path_options(command: argparse.ArgumentParser) -> None:

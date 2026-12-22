@@ -3,11 +3,11 @@
 import math
 import time
 
-from ghostcrawler.actions import ActionResult, MoveAction
+from ghostcrawler.actions import Action, ActionResult, ClickAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point, surrounding
 from ghostcrawler.path import PointerPath, plan_path
-from ghostcrawler.settings import MouseSettings
+from ghostcrawler.settings import Button, MouseSettings
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
@@ -19,7 +19,7 @@ class ActionError(Exception):
 
 
 def perform(
-    action: MoveAction,
+    action: Action,
     mouse: MouseBackend | None = None,
     settings: MouseSettings = MouseSettings(),
 ) -> ActionResult:
@@ -33,8 +33,12 @@ def perform(
     error = None
     try:
         mouse = mouse or real_mouse()
-        start = mouse.position()
-        end = _move(action, start, mouse, settings)
+        settings = action.settings_with(settings)
+        start = end = mouse.position()
+        if action.x is not None and action.y is not None:
+            end = _move(Point(action.x, action.y), start, action.seed, mouse, settings)
+        if isinstance(action, ClickAction):
+            _click(action.button, settings.click_hold_s, mouse)
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = _position_if_readable(mouse)
@@ -55,19 +59,30 @@ def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
 
 
 def _move(
-    action: MoveAction, start: Point, mouse: MouseBackend, settings: MouseSettings
+    target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
 ) -> Point:
     """Carry out a Move and return where the pointer was confirmed to be."""
-    target = Point(action.x, action.y)
     monitors = mouse.monitors()
     if not any(target in monitor for monitor in monitors):
         shown = "; ".join(str(monitor) for monitor in monitors)
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
-    settings = action.settings_with(settings)
-    path = plan_path(start, target, settings, action.seed, surrounding(monitors))
+    path = plan_path(start, target, settings, seed, surrounding(monitors))
     _follow(path, settings.duration_s, settings.sample_rate_hz, mouse)
     mouse.move_to(target)
     return _confirm_arrival(target, mouse)
+
+
+def _click(button: Button, hold_s: float, mouse: MouseBackend) -> None:
+    # Windows would keep the button down even after the program ends, so always release it.
+    # Pressing is inside the try because Ctrl+C can arrive just after the press.
+    try:
+        mouse.press(button)
+        mouse.wait(hold_s)
+    finally:
+        try:
+            mouse.release(button)
+        except OSError as failure:
+            raise ActionError(f"The {button} button may still be pressed: {failure}") from failure
 
 
 def _follow(

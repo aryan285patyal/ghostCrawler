@@ -11,6 +11,7 @@ def test_defaults_match_the_design() -> None:
     assert settings.sample_rate_hz == 120
     assert settings.speed == "natural"
     assert settings.curve_std == 0.03
+    assert settings.click_hold_s == 0.08
     assert settings.jitter_std_px == 2.0
     assert settings.jitter_spacing_px == 40
 

@@ -4,11 +4,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from ghostcrawler import MouseBackend, MoveAction, Point, perform
+from ghostcrawler import ClickAction, MouseBackend, MoveAction, Point, perform
 from ghostcrawler.backend import real_mouse
+from ghostcrawler.settings import Button
 
 pytestmark = [
     pytest.mark.real_pointer,
@@ -64,3 +66,47 @@ def test_timed_move_takes_the_requested_time(mouse: MouseBackend, duration_s: fl
 
     assert result.ok, result.error
     assert time.perf_counter() - began == pytest.approx(duration_s, rel=0.05)
+
+
+@pytest.mark.parametrize(("button", "number"), [("left", 1), ("right", 3)])
+def test_click_presses_and_releases_the_real_button(
+    mouse: MouseBackend, button: Button, number: int
+) -> None:
+    import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
+
+    # Clicks only inside a window of its own, so that nothing else can be pressed.
+    window = tkinter.Tk()
+    try:
+        window.geometry("300x200+200+200")
+        window.attributes("-topmost", True)
+        events: list[tuple[str, int]] = []
+        times: list[float] = []
+
+        def record(event: "tkinter.Event[tkinter.Misc]") -> None:
+            events.append((str(event.type.name), int(event.num)))
+            times.append(time.perf_counter())
+
+        window.bind("<ButtonPress>", record)
+        window.bind("<ButtonRelease>", record)
+        window.update()
+        target = Point(window.winfo_rootx() + 150, window.winfo_rooty() + 100)
+        if window.winfo_containing(target.x, target.y) is None:
+            pytest.skip("another window is in front of the test window")
+
+        click = ClickAction(
+            x=target.x, y=target.y, button=button, click_hold_s=0.2, duration_s=0.2
+        )
+        # In the background, so that the window can note when each event arrives.
+        with ThreadPoolExecutor() as background:
+            clicking = background.submit(perform, click)
+            deadline = time.perf_counter() + 2
+            while len(events) < 2 and time.perf_counter() < deadline:
+                window.update()
+                time.sleep(0.001)
+            result = clicking.result()
+    finally:
+        window.destroy()
+
+    assert result.ok, result.error
+    assert events == [("ButtonPress", number), ("ButtonRelease", number)]
+    assert times[1] - times[0] == pytest.approx(0.2, abs=0.04)

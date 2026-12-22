@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.settings import Button
 
 
 class MouseBackend(Protocol):
@@ -21,16 +22,27 @@ class MouseBackend(Protocol):
         """Ask for the pointer to be put on target. It may arrive slightly later."""
         ...
 
+    def press(self, button: Button) -> None:
+        """Push a button down. Windows keeps it down until it is released."""
+        ...
+
+    def release(self, button: Button) -> None: ...
+
+    def wait(self, seconds: float) -> None:
+        """Pause between inputs."""
+        ...
+
 
 class FakeMouseBackend:
-    """An in-memory mouse that records the moves made with it."""
+    """An in-memory mouse that records what is done with it, and waits without taking time."""
 
     def __init__(
         self,
         start: Point = Point(0, 0),
         monitors: Sequence[Area] = (Area(0, 0, 1920, 1080),),
     ) -> None:
-        self.moves: list[Point] = []
+        self.calls: list[tuple[str, Point | Button | float]] = []
+        """Each input in order, such as ("move", Point(1, 2)) or ("press", "left")."""
         self._monitors = monitors
         self._position = start
 
@@ -41,8 +53,21 @@ class FakeMouseBackend:
         return self._position
 
     def move_to(self, target: Point) -> None:
-        self.moves.append(target)
+        self.calls.append(("move", target))
         self._position = target
+
+    @property
+    def moves(self) -> list[Point]:
+        return [value for _, value in self.calls if isinstance(value, Point)]
+
+    def press(self, button: Button) -> None:
+        self.calls.append(("press", button))
+
+    def release(self, button: Button) -> None:
+        self.calls.append(("release", button))
+
+    def wait(self, seconds: float) -> None:
+        self.calls.append(("wait", seconds))
 
 
 def real_mouse() -> MouseBackend:

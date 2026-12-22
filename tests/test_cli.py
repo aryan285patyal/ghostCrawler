@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from ghostcrawler import FakeMouseBackend, Area, MoveAction, Point, perform
+from ghostcrawler import Area, ClickAction, FakeMouseBackend, MoveAction, Point, perform
 from ghostcrawler.cli import main
 
 
@@ -100,3 +100,35 @@ def test_unknown_speed_is_refused_and_lists_the_valid_ones(
     assert stopped.value.code != 0
     error = capsys.readouterr().err
     assert "natural" in error and "constant" in error
+
+
+def test_click_command_does_the_same_as_performing_the_action(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from_cli, from_python = FakeMouseBackend(), FakeMouseBackend()
+
+    options = ["--button", "right", "--click-hold", "0.3", "--duration", "0"]
+    exit_code = main(["mouse", "click", "800", "400", *options], from_cli)
+    perform(ClickAction(x=800, y=400, button="right", click_hold_s=0.3, duration_s=0), from_python)
+
+    assert exit_code == 0
+    assert from_cli.calls == from_python.calls
+    assert capsys.readouterr().out == "Clicked right at (800, 400)\n"
+
+
+def test_click_without_a_point_clicks_where_the_pointer_is(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mouse = FakeMouseBackend(start=Point(-7, 9))
+
+    assert main(["mouse", "click"], mouse) == 0
+    assert [name for name, _ in mouse.calls] == ["press", "wait", "release"]
+    assert capsys.readouterr().out == "Clicked left at (-7, 9)\n"
+
+
+def test_click_with_half_a_point_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    mouse = FakeMouseBackend()
+
+    assert main(["mouse", "click", "800"], mouse) == 1
+    assert capsys.readouterr().err == "Error: x and y must be given together\n"
+    assert mouse.calls == []

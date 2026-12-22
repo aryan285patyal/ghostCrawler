@@ -28,8 +28,12 @@ _Avoid_: arc, bend
 Normally distributed random wandering to either side of a **Move**'s path. It never changes where the **Move** ends.
 _Avoid_: noise, wobble
 
+**Click**:
+An **Action** that presses and releases a mouse button, either where the pointer is or at a point it goes to first.
+_Avoid_: tap
+
 **Hold**:
-Keeping a mouse button pressed, either for a set time or for the length of a **Move**.
+Keeping a mouse button pressed, either for a set time or for the length of a **Move**. The brief press inside a **Click** is not one.
 _Avoid_: long press, drag
 
 **Figure**:

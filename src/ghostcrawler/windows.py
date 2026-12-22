@@ -6,16 +6,23 @@ if sys.platform != "win32":
     raise ImportError("ghostcrawler.windows only works on Windows")
 
 import ctypes
+import time
 from collections.abc import Sequence
 from ctypes import wintypes
 
 from ghostcrawler.geometry import Area, Point, to_absolute
+from ghostcrawler.settings import Button
 
 INPUT_MOUSE = 0
 MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
 MOUSEEVENTF_VIRTUALDESK = 0x4000
 MOUSEEVENTF_ABSOLUTE = 0x8000
 
+SM_SWAPBUTTON = 23
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
 SM_CXVIRTUALSCREEN = 78
@@ -98,21 +105,33 @@ class WindowsMouseBackend:
 
     def move_to(self, target: Point) -> None:
         dx, dy = to_absolute(target, _virtual_desktop())
-        event = INPUT(
-            type=INPUT_MOUSE,
-            mi=MOUSEINPUT(
-                dx=dx,
-                dy=dy,
-                dwFlags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-            ),
-        )
-        if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) != 1:
-            code = ctypes.get_last_error()
-            raise OSError(f"Windows did not accept the mouse input (error code {code})")
+        _send(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, dx, dy)
         # Some versions of Windows 11 accept input aimed at the left edge of the desktop
         # and then ignore it. SetCursorPos still reaches it. `perform` checks the landing.
         if self.position() != target:
             user32.SetCursorPos(target.x, target.y)
+
+    def press(self, button: Button) -> None:
+        _send(MOUSEEVENTF_LEFTDOWN if _is_physical_left(button) else MOUSEEVENTF_RIGHTDOWN)
+
+    def release(self, button: Button) -> None:
+        _send(MOUSEEVENTF_LEFTUP if _is_physical_left(button) else MOUSEEVENTF_RIGHTUP)
+
+    def wait(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+def _send(flags: int, dx: int = 0, dy: int = 0) -> None:
+    event = INPUT(type=INPUT_MOUSE, mi=MOUSEINPUT(dx=dx, dy=dy, dwFlags=flags))
+    if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) != 1:
+        code = ctypes.get_last_error()
+        raise OSError(f"Windows did not accept the mouse input (error code {code})")
+
+
+def _is_physical_left(button: Button) -> bool:
+    """Windows swaps injected buttons too when the user has swapped them, so undo that."""
+    swapped: bool = user32.GetSystemMetrics(SM_SWAPBUTTON) != 0
+    return (button == "left") != swapped
 
 
 def _use_physical_pixels() -> None:

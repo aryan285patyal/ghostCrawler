@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Button = Literal["left", "right"]
+"""left is the main button, even if the buttons are swapped in Windows settings."""
 Speed = Literal["natural", "constant"]
 CurveStd = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 JitterStd = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
@@ -32,3 +34,6 @@ class MouseSettings(BaseModel):
 
     jitter_spacing_px: JitterSpacing = 40
     """Distance between random offsets. Larger is a gentler wander, smaller is shakier."""
+
+    click_hold_s: Seconds = 0.08
+    """Time between press and release in a click. Some apps ignore a click with none."""

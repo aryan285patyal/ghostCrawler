@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, and click.
 
 ## Install
 
@@ -47,6 +47,17 @@ To tune these by eye, save a picture of five sample paths, with a mark at every 
 uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80
 ```
 
+Click where the pointer is, or move somewhere and click there:
+
+```powershell
+uv run ghostcrawler mouse click
+uv run ghostcrawler mouse click 800 400 --button right
+```
+
+`mouse click X Y` takes the same options as `mouse move`, and clicks only once the pointer has arrived. The button is `left` unless you choose `right`. `left` always means the main button, even if you have swapped them in Windows settings. The button stays down for 0.08 seconds, which `--click-hold` changes. From Python, use `ClickAction`.
+
+Windows blocks simulated input to programs running as administrator and doesn't report it: the command says it clicked, but nothing happens in that program. To control such a program, run the terminal as administrator too.
+
 Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
 
 The same Move from Python:
@@ -64,6 +75,6 @@ Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `c
 
 ```powershell
 uv run pytest                  # any OS, uses a fake mouse
-uv run pytest -m real_pointer  # Windows only, moves the real pointer on every monitor
+uv run pytest -m real_pointer  # Windows only, moves the real pointer, and clicks in a test window
 uv run mypy
 ```

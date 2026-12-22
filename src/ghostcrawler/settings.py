@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Speed = Literal["natural", "constant"]
+CurveStd = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 JitterStd = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
 JitterSpacing = Annotated[float, Field(ge=1, allow_inf_nan=False)]
 
@@ -21,6 +22,10 @@ class MouseSettings(BaseModel):
 
     speed: Speed = "natural"
     """`natural` speeds up and slows down as a hand does. `constant` does not."""
+
+    curve_std: CurveStd = 0.03
+    """How far a Move typically bows to one side at its widest, as a fraction of its length:
+    the standard deviation. 0 turns it off."""
 
     jitter_std_px: JitterStd = 2.0
     """How far Jitter typically strays from the line: its standard deviation. 0 turns it off."""

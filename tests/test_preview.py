@@ -33,9 +33,10 @@ def test_preview_saves_a_png_and_says_where(
 
 def test_preview_options_do_the_same_as_the_action(tmp_path: Path) -> None:
     options = ["--jitter", "9", "--jitter-spacing", "60", "--seed", "4", "--speed", "constant"]
+    options += ["--curve", "0.1"]
     preview(tmp_path / "cli", "0", "0", "500", "90", *options)
     action = MoveAction(
-        x=500, y=90, jitter_std_px=9, jitter_spacing_px=60, seed=4, speed="constant"
+        x=500, y=90, jitter_std_px=9, jitter_spacing_px=60, seed=4, speed="constant", curve_std=0.1
     )
     save_preview(Point(0, 0), action, tmp_path / "python")
 
@@ -53,7 +54,7 @@ def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:
 
 
 def test_preview_shows_the_speed(tmp_path: Path) -> None:
-    line = ("0", "0", "600", "0", "--seed", "1", "--jitter", "0")
+    line = ("0", "0", "600", "0", "--seed", "1", "--jitter", "0", "--curve", "0")
     preview(tmp_path / "natural", *line)
     preview(tmp_path / "constant", *line, "--speed", "constant")
 
@@ -80,6 +81,7 @@ def test_preview_works_for_any_direction_and_length(tmp_path: Path, line: tuple[
         (("0", "0", "999999999", "0"), "too far apart"),
         (("0", "0", "9" * 400, "0"), "too far apart"),
         (("0", "0", "9000", "9000", "--jitter", "1000"), "too big to draw"),
+        (("0", "0", "500", "0", "--curve", "-1"), "curve_std"),
         (("0", "0", "500", "0", "--jitter", "-1"), "jitter_std_px"),
         (("0", "0", "500", "0", "--jitter-spacing", "0"), "jitter_spacing_px"),
     ],

@@ -11,7 +11,7 @@ STEPS = [step / 500 for step in range(501)]
 
 
 def jitter(std_px: float, spacing_px: float = 40) -> MouseSettings:
-    return MouseSettings(jitter_std_px=std_px, jitter_spacing_px=spacing_px, speed="constant")
+    return MouseSettings(jitter_std_px=std_px, jitter_spacing_px=spacing_px, speed="constant", curve_std=0)
 
 
 def test_no_jitter_is_exactly_the_straight_line() -> None:
@@ -96,7 +96,7 @@ def test_jitter_is_clamped_to_the_edge_of_the_desktop() -> None:
     result = perform(
         MoveAction(x=1900, y=0, duration_s=0.2, jitter_std_px=30, seed=1),
         mouse,
-        MouseSettings(sample_rate_hz=1000),
+        MouseSettings(sample_rate_hz=1000, curve_std=0),
     )
 
     assert result.ok
@@ -129,7 +129,7 @@ def test_move_with_jitter_lands_on_target_in_the_same_time() -> None:
 
 
 def test_jitter_comes_from_the_settings_unless_the_action_has_its_own() -> None:
-    settings = MouseSettings(duration_s=0.1, jitter_std_px=20)
+    settings = MouseSettings(duration_s=0.1, jitter_std_px=20, curve_std=0)
     from_settings, own = FakeMouseBackend(start=START), FakeMouseBackend(start=START)
 
     perform(MoveAction(x=1100, y=100), from_settings, settings)

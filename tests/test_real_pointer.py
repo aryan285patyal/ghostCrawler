@@ -28,17 +28,21 @@ def test_move_lands_exactly_on_every_monitor(mouse: MouseBackend) -> None:
     monitors = mouse.monitors()
     assert monitors
     for monitor in monitors:
-        # A diagonal of odd steps, plus the far corner, where rounding errors show up.
+        # A diagonal of odd steps, then the edges and corners. Windows can ignore
+        # simulated input to the left edge, and rounding errors show at the far ones.
         width, height = monitor.width, monitor.height
         targets = [
             Point(monitor.left + offset % width, monitor.top + offset % height)
             for offset in range(0, max(width, height), 37)
         ]
-        targets.append(Point(monitor.right - 1, monitor.bottom - 1))
-        for target in targets:
-            result = perform(MoveAction(x=target.x, y=target.y, duration_s=0))
-            assert result.ok, result.error
-            assert result.end == target
+        targets += [
+            Point(x, y)
+            for x in (monitor.left, monitor.left + 1, monitor.left + width // 2, monitor.right - 1)
+            for y in (monitor.top, monitor.top + 1, monitor.top + height // 2, monitor.bottom - 1)
+        ]
+        results = [perform(MoveAction(x=point.x, y=point.y, duration_s=0)) for point in targets]
+        assert [result.error for result in results if not result.ok] == []
+        assert [result.end for result in results] == targets
 
 
 def test_commands_move_and_report_the_real_pointer(mouse: MouseBackend) -> None:

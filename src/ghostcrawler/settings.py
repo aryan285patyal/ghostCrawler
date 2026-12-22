@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Seconds = Annotated[float, Field(ge=0, le=86_400, allow_inf_nan=False)]
+"""At most a day, which no Action needs and every clock can wait."""
 Button = Literal["left", "right"]
 """left is the main button, even if the buttons are swapped in Windows settings."""
 Speed = Literal["natural", "constant"]

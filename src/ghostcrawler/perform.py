@@ -57,6 +57,7 @@ def perform_all(
 ) -> Iterator[ActionResult]:
     """Carry out Actions in order, giving each result as it comes and stopping at a failure.
 
+    Loop over it: each Action is carried out only when its result is asked for.
     Every target is checked first, so that one that is on no monitor cannot leave the Actions
     half done: it raises ActionError before anything moves. Raises OSError without a mouse.
     """

@@ -6,10 +6,12 @@ from pathlib import Path
 import pytest
 
 from ghostcrawler import (
+    Action,
     ActionError,
     ActionResult,
     ClickAction,
     FakeMouseBackend,
+    HoldAction,
     MoveAction,
     Point,
     perform,
@@ -49,18 +51,28 @@ def test_actions_run_in_order(three_moves: str, capsys: pytest.CaptureFixture[st
     ]
 
 
-def test_an_action_does_the_same_however_it_is_given(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("command", "action"),
+    [
+        ("move 800 400 --duration 0 --hold left", MoveAction(x=800, y=400, duration_s=0, hold="left")),
+        (
+            "click 800 400 --duration 0 --button right --click-hold 0.3",
+            ClickAction(x=800, y=400, duration_s=0, button="right", click_hold_s=0.3),
+        ),
+        ("hold --button right --for 2", HoldAction(button="right", hold_s=2)),
+    ],
+)
+def test_an_action_does_the_same_however_it_is_given(
+    tmp_path: Path, command: str, action: Action
+) -> None:
     from_command, from_file, from_python = (FakeMouseBackend() for _ in range(3))
-    file = write(
-        tmp_path,
-        "actions: [{type: click, x: 800, y: 400, button: right, click_hold_s: 0.3, duration_s: 0}]",
-    )
-    options = ["--button", "right", "--click-hold", "0.3", "--duration", "0"]
+    fields = action.model_dump(exclude_none=True)
 
-    main(["mouse", "click", "800", "400", *options], from_command)
-    main(["run", file], from_file)
-    perform(ClickAction(x=800, y=400, button="right", click_hold_s=0.3, duration_s=0), from_python)
+    main(["mouse", *command.split()], from_command)
+    main(["run", write(tmp_path, json.dumps({"actions": [fields]}))], from_file)
+    perform(action, from_python)
 
+    assert from_python.calls
     assert from_command.calls == from_file.calls == from_python.calls
 
 
@@ -132,6 +144,18 @@ def test_ctrl_c_says_which_action_was_stopped(
     assert main(["run", write(tmp_path, text)], mouse) == 1
     assert capsys.readouterr().err == "Error: Stopped during Action 2\n"
     assert mouse.calls[-1] == ("release", "left")
+
+
+def test_ctrl_c_before_the_first_action(
+    monkeypatch: pytest.MonkeyPatch, three_moves: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupted(_: Path) -> bytes:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "read_bytes", interrupted)
+
+    assert main(["run", three_moves], FakeMouseBackend()) == 1
+    assert capsys.readouterr().err == "Error: Stopped\n"
 
 
 def test_check_does_not_move(three_moves: str, capsys: pytest.CaptureFixture[str]) -> None:

@@ -99,3 +99,40 @@ def test_other_mistakes(text: str | bytes, message: str) -> None:
 )
 def test_a_field_given_twice_is_a_mistake(text: str) -> None:
     assert "x is given twice" in mistake(text)
+
+
+@pytest.mark.parametrize("value", ["true", "yes", "1:30", "0x10", "2024-01-01", "'800'", "1.5"])
+def test_only_whole_numbers_are_coordinates(value: str) -> None:
+    text = f"actions: [{{type: move, x: {value}, y: 2}}]"
+
+    assert mistake(text) == "Action 1: x: Input should be a valid integer"
+
+
+def test_numbers_mean_what_they_look_like() -> None:
+    text = "actions: [{type: move, x: -0100, y: +7, duration_s: 1e1, jitter_std_px: .5}]"
+
+    assert read_actions(text) == [MoveAction(x=-100, y=7, duration_s=10, jitter_std_px=0.5)]
+
+
+@pytest.mark.parametrize("field", ["duration_s", "click_hold_s"])
+@pytest.mark.parametrize("value", ["1.0e+300", ".inf", ".nan", "true"])
+def test_impossible_times_are_mistakes(field: str, value: str) -> None:
+    text = f"actions: [{{type: click, {field}: {value}}}]"
+
+    assert mistake(text).startswith(f"Action 1: {field}: Input should be")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" * 100_000,
+        "[" * 3_000,
+        "actions: " + "9" * 5_000,
+        "x: !!int ''",
+        "x: !!bool abc",
+        "x: !!timestamp abc",
+        "x: !!map [1]",
+    ],
+)
+def test_unreadable_files_are_mistakes(text: str) -> None:
+    assert mistake(text)

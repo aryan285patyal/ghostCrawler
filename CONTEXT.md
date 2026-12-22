@@ -40,6 +40,10 @@ _Avoid_: long press, drag
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture
 
+**Action file**:
+A list of **Actions** written by hand or by a program, carried out in order. Unlike a **Procedure**, nothing says that it achieves a goal.
+_Avoid_: script, macro, sequence
+
 **Procedure**:
 A saved, replayable sequence of **Actions** that is known to achieve a goal, so it can run again later with little or no model reasoning.
 _Avoid_: script, macro, recipe

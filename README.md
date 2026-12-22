@@ -92,7 +92,7 @@ Each Action has a `type` and its own fields, and any that are left out use the d
 - `hold` needs `hold_s`, and can have `button`.
 - `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px` and `seed`.
 
-The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `perform_all`.
+The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `for result in perform_all(actions):`, which carries out each Action as the loop reaches it.
 
 Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
 

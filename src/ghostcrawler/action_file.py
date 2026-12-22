@@ -1,6 +1,7 @@
 """Reads a list of Actions written as YAML or JSON."""
 
 import json
+import re
 from collections.abc import Hashable, Iterable
 from typing import Annotated, Any
 
@@ -34,17 +35,25 @@ def read_actions(text: str | bytes) -> list[Action]:
 
 def _parse(text: str | bytes) -> Any:
     try:
-        # Nearly all JSON is YAML too, but YAML does not allow tabs.
-        return json.loads(text, object_pairs_hook=_without_repeats)
-    except ValueError:
-        pass
-    try:
-        return yaml.load(text, _Loader)
+        return _load(text)
     except yaml.MarkedYAMLError as failure:
         line = f"Line {failure.problem_mark.line + 1}: " if failure.problem_mark else ""
         raise ActionFileError(f"{line}{failure.problem or failure}") from failure
-    except yaml.YAMLError as failure:
+    except yaml.reader.ReaderError as failure:
         raise ActionFileError(f"The file is not text: {failure}") from failure
+    except RecursionError as failure:
+        raise ActionFileError("The file has too many lists inside each other") from failure
+    except (yaml.YAMLError, ValueError, LookupError, TypeError, AttributeError) as failure:
+        # PyYAML does not turn every bad value into an error of its own.
+        raise ActionFileError(f"The file has a value that cannot be read: {failure}") from failure
+
+
+def _load(text: str | bytes) -> Any:
+    try:
+        # Nearly all JSON is YAML too, but YAML does not allow tabs.
+        return json.loads(text, object_pairs_hook=_without_repeats)
+    except ValueError:
+        return yaml.load(text, _Loader)
 
 
 def _without_repeats(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
@@ -57,7 +66,13 @@ def _without_repeats(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
 
 
 class _Loader(yaml.SafeLoader):
-    """YAML would quietly keep only the last of two fields with the same name."""
+    """Stricter than plain YAML, which would quietly do something other than what was meant.
+
+    It keeps only the last of two fields with the same name, and reads yes as true, 0100 as 64
+    and 1:30 as 90. Here only what JSON would call a number, true, false or null is one.
+    """
+
+    yaml_implicit_resolvers: dict[str, Any] = {}
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
         seen = set()
@@ -71,6 +86,18 @@ class _Loader(yaml.SafeLoader):
                 )
             seen.add(name.value)
         return super().construct_mapping(node, deep)
+
+
+_Loader.add_implicit_resolver("tag:yaml.org,2002:null", re.compile(r"~|null|$"), None)
+_Loader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"true$|false$"), None)
+_Loader.add_implicit_resolver("tag:yaml.org,2002:merge", re.compile(r"<<$"), None)
+_Loader.add_implicit_resolver("number", re.compile(r"[-+]?[0-9]+$"), None)
+_Loader.add_constructor("number", lambda loader, node: int(node.value))
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|[-+]?\.inf$|\.nan$"),
+    None,
+)
 
 
 def _explain(problem: ErrorDetails) -> str:

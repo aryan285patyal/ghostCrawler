@@ -4,7 +4,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, assert_never, get_args
 
 from pydantic import ValidationError
 
@@ -81,10 +81,12 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
     from ghostcrawler.action_file import ActionFileError, read_actions
 
     number = 0
+    started = False
     try:
         actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
         if check:
             return _check(actions, mouse)
+        started = True
         for number, result in enumerate(perform_all(actions, mouse), start=1):
             if as_json:
                 print(result.model_dump_json(), flush=True)
@@ -95,7 +97,7 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
     except (ActionFileError, ActionError, OSError) as problem:
         return _fail(str(problem))
     except KeyboardInterrupt:
-        return _fail(f"Stopped during Action {number + 1}")
+        return _fail(f"Stopped during Action {number + 1}" if started else "Stopped")
     return 0
 
 
@@ -106,7 +108,7 @@ def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
         print(f"Could not check that the targets are on a monitor: {failure}", file=sys.stderr)
     else:
         check_targets(actions, mouse)
-    print(f"No mistakes found in {len(actions)} Actions")
+    print(f"No mistakes found in {len(actions)} Action{'' if len(actions) == 1 else 's'}")
     return 0
 
 
@@ -143,12 +145,16 @@ def _perform(action: Action, mouse: MouseBackend | None) -> int:
 
 
 def _describe(action: Action, result: ActionResult) -> str:
-    if isinstance(action, ClickAction):
-        return f"Clicked {action.button} at {result.end}"
-    if isinstance(action, HoldAction):
-        return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
-    holding = f" holding {action.hold}" if action.hold else ""
-    return f"Moved from {result.start} to {result.end}{holding}"
+    match action:
+        case MoveAction():
+            holding = f" holding {action.hold}" if action.hold else ""
+            return f"Moved from {result.start} to {result.end}{holding}"
+        case ClickAction():
+            return f"Clicked {action.button} at {result.end}"
+        case HoldAction():
+            return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
+        case _:
+            assert_never(action)
 
 
 def _explain(invalid: ValidationError) -> str:
@@ -187,10 +193,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "file", metavar="FILE", help="YAML or JSON with a list called actions; - reads piped input"
     )
-    run.add_argument(
+    modes = run.add_mutually_exclusive_group()
+    modes.add_argument(
         "--check", action="store_true", help="only look for mistakes, without moving anything"
     )
-    run.add_argument(
+    modes.add_argument(
         "--json", action="store_true", help="print each result as a line of JSON, for programs"
     )
     mouse = sections.add_parser("mouse", help="read and move the mouse pointer")

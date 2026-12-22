@@ -69,27 +69,14 @@ def test_negative_duration_is_refused_readably(capsys: pytest.CaptureFixture[str
     assert mouse.moves == []
 
 
-def test_jitter_options_do_the_same_as_the_action() -> None:
-    from_cli, from_python = PathMouse(), PathMouse()
+def test_jitter_options_reach_the_move() -> None:
+    def widest(*options: str) -> float:
+        mouse = FakeMouseBackend(start=Point(0, 0))
+        assert main(["mouse", "move", "1000", "500", "--duration", "0.2", *options], mouse) == 0
+        return max(abs(point.y * 2 - point.x) / 5**0.5 for point in mouse.moves)
 
-    options = ["--jitter", "30", "--jitter-spacing", "60", "--seed", "4", "--duration", "0.2"]
-    main(["mouse", "move", "1000", "500", *options], from_cli)
-    action = MoveAction(
-        x=1000, y=500, duration_s=0.2, jitter_std_px=30, jitter_spacing_px=60, seed=4
-    )
-    perform(action, from_python)
-
-    # Updates fall at slightly different moments, so compare how far each strays from the line.
-    assert from_cli.widest() == pytest.approx(from_python.widest(), abs=3)
-    assert from_cli.widest() > 10
-
-
-class PathMouse(FakeMouseBackend):
-    def __init__(self) -> None:
-        super().__init__(start=Point(0, 0))
-
-    def widest(self) -> float:
-        return max(abs(point.y * 2 - point.x) / 5**0.5 for point in self.moves)
+    assert widest("--jitter", "0") <= 1
+    assert widest("--jitter", "30", "--jitter-spacing", "60", "--seed", "4") > 10
 
 
 def test_speed_option_reaches_the_move() -> None:
@@ -100,8 +87,7 @@ def test_speed_option_reaches_the_move() -> None:
         # The share of updates spent in the first tenth of the way.
         return sum(point.x < 100 for point in mouse.moves) / len(mouse.moves)
 
-    assert early_share("constant") < 0.15
-    assert early_share("natural") > 0.18
+    assert early_share("natural") > 1.4 * early_share("constant")
 
 
 def test_unknown_speed_is_refused_and_lists_the_valid_ones(

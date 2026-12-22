@@ -23,7 +23,7 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
         action = MoveAction(
             x=args.x,
             y=args.y,
-            duration_s=getattr(args, "duration", None),
+            duration_s=args.duration,
             speed=args.speed,
             jitter_std_px=args.jitter,
             jitter_spacing_px=args.jitter_spacing,
@@ -112,6 +112,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    preview.set_defaults(duration=None)
     _add_path_options(preview)
     return parser
 

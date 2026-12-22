@@ -12,11 +12,14 @@ from ghostcrawler.path import plan_path
 from ghostcrawler.settings import MouseSettings
 
 SAMPLES = 5
+TIME_MARKS = 20
 MAX_LENGTH_PX = 20_000
 MAX_PIXELS = 60_000_000
 MARGIN_PX = 30
 CAPTION_PX = 24
-TIME_MARKS = 20
+CAPTION_WIDTH_PX = 620
+
+Line = list[tuple[float, float]]
 
 
 class PreviewError(Exception):
@@ -32,46 +35,57 @@ def save_preview(
     seed, the first is the path that seed gives and the others use the seeds after it.
     Black marks are equal steps of time, so they are further apart where the pointer is faster.
     """
-    target = Point(action.x, action.y)
-    across, down = target.x - start.x, target.y - start.y
-    length = math.hypot(across, down)
-    if length > MAX_LENGTH_PX:
-        raise PreviewError(f"{start} and {target} are too far apart to preview")
     settings = action.settings_with(settings)
-    # Side by side means at right angles to the line. A Move to where it started has no line.
-    aside = (-down / length, across / length) if length else (0.0, 1.0)
-    gap = 40 + 6 * settings.jitter_std_px
-    first_seed = random.randrange(2**32) if action.seed is None else action.seed
-    # Enough steps not to skip pixels, as the pointer can move at almost twice its average speed.
-    steps = TIME_MARKS * max(1, math.ceil(2 * length / TIME_MARKS))
-
-    lines: list[list[tuple[float, float]]] = []
-    paths: list[list[tuple[float, float]]] = []
-    for sample in range(SAMPLES):
-        shift_x, shift_y = (gap * sample * part for part in aside)
-        path = plan_path(start, target, settings, first_seed + sample)
-        points = [path(step / steps) for step in range(steps + 1)]
-        paths.append([(point.x + shift_x, point.y + shift_y) for point in points])
-        lines.append([paths[-1][0], paths[-1][-1]])
-
-    xs, ys = zip(*(point for path in paths for point in path), strict=True)
-    left, top = min(xs) - MARGIN_PX, min(ys) - MARGIN_PX - CAPTION_PX
-    size = (math.ceil(max(xs) + MARGIN_PX - left), math.ceil(max(ys) + MARGIN_PX - top))
-    if size[0] * size[1] > MAX_PIXELS:
-        raise PreviewError("The preview would be too big to draw at actual size")
-    image = Image.new("RGB", (max(size[0], 620), size[1]), "white")
-    draw = ImageDraw.Draw(image)
+    samples = _sample_paths(start, Point(action.x, action.y), settings, action.seed)
     caption = (
         f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
         f"Speed {settings.speed}, Jitter {settings.jitter_std_px:g} px, "
         f"spacing {settings.jitter_spacing_px:g} px"
     )
+    _draw(samples, caption).save(output, "PNG")
+
+
+def _sample_paths(
+    start: Point, target: Point, settings: MouseSettings, seed: int | None
+) -> list[Line]:
+    """Points at equal steps of time along each sample, moved apart so they do not overlap."""
+    across, down = target.x - start.x, target.y - start.y
+    if max(abs(across), abs(down)) > MAX_LENGTH_PX:
+        raise PreviewError("Those points are too far apart to preview")
+    length = math.hypot(across, down)
+    # Apart means at right angles to the line. A Move to where it started has no line.
+    aside = (-down / length, across / length) if length else (0.0, 1.0)
+    gap = 40 + 6 * settings.jitter_std_px
+    first_seed = random.randrange(2**32) if seed is None else seed
+    # About one point per pixel. They are joined by lines, so it need not be exact.
+    steps = TIME_MARKS * math.ceil((length + 1) / TIME_MARKS)
+
+    samples = []
+    for sample in range(SAMPLES):
+        path = plan_path(start, target, settings, first_seed + sample)
+        points = [path(step / steps) for step in range(steps + 1)]
+        shift_x, shift_y = (gap * sample * part for part in aside)
+        samples.append([(point.x + shift_x, point.y + shift_y) for point in points])
+    return samples
+
+
+def _draw(samples: list[Line], caption: str) -> Image.Image:
+    xs, ys = zip(*(point for sample in samples for point in sample), strict=True)
+    left, top = min(xs) - MARGIN_PX, min(ys) - MARGIN_PX - CAPTION_PX
+    width = max(math.ceil(max(xs) + MARGIN_PX - left), CAPTION_WIDTH_PX)
+    height = math.ceil(max(ys) + MARGIN_PX - top)
+    if width * height > MAX_PIXELS:
+        raise PreviewError("The preview would be too big to draw at actual size")
+
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
     draw.text((10, 8), caption, fill="black")
-    for line, points_drawn in zip(lines, paths, strict=True):
-        draw.line([(x - left, y - top) for x, y in line], fill="#c4c4c4")
-        draw.line([(x - left, y - top) for x, y in points_drawn], fill="#0a4fd0", width=2)
-        for x, y in points_drawn[:: steps // TIME_MARKS]:
-            draw.ellipse((x - left - 2, y - top - 2, x - left + 2, y - top + 2), fill="black")
-        for (x, y), colour in zip(line, ("#1a7f37", "#cf222e"), strict=True):
-            draw.ellipse((x - left - 4, y - top - 4, x - left + 4, y - top + 4), fill=colour)
-    image.save(output, "PNG")
+    for sample in samples:
+        points = [(x - left, y - top) for x, y in sample]
+        draw.line([points[0], points[-1]], fill="#c4c4c4")
+        draw.line(points, fill="#0a4fd0", width=2)
+        for mark in points[:: (len(points) - 1) // TIME_MARKS]:
+            draw.circle(mark, 2, fill="black")
+        draw.circle(points[0], 4, fill="#1a7f37")
+        draw.circle(points[-1], 4, fill="#cf222e")
+    return image

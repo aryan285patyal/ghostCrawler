@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.settings import MouseSettings, Speed
 
-Path = Callable[[float], Point]
+PointerPath = Callable[[float], Point]
 """Gives the pixel to be on when a fraction (0 to 1) of the Move's time has passed."""
 
 
@@ -17,7 +17,7 @@ def plan_path(
     settings: MouseSettings,
     seed: int | None = None,
     desktop: Area | None = None,
-) -> Path:
+) -> PointerPath:
     """A straight line from start to target, with Jitter to either side of it.
 
     The speed setting decides how quickly each part of the line is covered.

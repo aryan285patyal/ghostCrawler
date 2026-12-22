@@ -38,9 +38,9 @@ Jitter makes the path wander a little to either side of the line. It never chang
 |---|---|---|
 | `--jitter` | how far the path typically strays, in pixels; 0 gives a perfectly straight line | 2 |
 | `--jitter-spacing` | distance between random offsets, in pixels; larger is a gentler wander, smaller is shakier | 40 |
-| `--seed` | any whole number; the same one repeats the same path | different every time |
+| `--seed` | any whole number from 0 up; the same one repeats the same path | different every time |
 
-To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`:
+To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`. It doesn't know where your screen ends, so near an edge it can show wander that a real Move would keep on the screen:
 
 ```powershell
 uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80

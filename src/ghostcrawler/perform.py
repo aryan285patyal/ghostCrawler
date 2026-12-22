@@ -1,0 +1,65 @@
+"""The one path every Action takes to the real desktop."""
+
+import time
+
+from ghostcrawler.actions import ActionResult, MoveAction
+from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.geometry import Point
+
+# Windows applies injected input asynchronously, so the pointer can arrive a little late.
+ARRIVAL_TIMEOUT_S = 0.1
+ARRIVAL_POLL_S = 0.001
+
+
+class ActionError(Exception):
+    """An Action could not be carried out. The message is shown to the user."""
+
+
+def perform(action: MoveAction, mouse: MouseBackend | None = None) -> ActionResult:
+    """Carry out an Action, on the real mouse unless given another.
+
+    Failures come back in the result rather than being raised.
+    """
+    began = time.perf_counter()
+    start = end = None
+    error = None
+    try:
+        mouse = mouse or real_mouse()
+        start = mouse.position()
+        end = _move(Point(action.x, action.y), mouse)
+    except (ActionError, OSError) as failure:
+        error = str(failure)
+        end = _position_if_readable(mouse)
+    return ActionResult(
+        ok=error is None,
+        start=start,
+        end=end,
+        duration_s=time.perf_counter() - began,
+        error=error,
+    )
+
+
+def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
+    try:
+        return mouse.position() if mouse else None
+    except OSError:
+        return None
+
+
+def _move(target: Point, mouse: MouseBackend) -> Point:
+    """Move to target and return where the pointer was confirmed to be."""
+    monitors = mouse.monitors()
+    if not any(target in monitor for monitor in monitors):
+        shown = "; ".join(str(monitor) for monitor in monitors)
+        raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
+    mouse.move_to(target)
+    return _confirm_arrival(target, mouse)
+
+
+def _confirm_arrival(target: Point, mouse: MouseBackend) -> Point:
+    deadline = time.perf_counter() + ARRIVAL_TIMEOUT_S
+    while (position := mouse.position()) != target:
+        if time.perf_counter() >= deadline:
+            raise ActionError(f"The pointer stopped at {position} instead of {target}")
+        time.sleep(ARRIVAL_POLL_S)
+    return position

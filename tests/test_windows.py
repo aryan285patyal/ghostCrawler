@@ -54,6 +54,7 @@ def test_closing_the_terminal_releases_what_is_pressed(monkeypatch: pytest.Monke
     mouse.release("right")
     flags.clear()
 
+    monkeypatch.setattr(windows, "_ending", False)  # Put back to this afterwards.
     # Windows calls this when the terminal is closed or Ctrl+Break is pressed.
     assert not windows._release_before_exit(windows.CTRL_CLOSE_EVENT)
     assert not windows._release_before_exit(windows.CTRL_CLOSE_EVENT)
@@ -72,3 +73,40 @@ def test_a_button_swap_during_a_hold_still_releases_the_pressed_button(
     mouse.release("left")
 
     assert flags == LEFT
+
+
+def test_nothing_can_be_pressed_once_the_program_is_ending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flags: list[int] = []
+    mouse = windows.WindowsMouseBackend()
+    monkeypatch.setattr(windows, "_send", flags.append)
+    monkeypatch.setattr(windows, "_ending", False)
+
+    windows._release_before_exit(windows.CTRL_CLOSE_EVENT)
+
+    with pytest.raises(OSError, match="ending"):
+        mouse.press("left")
+    assert flags == []
+
+
+def test_a_release_that_fails_does_not_stop_the_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[int] = []
+
+    def refuse_left(flag: int) -> None:
+        if flag == windows.MOUSEEVENTF_LEFTUP and flag not in sent:
+            sent.append(flag)
+            raise OSError("refused")
+        sent.append(flag)
+
+    mouse = windows.WindowsMouseBackend()
+    monkeypatch.setattr(windows, "_send", refuse_left)
+    mouse.press("left")
+    mouse.press("right")
+    sent.clear()
+
+    windows._release_everything()
+    assert windows.MOUSEEVENTF_RIGHTUP in sent
+
+    windows._release_everything()  # The one that failed is tried again.
+    assert sent.count(windows.MOUSEEVENTF_LEFTUP) == 2

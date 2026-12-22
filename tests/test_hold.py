@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from ghostcrawler import (
     Action,
+    ClickAction,
     FakeMouseBackend,
     HoldAction,
     MouseSettings,
@@ -14,7 +15,7 @@ from ghostcrawler import (
 )
 from ghostcrawler.settings import Button
 
-DRAG = MoveAction(x=800, y=400, duration_s=0.05, hold="left")
+MOVE_HOLDING_LEFT = MoveAction(x=800, y=400, duration_s=0.05, hold="left")
 
 
 @pytest.mark.parametrize("button", ["left", "right"])
@@ -32,7 +33,7 @@ def test_hold_keeps_the_button_down_where_the_pointer_is(button: Button) -> None
 def test_move_with_a_hold_presses_first_and_releases_on_the_target(button: Button) -> None:
     mouse = FakeMouseBackend()
 
-    result = perform(DRAG.model_copy(update={"hold": button}), mouse)
+    result = perform(MOVE_HOLDING_LEFT.model_copy(update={"hold": button}), mouse)
 
     assert result.end == Point(800, 400)
     assert mouse.calls[0] == ("press", button)
@@ -52,7 +53,7 @@ def test_holding_does_not_change_the_route() -> None:
 
 
 @pytest.mark.parametrize("problem", [KeyboardInterrupt(), OSError("lost the desktop")])
-@pytest.mark.parametrize("action", [DRAG, HoldAction(hold_s=2)])
+@pytest.mark.parametrize("action", [MOVE_HOLDING_LEFT, HoldAction(hold_s=2)])
 def test_the_button_is_released_if_a_hold_is_interrupted(
     action: Action, problem: BaseException
 ) -> None:
@@ -84,7 +85,7 @@ def test_the_button_is_released_if_the_pointer_does_not_arrive() -> None:
 
     mouse = StuckMouse()
 
-    assert not perform(DRAG, mouse).ok
+    assert not perform(MOVE_HOLDING_LEFT, mouse).ok
     assert mouse.calls[-1] == ("release", "left")
 
 
@@ -108,3 +109,34 @@ def test_press_and_release_on_their_own() -> None:
 def test_impossible_holds_are_refused(fields: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         HoldAction.model_validate(fields)
+
+
+def test_a_second_ctrl_c_during_the_release_still_releases() -> None:
+    class ImpatientUser(FakeMouseBackend):
+        interrupted = False
+
+        def release(self, button: Button) -> None:
+            if not self.interrupted:
+                self.interrupted = True
+                raise KeyboardInterrupt
+            super().release(button)
+
+    mouse = ImpatientUser()
+
+    with pytest.raises(KeyboardInterrupt):
+        perform(HoldAction(hold_s=2), mouse)
+
+    assert mouse.calls[-1] == ("release", "left")
+
+
+def test_a_finished_click_succeeds_even_if_the_pointer_cannot_be_read_again() -> None:
+    class ReadableOnce(FakeMouseBackend):
+        reads = 0
+
+        def position(self) -> Point:
+            self.reads += 1
+            if self.reads > 1:
+                raise OSError("cannot read the pointer")
+            return super().position()
+
+    assert perform(ClickAction(), ReadableOnce()).ok

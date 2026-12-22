@@ -124,7 +124,7 @@ def test_only_a_refusal_for_the_right_reason_counts() -> None:
     assert judge("Reach the left edge", other)[0] == other.error
 
 
-def seen_drag(down_at: int = 0, up_at: int = 101, button: str = "left") -> Seen:
+def seen_hold(down_at: int = 0, up_at: int = 101, button: str = "left") -> Seen:
     """What the page sees of a Move with a button pressed and released along the way."""
     events = seen_move(ROBOTIC).trail
     down = events[min(down_at, 100)].model_copy(update={"kind": "down", "button": button})
@@ -134,18 +134,18 @@ def seen_drag(down_at: int = 0, up_at: int = 101, button: str = "left") -> Seen:
     return Seen(events, START, TARGET, tolerance=3)
 
 
-def test_a_good_drag_passes_every_finding() -> None:
-    assert all(finding.ok for finding in seen_drag().dragged("left"))
+def test_a_good_hold_passes_every_finding() -> None:
+    assert all(finding.ok for finding in seen_hold().held_for_the_move("left"))
 
 
 @pytest.mark.parametrize(
     ("seen", "wrong"),
     [
         (seen_move(HUMAN), "expected one press and release, saw nothing"),
-        (seen_drag(button="right"), "right button"),
-        (seen_drag(down_at=50), "pressed 500.0 px from the start"),
-        (seen_drag(up_at=50), "released 500.0 px from the target"),
+        (seen_hold(button="right"), "right button"),
+        (seen_hold(down_at=50), "pressed 500.0 px from the start"),
+        (seen_hold(up_at=50), "released 500.0 px from the target"),
     ],
 )
-def test_faulty_drags_are_caught(seen: Seen, wrong: str) -> None:
-    assert wrong in [finding.detail for finding in seen.dragged("left") if not finding.ok]
+def test_faulty_holds_are_caught(seen: Seen, wrong: str) -> None:
+    assert wrong in [finding.detail for finding in seen.held_for_the_move("left") if not finding.ok]

@@ -94,6 +94,11 @@ class Window:
             if tk.winfo_containing(point.x, point.y) is None:
                 pytest.skip("another window is in front of the test window")
 
+    def point_at_left(self) -> None:
+        """Make sure that whatever is pressed next is pressed in this window."""
+        result = perform(MoveAction(x=self.left.x, y=self.left.y, duration_s=0))
+        assert result.ok, result.error
+
     def _record(self, event: "tkinter.Event[tkinter.Misc]") -> None:
         self.events.append((str(event.type.name), int(event.num)))
         self.times.append(time.perf_counter())
@@ -141,7 +146,7 @@ def test_click_presses_and_releases_the_real_button(
 
 @BUTTONS
 def test_hold_lasts_the_requested_time(window: Window, button: Button, number: int) -> None:
-    perform(MoveAction(x=window.left.x, y=window.left.y, duration_s=0))
+    window.point_at_left()
 
     result = window.watch(lambda: perform(HoldAction(button=button, hold_s=2)))
 
@@ -151,13 +156,13 @@ def test_hold_lasts_the_requested_time(window: Window, button: Button, number: i
 
 
 @BUTTONS
-def test_move_with_a_hold_drags_from_start_to_target(
+def test_move_with_a_hold_presses_at_the_start_and_releases_on_the_target(
     window: Window, button: Button, number: int
 ) -> None:
-    perform(MoveAction(x=window.left.x, y=window.left.y, duration_s=0))
-    drag = MoveAction(x=window.right.x, y=window.right.y, duration_s=0.3, hold=button)
+    window.point_at_left()
+    move = MoveAction(x=window.right.x, y=window.right.y, duration_s=0.3, hold=button)
 
-    result = window.watch(lambda: perform(drag))
+    result = window.watch(lambda: perform(move))
 
     assert result.ok, result.error
     assert window.events == [("ButtonPress", number), ("ButtonRelease", number)]
@@ -168,7 +173,7 @@ def test_move_with_a_hold_drags_from_start_to_target(
 def test_a_program_that_ends_during_a_hold_releases_the_button(
     window: Window, ending: str
 ) -> None:
-    perform(MoveAction(x=window.left.x, y=window.left.y, duration_s=0))
+    window.point_at_left()
     code = {
         "ctrl_c": "import signal, threading; from ghostcrawler import *;"
         "threading.Timer(0.5, signal.raise_signal, [signal.SIGINT]).start();"
@@ -183,15 +188,20 @@ def test_a_program_that_ends_during_a_hold_releases_the_button(
         program = subprocess.Popen(
             [sys.executable, "-c", code], creationflags=group, stderr=subprocess.DEVNULL
         )
-        if ending == "ctrl_break":
-            deadline = time.perf_counter() + 10
-            while not window.events and time.perf_counter() < deadline:
-                time.sleep(0.01)
-            program.send_signal(getattr(signal, "CTRL_BREAK_EVENT"))
-        program.wait(10)
+        try:
+            if ending == "ctrl_break":
+                deadline = time.perf_counter() + 10
+                while not window.events and time.perf_counter() < deadline:
+                    time.sleep(0.01)
+                program.send_signal(getattr(signal, "CTRL_BREAK_EVENT"))
+            program.wait(10)
+        finally:
+            program.kill()
 
-    window.watch(run)
-    if len(window.events) != 2:
-        release("left")  # Do not leave the button stuck because of a failing test.
+    try:
+        window.watch(run)
+    finally:
+        if len(window.events) != 2:
+            release("left")  # Do not leave the button stuck because of a failing test.
 
     assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]

@@ -37,7 +37,7 @@ def perform(
         mouse = mouse or real_mouse()
         start = mouse.position()
         _carry_out(action, start, mouse, settings)
-        end = mouse.position() if action.target is None else action.target
+        end = action.target or start
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = _position_if_readable(mouse)
@@ -102,9 +102,17 @@ def _while_pressed(button: Button, mouse: MouseBackend, act: Callable[[], None])
         act()
     finally:
         try:
-            mouse.release(button)
+            _release(button, mouse)
         except OSError as failure:
             raise ActionError(f"The {button} button may still be pressed: {failure}") from failure
+
+
+def _release(button: Button, mouse: MouseBackend) -> None:
+    try:
+        mouse.release(button)
+    except KeyboardInterrupt:  # Ctrl+C was pressed again.
+        mouse.release(button)
+        raise
 
 
 def _follow(

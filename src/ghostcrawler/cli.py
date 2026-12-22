@@ -130,7 +130,7 @@ def _parser() -> argparse.ArgumentParser:
     sections = parser.add_subparsers(dest="section", required=True)
     bench = sections.add_parser(
         "bench",
-        help="confirm that Moves and Clicks work, using a web page that watches the mouse",
+        help="confirm that Moves, Clicks and Holds work, using a web page that watches the mouse",
         description="Opens a web page and carries out checks on it with the real mouse. "
         "The exit code is 0 only if every check passes.",
     )

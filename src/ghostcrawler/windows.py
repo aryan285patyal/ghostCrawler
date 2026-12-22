@@ -7,6 +7,7 @@ if sys.platform != "win32":
 
 import atexit
 import ctypes
+import threading
 import time
 from collections.abc import Sequence
 from ctypes import wintypes
@@ -116,21 +117,20 @@ class WindowsMouseBackend:
             user32.SetCursorPos(target.x, target.y)
 
     def press(self, button: Button) -> None:
-        if (button == "left") != _buttons_are_swapped():
-            down, up = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
-        else:
-            down, up = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
-        # Noted first, in case the program is ended just after the press.
-        _releases[button] = up
-        _send(down)
+        down, up = _press_and_release(button)
+        with _pressing:
+            if _ending:
+                raise OSError("The program is ending, so nothing more is pressed")
+            # Noted first, in case of an interruption just after the press.
+            _releases[button] = up
+            _send(down)
 
     def release(self, button: Button) -> None:
-        up = MOUSEEVENTF_LEFTUP
-        if (button == "left") == _buttons_are_swapped():
-            up = MOUSEEVENTF_RIGHTUP
-        # Released as it was pressed, even if the buttons have been swapped since.
-        _send(_releases.get(button, up))
-        _releases.pop(button, None)
+        _, up = _press_and_release(button)
+        with _pressing:
+            # Released as it was pressed, even if the buttons have been swapped since.
+            _send(_releases.get(button, up))
+            _releases.pop(button, None)
 
     def wait(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -143,6 +143,12 @@ def _send(flags: int, dx: int = 0, dy: int = 0) -> None:
         raise OSError(f"Windows did not accept the mouse input (error code {code})")
 
 
+def _press_and_release(button: Button) -> tuple[int, int]:
+    if (button == "left") != _buttons_are_swapped():
+        return MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
+    return MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+
+
 def _buttons_are_swapped() -> bool:
     """Windows swaps injected buttons too when the user has swapped them, so that is undone."""
     swapped: bool = user32.GetSystemMetrics(SM_SWAPBUTTON) != 0
@@ -151,14 +157,21 @@ def _buttons_are_swapped() -> bool:
 
 _releases: dict[Button, int] = {}
 """What to send to release each button that this program has pressed."""
+_ending = False
+_pressing = threading.RLock()
+"""Held while either of those is used, because `_release_before_exit` runs in its own thread."""
 
 
 @atexit.register
 def _release_everything() -> None:
     """Windows keeps a button pressed after the program that pressed it has ended."""
-    for button in list(_releases):
-        if (up := _releases.pop(button, None)) is not None:
-            _send(up)
+    with _pressing:
+        for button, up in list(_releases.items()):
+            try:
+                _send(up)
+            except OSError:
+                continue  # Nobody is left to tell, and other buttons may still be released.
+            del _releases[button]
 
 
 def _release_before_exit(event: int) -> bool:
@@ -166,8 +179,11 @@ def _release_before_exit(event: int) -> bool:
 
     Those end the program without running any of its clean-up. Ctrl+C is left to Python.
     """
+    global _ending
     if event != CTRL_C_EVENT:
-        _release_everything()
+        with _pressing:
+            _ending = True
+            _release_everything()
     return False  # Carry on ending the program.
 
 

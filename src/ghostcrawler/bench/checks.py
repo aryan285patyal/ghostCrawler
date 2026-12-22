@@ -128,11 +128,11 @@ CHECKS = [
         lambda seen, result: [_reported(result), *seen.clicked("right", "Long click", 1)],
     ),
     Check(
-        "Drag",
+        "Hold during a Move",
         "Left button down for a whole Move",
         "Move B",
         _move(hold="left"),
-        lambda seen, result: [_reported(result), seen.landed(), *seen.dragged("left")],
+        lambda seen, result: [_reported(result), seen.landed(), *seen.held_for_the_move("left")],
     ),
     Check(
         "Click something tiny",

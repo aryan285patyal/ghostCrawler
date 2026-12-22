@@ -86,7 +86,7 @@ Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `c
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves and Clicks on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
+This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves, Clicks and Holds on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 

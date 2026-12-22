@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ghostcrawler.actions import Action, ActionResult, ClickAction, MoveAction
+from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.bench.judging import Finding, Seen
 from ghostcrawler.geometry import Point
 
@@ -119,6 +119,20 @@ CHECKS = [
             seen.landed(),
             *seen.clicked("left", "Long click", 0.5),
         ],
+    ),
+    Check(
+        "Hold the right button",
+        "Kept down for 1 second without moving",
+        "Long click",
+        lambda _: HoldAction(button="right", hold_s=1),
+        lambda seen, result: [_reported(result), *seen.clicked("right", "Long click", 1)],
+    ),
+    Check(
+        "Drag",
+        "Left button down for a whole Move",
+        "Move B",
+        _move(hold="left"),
+        lambda seen, result: [_reported(result), seen.landed(), *seen.dragged("left")],
     ),
     Check(
         "Click something tiny",

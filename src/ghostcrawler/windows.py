@@ -5,6 +5,7 @@ import sys
 if sys.platform != "win32":
     raise ImportError("ghostcrawler.windows only works on Windows")
 
+import atexit
 import ctypes
 import time
 from collections.abc import Sequence
@@ -21,6 +22,9 @@ MOUSEEVENTF_RIGHTDOWN = 0x0008
 MOUSEEVENTF_RIGHTUP = 0x0010
 MOUSEEVENTF_VIRTUALDESK = 0x4000
 MOUSEEVENTF_ABSOLUTE = 0x8000
+
+CTRL_C_EVENT = 0
+CTRL_CLOSE_EVENT = 2
 
 SM_SWAPBUTTON = 23
 SM_XVIRTUALSCREEN = 76
@@ -112,10 +116,21 @@ class WindowsMouseBackend:
             user32.SetCursorPos(target.x, target.y)
 
     def press(self, button: Button) -> None:
-        _send(MOUSEEVENTF_LEFTDOWN if _is_physical_left(button) else MOUSEEVENTF_RIGHTDOWN)
+        if (button == "left") != _buttons_are_swapped():
+            down, up = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
+        else:
+            down, up = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
+        # Noted first, in case the program is ended just after the press.
+        _releases[button] = up
+        _send(down)
 
     def release(self, button: Button) -> None:
-        _send(MOUSEEVENTF_LEFTUP if _is_physical_left(button) else MOUSEEVENTF_RIGHTUP)
+        up = MOUSEEVENTF_LEFTUP
+        if (button == "left") == _buttons_are_swapped():
+            up = MOUSEEVENTF_RIGHTUP
+        # Released as it was pressed, even if the buttons have been swapped since.
+        _send(_releases.get(button, up))
+        _releases.pop(button, None)
 
     def wait(self, seconds: float) -> None:
         time.sleep(seconds)
@@ -128,10 +143,37 @@ def _send(flags: int, dx: int = 0, dy: int = 0) -> None:
         raise OSError(f"Windows did not accept the mouse input (error code {code})")
 
 
-def _is_physical_left(button: Button) -> bool:
-    """Windows swaps injected buttons too when the user has swapped them, so undo that."""
+def _buttons_are_swapped() -> bool:
+    """Windows swaps injected buttons too when the user has swapped them, so that is undone."""
     swapped: bool = user32.GetSystemMetrics(SM_SWAPBUTTON) != 0
-    return (button == "left") != swapped
+    return swapped
+
+
+_releases: dict[Button, int] = {}
+"""What to send to release each button that this program has pressed."""
+
+
+@atexit.register
+def _release_everything() -> None:
+    """Windows keeps a button pressed after the program that pressed it has ended."""
+    for button in list(_releases):
+        if (up := _releases.pop(button, None)) is not None:
+            _send(up)
+
+
+def _release_before_exit(event: int) -> bool:
+    """Called by Windows for Ctrl+Break, or when the terminal is closed or the user signs out.
+
+    Those end the program without running any of its clean-up. Ctrl+C is left to Python.
+    """
+    if event != CTRL_C_EVENT:
+        _release_everything()
+    return False  # Carry on ending the program.
+
+
+# Kept in a variable because Windows goes on using it.
+_exit_handler = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(_release_before_exit)
+ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(_exit_handler, True)
 
 
 def _use_physical_pixels() -> None:

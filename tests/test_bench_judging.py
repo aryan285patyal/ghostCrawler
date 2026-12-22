@@ -122,3 +122,30 @@ def test_only_a_refusal_for_the_right_reason_counts() -> None:
     assert judge("Refuse an impossible click", other) == [other.error]
     assert judge("Refuse an impossible click", accepted) == ["was not refused"]
     assert judge("Reach the left edge", other)[0] == other.error
+
+
+def seen_drag(down_at: int = 0, up_at: int = 101, button: str = "left") -> Seen:
+    """What the page sees of a Move with a button pressed and released along the way."""
+    events = seen_move(ROBOTIC).trail
+    down = events[min(down_at, 100)].model_copy(update={"kind": "down", "button": button})
+    up = events[min(up_at, 100)].model_copy(update={"kind": "up", "button": button})
+    events.insert(up_at, up)
+    events.insert(down_at, down)
+    return Seen(events, START, TARGET, tolerance=3)
+
+
+def test_a_good_drag_passes_every_finding() -> None:
+    assert all(finding.ok for finding in seen_drag().dragged("left"))
+
+
+@pytest.mark.parametrize(
+    ("seen", "wrong"),
+    [
+        (seen_move(HUMAN), "expected one press and release, saw nothing"),
+        (seen_drag(button="right"), "right button"),
+        (seen_drag(down_at=50), "pressed 500.0 px from the start"),
+        (seen_drag(up_at=50), "released 500.0 px from the target"),
+    ],
+)
+def test_faulty_drags_are_caught(seen: Seen, wrong: str) -> None:
+    assert wrong in [finding.detail for finding in seen.dragged("left") if not finding.ok]

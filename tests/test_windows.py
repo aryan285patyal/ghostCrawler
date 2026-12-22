@@ -42,3 +42,33 @@ def test_left_means_the_main_button_even_when_swapped(
     mouse.release(button)
 
     assert flags == sent
+
+
+def test_closing_the_terminal_releases_what_is_pressed(monkeypatch: pytest.MonkeyPatch) -> None:
+    flags: list[int] = []
+    mouse = windows.WindowsMouseBackend()
+    monkeypatch.setattr(windows, "_send", flags.append)
+
+    mouse.press("left")
+    mouse.press("right")
+    mouse.release("right")
+    flags.clear()
+
+    # Windows calls this when the terminal is closed or Ctrl+Break is pressed.
+    assert not windows._release_before_exit(windows.CTRL_CLOSE_EVENT)
+    assert not windows._release_before_exit(windows.CTRL_CLOSE_EVENT)
+    assert flags == [windows.MOUSEEVENTF_LEFTUP]
+
+
+def test_a_button_swap_during_a_hold_still_releases_the_pressed_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flags: list[int] = []
+    mouse = windows.WindowsMouseBackend()
+    monkeypatch.setattr(windows, "_send", flags.append)
+    monkeypatch.setattr(windows, "_buttons_are_swapped", lambda: False)
+    mouse.press("left")
+    monkeypatch.setattr(windows, "_buttons_are_swapped", lambda: True)
+    mouse.release("left")
+
+    assert flags == LEFT

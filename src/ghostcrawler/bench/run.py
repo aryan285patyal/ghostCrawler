@@ -106,7 +106,7 @@ def _run_check(
     seen = Seen(
         events=[_to_physical(event, screen, scale) for event in trail],
         start=start,
-        target=start if action.x is None else aim,
+        target=action.target or start,
         tolerance=_tolerance(scale),
     )
     findings = check.judge(seen, result)

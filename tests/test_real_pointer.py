@@ -28,7 +28,7 @@ def test_move_lands_exactly_on_every_monitor(mouse: MouseBackend) -> None:
     assert monitors
     for monitor in monitors:
         # A diagonal of odd steps, plus the far corner, where rounding errors show up.
-        width, height = monitor.right - monitor.left, monitor.bottom - monitor.top
+        width, height = monitor.width, monitor.height
         targets = [
             Point(monitor.left + offset % width, monitor.top + offset % height)
             for offset in range(0, max(width, height), 37)

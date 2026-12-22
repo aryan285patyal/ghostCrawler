@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from ghostcrawler import FakeMouseBackend, Monitor, MoveAction, Point, perform
+from ghostcrawler import FakeMouseBackend, Area, MoveAction, Point, perform
 from ghostcrawler.cli import main
 
 
@@ -24,7 +24,7 @@ def test_move_does_the_same_as_performing_the_action() -> None:
 
 
 def test_move_accepts_negative_coordinates() -> None:
-    mouse = FakeMouseBackend(monitors=[Monitor(-1920, -200, 0, 880)])
+    mouse = FakeMouseBackend(monitors=[Area(-1920, -200, 0, 880)])
 
     assert main(["mouse", "move", "-100", "-50"], mouse) == 0
     assert mouse.position() == Point(-100, -50)

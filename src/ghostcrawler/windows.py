@@ -9,7 +9,7 @@ import ctypes
 from collections.abc import Sequence
 from ctypes import wintypes
 
-from ghostcrawler.geometry import Monitor, Point, to_absolute
+from ghostcrawler.geometry import Area, Point, to_absolute
 
 INPUT_MOUSE = 0
 MOUSEEVENTF_MOVE = 0x0001
@@ -76,12 +76,12 @@ class WindowsMouseBackend:
     def __init__(self) -> None:
         _use_physical_pixels()
 
-    def monitors(self) -> Sequence[Monitor]:
-        found: list[Monitor] = []
+    def monitors(self) -> Sequence[Area]:
+        found: list[Area] = []
 
         def record(_monitor: int, _hdc: int, rect: "ctypes._Pointer[wintypes.RECT]", _: int) -> bool:
             area = rect.contents
-            found.append(Monitor(area.left, area.top, area.right, area.bottom))
+            found.append(Area(area.left, area.top, area.right, area.bottom))
             return True
 
         if not user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(record), 0):
@@ -105,7 +105,8 @@ class WindowsMouseBackend:
             ),
         )
         if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) != 1:
-            raise OSError("Windows blocked the mouse input")
+            code = ctypes.get_last_error()
+            raise OSError(f"Windows did not accept the mouse input (error code {code})")
 
 
 def _use_physical_pixels() -> None:
@@ -121,10 +122,10 @@ def _use_physical_pixels() -> None:
         )
 
 
-def _virtual_desktop() -> Monitor:
+def _virtual_desktop() -> Area:
     left = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
     top = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
-    return Monitor(
+    return Area(
         left,
         top,
         left + user32.GetSystemMetrics(SM_CXVIRTUALSCREEN),

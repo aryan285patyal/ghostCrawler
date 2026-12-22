@@ -1,6 +1,6 @@
 import pytest
 
-from ghostcrawler import FakeMouseBackend, Monitor, MoveAction, Point, perform
+from ghostcrawler import FakeMouseBackend, Area, MoveAction, Point, perform
 
 
 def test_move_puts_the_pointer_on_the_target() -> None:
@@ -17,9 +17,9 @@ def test_move_puts_the_pointer_on_the_target() -> None:
 
 
 # A 1920x1080 primary, a taller monitor on its left and one above. Edges are exclusive.
-PRIMARY = Monitor(left=0, top=0, right=1920, bottom=1080)
-LEFT = Monitor(left=-1440, top=-500, right=0, bottom=2060)
-ABOVE = Monitor(left=0, top=-1200, right=1600, bottom=0)
+PRIMARY = Area(left=0, top=0, right=1920, bottom=1080)
+LEFT = Area(left=-1440, top=-500, right=0, bottom=2060)
+ABOVE = Area(left=0, top=-1200, right=1600, bottom=0)
 
 
 @pytest.mark.parametrize(
@@ -110,3 +110,21 @@ def test_pointer_that_cannot_be_read_is_reported_without_moving() -> None:
     assert result.start is None
     assert result.end is None
     assert mouse.moves == []
+
+
+def test_a_nudge_after_arrival_does_not_change_the_result() -> None:
+    class NudgedMouse(FakeMouseBackend):
+        reads_on_target = 0
+
+        def position(self) -> Point:
+            position = super().position()
+            if position == Point(800, 400):
+                self.reads_on_target += 1
+                if self.reads_on_target > 1:
+                    return Point(801, 400)
+            return position
+
+    result = perform(MoveAction(x=800, y=400), NudgedMouse())
+
+    assert result.ok
+    assert result.end == Point(800, 400)

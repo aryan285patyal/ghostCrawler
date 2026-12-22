@@ -18,9 +18,10 @@ def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -
 
 def _position(mouse: MouseBackend | None) -> int:
     try:
-        print((mouse or real_mouse()).position())
+        position = (mouse or real_mouse()).position()
     except OSError as failure:
         return _fail(str(failure))
+    print(position.x, position.y)
     return 0
 
 

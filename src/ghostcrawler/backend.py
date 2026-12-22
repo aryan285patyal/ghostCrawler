@@ -4,7 +4,7 @@ import sys
 from collections.abc import Sequence
 from typing import Protocol
 
-from ghostcrawler.geometry import Monitor, Point
+from ghostcrawler.geometry import Area, Point
 
 
 class MouseBackend(Protocol):
@@ -13,7 +13,7 @@ class MouseBackend(Protocol):
     Any method may raise OSError when the desktop refuses the request.
     """
 
-    def monitors(self) -> Sequence[Monitor]: ...
+    def monitors(self) -> Sequence[Area]: ...
 
     def position(self) -> Point: ...
 
@@ -28,13 +28,13 @@ class FakeMouseBackend:
     def __init__(
         self,
         start: Point = Point(0, 0),
-        monitors: Sequence[Monitor] = (Monitor(0, 0, 1920, 1080),),
+        monitors: Sequence[Area] = (Area(0, 0, 1920, 1080),),
     ) -> None:
         self.moves: list[Point] = []
         self._monitors = monitors
         self._position = start
 
-    def monitors(self) -> Sequence[Monitor]:
+    def monitors(self) -> Sequence[Area]:
         return self._monitors
 
     def position(self) -> Point:

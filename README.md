@@ -18,10 +18,16 @@ Print where the pointer is now, as `X Y`. Hover over something first to find the
 uv run ghostcrawler mouse position
 ```
 
-Put the pointer on a coordinate:
+Move the pointer to a coordinate, in a straight line at constant speed:
 
 ```powershell
 uv run ghostcrawler mouse move 800 400
+```
+
+A Move takes 0.5 seconds unless you say otherwise. `--duration 0` goes straight there:
+
+```powershell
+uv run ghostcrawler mouse move 800 400 --duration 1.5
 ```
 
 Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with code 1.
@@ -31,9 +37,11 @@ The same Move from Python:
 ```python
 from ghostcrawler import MoveAction, perform
 
-result = perform(MoveAction(x=800, y=400))
+result = perform(MoveAction(x=800, y=400, duration_s=1.5))
 print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
+
+Leave out `duration_s` to use the default. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
 ## Develop
 

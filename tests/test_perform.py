@@ -6,7 +6,7 @@ from ghostcrawler import FakeMouseBackend, Area, MoveAction, Point, perform
 def test_move_puts_the_pointer_on_the_target() -> None:
     mouse = FakeMouseBackend(start=Point(10, 20))
 
-    result = perform(MoveAction(x=800, y=400), mouse)
+    result = perform(MoveAction(x=800, y=400, duration_s=0), mouse)
 
     assert result.ok
     assert result.error is None
@@ -29,7 +29,7 @@ ABOVE = Area(left=0, top=-1200, right=1600, bottom=0)
 def test_move_reaches_points_on_every_monitor(target: Point) -> None:
     mouse = FakeMouseBackend(monitors=[PRIMARY, LEFT, ABOVE])
 
-    result = perform(MoveAction(x=target.x, y=target.y), mouse)
+    result = perform(MoveAction(x=target.x, y=target.y, duration_s=0), mouse)
 
     assert result.ok
     assert result.end == target
@@ -42,7 +42,7 @@ def test_move_reaches_points_on_every_monitor(target: Point) -> None:
 def test_move_to_a_point_on_no_monitor_is_refused(target: Point) -> None:
     mouse = FakeMouseBackend(start=Point(5, 5), monitors=[PRIMARY, LEFT, ABOVE])
 
-    result = perform(MoveAction(x=target.x, y=target.y), mouse)
+    result = perform(MoveAction(x=target.x, y=target.y, duration_s=0), mouse)
 
     assert not result.ok
     assert result.error is not None
@@ -56,7 +56,7 @@ def test_move_that_lands_on_the_wrong_pixel_is_reported() -> None:
         def move_to(self, target: Point) -> None:
             super().move_to(Point(target.x - 1, target.y))
 
-    result = perform(MoveAction(x=800, y=400), OffByOneMouse())
+    result = perform(MoveAction(x=800, y=400, duration_s=0), OffByOneMouse())
 
     assert not result.ok
     assert result.end == Point(799, 400)
@@ -78,7 +78,7 @@ def test_move_waits_for_a_pointer_that_arrives_late() -> None:
                 return self.before
             return super().position()
 
-    result = perform(MoveAction(x=800, y=400), LateMouse())
+    result = perform(MoveAction(x=800, y=400, duration_s=0), LateMouse())
 
     assert result.ok
     assert result.end == Point(800, 400)
@@ -89,7 +89,7 @@ def test_move_the_desktop_refuses_is_reported() -> None:
         def move_to(self, target: Point) -> None:
             raise OSError("Access is denied")
 
-    result = perform(MoveAction(x=800, y=400), BlockedMouse(start=Point(5, 5)))
+    result = perform(MoveAction(x=800, y=400, duration_s=0), BlockedMouse(start=Point(5, 5)))
 
     assert not result.ok
     assert result.start == result.end == Point(5, 5)
@@ -104,7 +104,7 @@ def test_pointer_that_cannot_be_read_is_reported_without_moving() -> None:
 
     mouse = UnreadableMouse()
 
-    result = perform(MoveAction(x=800, y=400), mouse)
+    result = perform(MoveAction(x=800, y=400, duration_s=0), mouse)
 
     assert not result.ok
     assert result.start is None
@@ -124,7 +124,7 @@ def test_a_nudge_after_arrival_does_not_change_the_result() -> None:
                     return Point(801, 400)
             return position
 
-    result = perform(MoveAction(x=800, y=400), NudgedMouse())
+    result = perform(MoveAction(x=800, y=400, duration_s=0), NudgedMouse())
 
     assert result.ok
     assert result.end == Point(800, 400)

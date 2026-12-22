@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from ghostcrawler.geometry import Point
+from ghostcrawler.settings import Seconds
 
 
 class MoveAction(BaseModel):
@@ -15,6 +16,8 @@ class MoveAction(BaseModel):
     type: Literal["move"] = "move"
     x: int
     y: int
+    duration_s: Seconds | None = None
+    """How long the Move takes. None uses the setting."""
 
 
 class ActionResult(BaseModel):

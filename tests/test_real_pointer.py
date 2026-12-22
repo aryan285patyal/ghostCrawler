@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -35,7 +36,7 @@ def test_move_lands_exactly_on_every_monitor(mouse: MouseBackend) -> None:
         ]
         targets.append(Point(monitor.right - 1, monitor.bottom - 1))
         for target in targets:
-            result = perform(MoveAction(x=target.x, y=target.y))
+            result = perform(MoveAction(x=target.x, y=target.y, duration_s=0))
             assert result.ok, result.error
             assert result.end == target
 
@@ -45,6 +46,17 @@ def test_commands_move_and_report_the_real_pointer(mouse: MouseBackend) -> None:
         command = [sys.executable, "-m", "ghostcrawler", "mouse", *args]
         return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
-    ghostcrawler("move", "123", "77")
+    ghostcrawler("move", "123", "77", "--duration", "0")
 
     assert ghostcrawler("position").strip() == "123 77"
+
+
+@pytest.mark.parametrize("duration_s", [0.2, 1, 3])
+def test_timed_move_takes_the_requested_time(mouse: MouseBackend, duration_s: float) -> None:
+    perform(MoveAction(x=100, y=100, duration_s=0))
+    began = time.perf_counter()
+
+    result = perform(MoveAction(x=800, y=400, duration_s=duration_s))
+
+    assert result.ok, result.error
+    assert time.perf_counter() - began == pytest.approx(duration_s, rel=0.05)

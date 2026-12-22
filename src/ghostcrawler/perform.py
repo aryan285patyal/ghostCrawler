@@ -1,10 +1,13 @@
 """The one path every Action takes to the real desktop."""
 
+import math
 import time
 
 from ghostcrawler.actions import ActionResult, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
+from ghostcrawler.path import straight_line
+from ghostcrawler.settings import MouseSettings
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
@@ -15,9 +18,14 @@ class ActionError(Exception):
     """An Action could not be carried out. The message is shown to the user."""
 
 
-def perform(action: MoveAction, mouse: MouseBackend | None = None) -> ActionResult:
+def perform(
+    action: MoveAction,
+    mouse: MouseBackend | None = None,
+    settings: MouseSettings = MouseSettings(),
+) -> ActionResult:
     """Carry out an Action, on the real mouse unless given another.
 
+    Anything the Action leaves out comes from the settings.
     Failures come back in the result rather than being raised.
     """
     began = time.perf_counter()
@@ -26,7 +34,7 @@ def perform(action: MoveAction, mouse: MouseBackend | None = None) -> ActionResu
     try:
         mouse = mouse or real_mouse()
         start = mouse.position()
-        end = _move(Point(action.x, action.y), mouse)
+        end = _move(action, start, mouse, settings)
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = _position_if_readable(mouse)
@@ -46,14 +54,36 @@ def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
         return None
 
 
-def _move(target: Point, mouse: MouseBackend) -> Point:
-    """Move to target and return where the pointer was confirmed to be."""
+def _move(
+    action: MoveAction, start: Point, mouse: MouseBackend, settings: MouseSettings
+) -> Point:
+    """Carry out a Move and return where the pointer was confirmed to be."""
+    target = Point(action.x, action.y)
     monitors = mouse.monitors()
     if not any(target in monitor for monitor in monitors):
         shown = "; ".join(str(monitor) for monitor in monitors)
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
+    duration_s = settings.duration_s if action.duration_s is None else action.duration_s
+    _glide(start, target, duration_s, settings.sample_rate_hz, mouse)
     mouse.move_to(target)
     return _confirm_arrival(target, mouse)
+
+
+def _glide(
+    start: Point, target: Point, duration_s: float, sample_rate_hz: float, mouse: MouseBackend
+) -> None:
+    """Update the pointer until duration_s is up, stopping just short of target.
+
+    Each point comes from the time that has really passed, so a late update catches up.
+    """
+    began = time.perf_counter()
+    elapsed = 0.0
+    while elapsed < duration_s:
+        next_update = (math.floor(elapsed * sample_rate_hz) + 1) / sample_rate_hz
+        time.sleep(max(0.0, min(next_update, duration_s) - elapsed))
+        elapsed = time.perf_counter() - began
+        if elapsed < duration_s:
+            mouse.move_to(straight_line(start, target, elapsed / duration_s))
 
 
 def _confirm_arrival(target: Point, mouse: MouseBackend) -> Point:

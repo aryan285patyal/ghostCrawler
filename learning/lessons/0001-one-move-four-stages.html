@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>One Move, four stages</title>
+<link rel="stylesheet" href="../assets/lesson.css"><link rel="stylesheet" href="../assets/quiz.css">
+<style>
+#desk{display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation;margin-block:20px 14px}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}.ctl label{display:flex;gap:8px;align-items:center}
+.ctl input[type=number]{width:96px}.ctl input[type=checkbox]{width:22px;min-height:22px}
+#stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0;margin-block:20px 0;list-style:none}
+#stages li{border-top:4px solid #4f8a7d;padding-top:10px;line-height:1.4;font-size:15px}
+#stages b{display:block;font-size:18px}#stages li[data-s=ok]{border-color:var(--lime)}#stages li[data-s=fail]{border-color:#ff8b78}#stages li[data-s=skip]{opacity:.65}
+@media(max-width:600px){#desk text{font-size:84px;transform:translateY(24px)}#stages{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body>
+<header class="band top">
+<h1>Every Move goes through four stages</h1>
+<p>Know them and you can say where a mouse problem belongs, without reading the code. Click anywhere on this pretend desktop to try a Move. It has a second monitor, so you can test what your own PC can't yet.</p>
+<svg id="desk" viewBox="-1340 -50 3320 1190" role="img" aria-label="Pretend desktop with a second monitor left of the primary">
+<rect x="-1280" y="0" width="1270" height="800" rx="14" fill="#0b6556"/><rect x="0" y="0" width="1920" height="1080" rx="14" fill="#0f7a68"/>
+<g fill="#e6f5c8" font-size="44" font-family="system-ui,sans-serif"><text x="-1240" y="70">Second monitor (negative x)</text><text x="40" y="70">Primary: (0, 0) is this corner</text><text x="-1240" y="940">No monitor here</text></g>
+<g id="dots" fill="#fff"></g><g id="aim" stroke="#ff8b78" stroke-width="8" fill="none"></g>
+<path id="ptr" d="M0 0V74L19 57L32 88L46 82L33 52H58Z" fill="#fff" stroke="#00463c" stroke-width="5"/></svg>
+<div class="ctl">
+<label>x <input id="x" type="number" value="1500"></label><label>y <input id="y" type="number" value="800"></label>
+<label>Seconds <input id="d" type="number" value="1.5" step="0.5"></label><button class="go" id="go" type="button">Move</button>
+<label><input id="late" type="checkbox"> Make one update late</label><label><input id="block" type="checkbox"> Something knocks the pointer</label></div>
+<ol id="stages"></ol>
+</header>
+<main>
+<section class="band"><h2>What each stage is for</h2>
+<p><strong>Describe.</strong> Your command becomes a <code>MoveAction</code>, a small checked form: x, y and a duration. A negative duration is refused here, before any mouse code runs.</p>
+<p><strong>Check.</strong> <code>perform(action)</code> reads where the pointer is, then asks Windows which monitors exist. A target on none of them is refused and nothing moves.</p>
+<p><strong>Glide.</strong> About 120 times a second, it asks the clock how much time has passed and puts the pointer that far along the line.</p>
+<p><strong>Confirm.</strong> It puts the pointer on the exact target and reads the position back. If they still differ after a tenth of a second, the Move is reported as failed.</p>
+<p>Everything comes back in one <code>ActionResult</code>: whether it worked, start, end, time taken and any error. The one exception is Describe. A form that can't be filled in never reaches <code>perform</code>.</p></section>
+<section class="band" style="background:var(--panel)"><h2>Why Glide watches the clock</h2>
+<p>A program can't sleep for an exact time. Python's own documentation says a sleep "may be longer than requested by an arbitrary amount" (<a href="https://docs.python.org/3/library/time.html#time.sleep">time.sleep</a>). If each update moved one fixed step, every late one would make the whole Move late.</p>
+<p>So the position comes from elapsed time instead:</p>
+<pre><code>progress = elapsed / duration_s   # 0.6 s into a 1 s Move is 60% of the way</code></pre>
+<p>Tick "Make one update late" above and move again. You'll see a gap in the dots, and the Move still ends on time.</p></section>
+<section class="band"><h2>Now you direct</h2><p>Answer from memory, without scrolling up. For each report, which stage does it belong to?</p><div id="quiz"></div></section>
+<section class="band" style="background:var(--panel)"><h2>Keep going</h2>
+<p>Read next: the <a href="https://docs.python.org/3/library/time.html#time.sleep">sleep entry in Python's time documentation</a>. It is a few short paragraphs and it is the reason Glide works as it does.</p>
+<p>Keep the <a href="../reference/move-stages.html">one-page reference</a> for when you read a ticket or pull request.</p>
+<p>Anything unclear? Ask me in the chat. "What if…" questions are the best ones.</p></section>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>{
+const $=id=>document.getElementById(id),names=["Describe","Check","Glide","Confirm"];
+const screens=[[-1280,0,-10,800],[0,0,1920,1080]];
+let at={x:300,y:300},run=0;
+const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const place=p=>{at=p;$("ptr").setAttribute("transform",`translate(${p.x} ${p.y})`)};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function show(notes,failed=-1){$("stages").innerHTML=names.map((n,i)=>`<li data-s="${i===failed?"fail":notes[i]?"ok":"skip"}"><b>${n}</b>${notes[i]||(failed>=0?"Not reached":"Waiting")}</li>`).join("")}
+async function move(){
+  const me=++run,x=$("x").valueAsNumber,y=$("y").valueAsNumber,d=$("d").valueAsNumber,late=$("late").checked,knock=$("block").checked;
+  $("dots").innerHTML="";$("aim").innerHTML="";
+  if(![x,y].every(Number.isInteger)||!(d>=0))return show(["Refused: x and y must be whole numbers and the time 0 or more"],0);
+  const n=[`x ${x}, y ${y}, ${d} s`];
+  $("aim").innerHTML=`<circle cx="${x}" cy="${y}" r="34"/>`;
+  if(!screens.some(s=>x>=s[0]&&x<s[2]&&y>=s[1]&&y<s[3])){n[1]=`Refused: (${x}, ${y}) is not on any monitor`;return show(n,1)}
+  const from=at;n[1]=`Start (${from.x}, ${from.y}), target is on a monitor`;n[2]="Moving";show(n);
+  const began=performance.now(),el=()=>(performance.now()-began)/1000;let count=0,stalled=false;
+  while(el()<d){
+    if(late&&!stalled&&el()>d*.3){stalled=true;await wait(d*300)}else await wait(33);
+    if(me!==run)return;const e=el();if(e>=d)break;
+    const p={x:from.x+Math.round((x-from.x)*e/d),y:from.y+Math.round((y-from.y)*e/d)};
+    count++;$("dots").insertAdjacentHTML("beforeend",`<circle cx="${p.x}" cy="${p.y}" r="9"/>`);if(!calm)place(p)}
+  n[2]=d?`${count} updates in ${el().toFixed(2)} s${stalled?", one late, then caught up":""}`:"Skipped: 0 seconds goes straight there";
+  if(knock){place({x:x-60,y});n[3]=`Failed: the pointer stopped at (${x-60}, ${y}) instead of (${x}, ${y})`;return show(n,3)}
+  place({x,y});n[3]=`Pointer is on (${x}, ${y})`;show(n)}
+$("go").onclick=move;
+$("desk").onclick=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($("desk").getScreenCTM().inverse());$("x").value=Math.round(p.x);$("y").value=Math.round(p.y);move()};
+place(at);show([]);
+const w=(a,b,c,d)=>({Describe:a,Check:b,Glide:c,Confirm:d});
+quiz("#quiz",[
+{ask:"\u201cThe pointer crossed the screen, but the command failed and said it stopped at (799, 400) instead of (800, 400).\u201d",options:names,answer:"Confirm",why:w("Describe finished before anything moved. This pointer did move.","A target that fails Check never moves the pointer.","Glide moves the pointer but never judges where it ended. Which stage reads it back?","Yes. Confirm reads the position back and compares it with the target. Without it, this would have looked like a success.")},
+{ask:"\u201cI unplugged my second monitor. A Move to x = -400 that worked yesterday is now refused.\u201d",options:names,answer:"Check",why:w("-400 is a perfectly good number, so the form accepts it. Whether it exists on your desk is a different question.","Yes. Check asks Windows which monitors exist right now, so the same Action can be fine one day and refused the next.","It never got as far as moving.","Confirm only runs after the pointer has moved.")},
+{ask:"\u201cMy PC was busy and the pointer skipped ahead half way, but it still arrived on time.\u201d",options:names,answer:"Glide",why:w("Describe only checks the numbers.","Check is over before the pointer starts to move.","Yes, and it isn't a bug. The late update asked the clock and jumped to where the pointer should have been by then.","Confirm looks only at the end point. What controls the middle?")},
+{ask:"\u201cI typed a duration of -1 and got an error straight away.\u201d",options:names,answer:"Describe",why:w("Yes. The MoveAction form refuses it, so perform is never called.","Check is about monitors. This number is impossible on any desktop.","Glide would never see it.","Nothing moved, so there was nothing to confirm.")},
+{ask:"A 1 second Move runs from x = 0 to x = 1000. One update is held up until 0.6 seconds. Where does it put the pointer?",options:["About 100","About 600","About 900"],answer:"About 600",why:{"About 100":"That would be counting steps. Glide asks how much time has passed.","About 600":"Yes. 0.6 of the time means 0.6 of the distance, however many updates were missed.","About 900":"It catches up to the clock and doesn't run ahead of it."}},
+{ask:"The Jitter ticket adds small random deviation from the straight line, and never changes where the Move ends. Which stage should do the new wobbling?",options:names,answer:"Glide",why:w("Describe may gain a field for it, but it doesn't move anything.","Check only decides whether to start.","Yes. So if that pull request also loosened Confirm, you would have a good reason to question it.","If Confirm changed, the Move might no longer end exactly on target.")}
+]);
+}</script></body></html>

@@ -59,6 +59,8 @@ user32.GetAwarenessFromDpiAwarenessContext.argtypes = [wintypes.HANDLE]
 user32.GetAwarenessFromDpiAwarenessContext.restype = ctypes.c_int
 user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
 user32.GetCursorPos.restype = wintypes.BOOL
+user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+user32.SetCursorPos.restype = wintypes.BOOL
 user32.GetSystemMetrics.argtypes = [ctypes.c_int]
 user32.GetSystemMetrics.restype = ctypes.c_int
 user32.EnumDisplayMonitors.argtypes = [
@@ -107,6 +109,10 @@ class WindowsMouseBackend:
         if user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) != 1:
             code = ctypes.get_last_error()
             raise OSError(f"Windows did not accept the mouse input (error code {code})")
+        # Some versions of Windows 11 accept input aimed at the left edge of the desktop
+        # and then ignore it. SetCursorPos still reaches it. `perform` checks the landing.
+        if self.position() != target:
+            user32.SetCursorPos(target.x, target.y)
 
 
 def _use_physical_pixels() -> None:

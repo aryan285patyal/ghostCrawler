@@ -37,7 +37,7 @@ def save_preview(
     Black marks are equal steps of time, so they are further apart where the pointer is faster.
     """
     settings = action.settings_with(settings)
-    samples = _sample_paths(start, Point(action.x, action.y), settings, action.seed)
+    samples = sample_paths(start, Point(action.x, action.y), settings, action.seed)
     caption = (
         f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
         f"Speed {settings.speed}, Curve {settings.curve_std:g}, Jitter {settings.jitter_std_px:g} px, "
@@ -46,7 +46,7 @@ def save_preview(
     _draw(samples, caption).save(output, "PNG")
 
 
-def _sample_paths(
+def sample_paths(
     start: Point, target: Point, settings: MouseSettings, seed: int | None
 ) -> list[Line]:
     """Points at equal steps of time along each sample, moved apart so they do not overlap."""

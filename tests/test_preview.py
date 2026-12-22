@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from ghostcrawler import FakeMouseBackend, MoveAction, Point
+from ghostcrawler import FakeMouseBackend, MouseSettings, MoveAction, Point
 from ghostcrawler.cli import main
-from ghostcrawler.preview import save_preview
+from ghostcrawler.preview import sample_paths, save_preview
 
 
 class UntouchableMouse(FakeMouseBackend):
@@ -44,19 +44,15 @@ def test_preview_options_do_the_same_as_the_action(tmp_path: Path) -> None:
     assert (tmp_path / "cli").read_bytes() == (tmp_path / "python").read_bytes()
 
 
-def test_preview_samples_never_overlap(tmp_path: Path) -> None:
-    # With this seed, two strongly curved samples bow towards each other.
-    options = ["--curve", "0.2", "--jitter", "0", "--seed", "407"]
-    preview(tmp_path / "p.png", "0", "0", "1000", "0", *options)
+def test_preview_samples_never_overlap() -> None:
+    settings = MouseSettings(curve_std=0.2)
+    # An earlier layout made samples overlap at seed 407.
+    for seed in range(400, 420):
+        # Along a horizontal line, the samples are laid out from top to bottom.
+        samples = sample_paths(Point(0, 0), Point(1000, 0), settings, seed)
 
-    with Image.open(tmp_path / "p.png") as image:
-        has_blue = [
-            any(image.getpixel((x, y)) == (10, 79, 208) for x in range(image.width))
-            for y in range(image.height)
-        ]
-    # Reading down the picture, each sample is a band of its own with clear space between.
-    bands = sum(blue and not above for above, blue in pairwise(has_blue))
-    assert bands == 5
+        for above, below in pairwise(samples):
+            assert max(y for _, y in above) < min(y for _, y in below)
 
 
 def test_preview_with_a_seed_is_repeatable(tmp_path: Path) -> None:

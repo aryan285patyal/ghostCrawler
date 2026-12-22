@@ -120,6 +120,7 @@ def _carry_out(
         _while_pressed(action.button, mouse, lambda: mouse.wait(action.hold_s))
         return
     if action.target:
+        # Planned before anything is pressed, because the target may be impossible.
         path = _plan(action.target, start, action.seed, mouse, settings)
         move = partial(_move, action.target, path, mouse, settings)
         if isinstance(action, MoveAction) and action.hold:
@@ -133,7 +134,9 @@ def _carry_out(
 def _plan(
     target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
 ) -> PointerPath:
-    return plan_path(start, target, settings, seed, surrounding(mouse.monitors()))
+    monitors = mouse.monitors()
+    _require_on_a_monitor(target, monitors)  # Again, as one may have gone during a wait.
+    return plan_path(start, target, settings, seed, surrounding(monitors))
 
 
 def _move(target: Point, path: PointerPath, mouse: MouseBackend, settings: MouseSettings) -> None:

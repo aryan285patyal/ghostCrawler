@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from ghostcrawler import (
     Action,
     ActionResult,
+    Area,
     ClickAction,
     FakeMouseBackend,
     HoldAction,
@@ -106,3 +107,28 @@ def test_a_failed_action_is_not_followed_by_a_wait() -> None:
 def test_negative_waits_are_refused(field: str, kind: type[ClickAction | MouseSettings]) -> None:
     with pytest.raises(ValidationError, match=field):
         kind.model_validate({field: -1})
+
+
+def test_nothing_is_pressed_if_the_monitor_disappears_during_the_wait() -> None:
+    class UnpluggedMouse(FakeMouseBackend):
+        def wait(self, seconds: float) -> None:
+            super().wait(seconds)
+            self._monitors = (Area(0, 0, 5, 5),)
+
+    mouse = UnpluggedMouse()
+    action = MoveAction(x=8, y=9, hold="left", wait_before_s=1)
+
+    assert "not on any monitor" in (perform(action, mouse).error or "")
+    assert mouse.calls == [("wait", 1)]
+
+
+def test_ctrl_c_during_a_wait_presses_nothing() -> None:
+    class InterruptedMouse(FakeMouseBackend):
+        def wait(self, seconds: float) -> None:
+            raise KeyboardInterrupt
+
+    mouse = InterruptedMouse()
+
+    with pytest.raises(KeyboardInterrupt):
+        perform(ClickAction(wait_before_s=1), mouse)
+    assert mouse.calls == []

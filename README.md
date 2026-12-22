@@ -65,13 +65,13 @@ uv run ghostcrawler mouse move 800 400 --hold left
 
 The button is released when the time is up or the pointer has arrived, and also after an error, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
 
-Every mouse command can also wait, for example to give you time to switch windows:
+`mouse move`, `mouse click` and `mouse hold` can also wait, for example to give you time to switch windows:
 
 ```powershell
 uv run ghostcrawler mouse move 800 400 --wait-before 2 --wait-after 1
 ```
 
-Waiting never lengthens the Move, click or Hold itself, and nothing is pressed meanwhile.
+Waiting never lengthens the Move, Click or Hold itself, and nothing is pressed meanwhile.
 
 Windows blocks simulated input to programs running as administrator and doesn't report it: the command says it clicked, but nothing happens in that program. To control such a program, run the terminal as administrator too.
 

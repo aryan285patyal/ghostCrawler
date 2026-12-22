@@ -288,10 +288,19 @@ def _add_button_option(command: argparse.ArgumentParser) -> None:
 
 
 def _add_wait_options(command: argparse.ArgumentParser) -> None:
-    for name, moment in [("--wait-before", "before starting"), ("--wait-after", "after finishing")]:
-        command.add_argument(
-            name, type=float, metavar="SECONDS", help=f"how long to wait {moment} (default: 0)"
-        )
+    defaults = MouseSettings()
+    command.add_argument(
+        "--wait-before",
+        type=float,
+        metavar="SECONDS",
+        help=f"how long to wait before starting (default: {defaults.wait_before_s:g})",
+    )
+    command.add_argument(
+        "--wait-after",
+        type=float,
+        metavar="SECONDS",
+        help=f"how long to wait after finishing (default: {defaults.wait_after_s:g})",
+    )
 
 
 def _add_duration_option(command: argparse.ArgumentParser) -> None:

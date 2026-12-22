@@ -168,7 +168,7 @@ def test_ctrl_c_stops_a_command_without_a_traceback(capsys: pytest.CaptureFixtur
 
 
 @pytest.mark.parametrize("command", ["move 8 9 --duration 0", "click", "hold --for 3"])
-def test_every_mouse_command_can_wait(command: str) -> None:
+def test_every_action_command_can_wait(command: str) -> None:
     mouse = FakeMouseBackend()
 
     arguments = ["mouse", *command.split(), "--wait-before", "2", "--wait-after", "1"]

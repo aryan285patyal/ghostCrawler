@@ -40,7 +40,7 @@ class MouseSettings(BaseModel):
     """Time between press and release in a click. Some apps ignore a click with none."""
 
     wait_before_s: Seconds = 0
-    """Pause before an Action starts."""
+    """Wait before an Action starts."""
 
     wait_after_s: Seconds = 0
-    """Pause after an Action has finished."""
+    """Wait after an Action has finished."""

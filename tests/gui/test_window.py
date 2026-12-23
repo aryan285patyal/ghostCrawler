@@ -4,11 +4,13 @@ import sys
 from collections.abc import Callable
 
 import pytest
+from PIL import Image
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QListWidget, QMainWindow, QWidget
 
 from ghostcrawler import (
+    Area,
     ClickAction,
     FakeKeyboardBackend,
     FakeMouseBackend,
@@ -16,6 +18,7 @@ from ghostcrawler import (
     HoldAction,
     MoveAction,
     TypeAction,
+    capture,
 )
 from ghostcrawler.cli import main
 from ghostcrawler.gui.actions_view import ActionsView
@@ -31,6 +34,7 @@ from ghostcrawler.gui.shared import (
     Shared,
     View,
     WindowControl,
+    numbered_monitors,
 )
 from ghostcrawler.gui.window import MainWindow
 
@@ -263,6 +267,21 @@ def test_closing_during_a_run_asks_about_unsaved_changes_only_once_it_has_ended(
     assert empty_window.isVisible()
 
 
+def test_the_window_stays_open_if_what_is_going_on_cannot_be_asked_to_stop(
+    shared: Shared, empty_window: MainWindow
+) -> None:
+    def fail() -> None:
+        raise OSError("no such process")
+
+    empty_window.show()
+    shared.guard.begin("the Bench", fail)
+
+    with pytest.raises(OSError, match="no such process"):
+        empty_window.close()
+
+    assert empty_window.isVisible()
+
+
 def test_the_command_goes_on_while_no_window_shows(
     mouse: FakeMouseBackend, keyboard: FakeKeyboardBackend, screen: FakeScreen
 ) -> None:
@@ -350,3 +369,13 @@ def test_a_list_with_a_mistake_has_no_actions_to_run() -> None:
 
 def test_text_to_type_is_not_in_what_a_listed_action_prints() -> None:
     assert "hunter2" not in repr(ListedAction.of(TypeAction(text="hunter2")))
+
+
+def test_monitors_have_the_numbers_that_a_capture_takes() -> None:
+    areas = [Area(1920, 0, 2020, 100), Area(-100, -50, 0, 50), Area(0, 0, 1920, 1080)]
+    screen = FakeScreen(Image.new("RGB", (2120, 1130)), areas)
+
+    monitors = numbered_monitors(screen)
+
+    assert monitors == {1: areas[2], 2: areas[1], 3: areas[0]}
+    assert all(capture(number, screen).area == area for number, area in monitors.items())

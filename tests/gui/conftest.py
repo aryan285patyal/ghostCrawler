@@ -44,6 +44,9 @@ def no_hidden_errors(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(sys, "excepthook", note)
     yield
     if errors:
+        # Otherwise Qt remembers the exit, and the dialogs of later tests end at once.
+        QTimer.singleShot(0, QApplication.quit)
+        QApplication.exec()
         raise errors[0]
 
 

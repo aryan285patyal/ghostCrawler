@@ -8,7 +8,11 @@ from ghostcrawler.screen import Screen, Screenshot
 
 
 class ScreenshotPointPicker:
-    """The real `PointPicker`."""
+    """The real `PointPicker`.
+
+    capture hides this picker's own window too. That would end a QDialog's exec(), so `pick` has
+    to wait in a QEventLoop of its own if another monitor can be chosen meanwhile.
+    """
 
     def __init__(
         self, screen: Screen, capture: Callable[[int], Screenshot], window: WindowControl

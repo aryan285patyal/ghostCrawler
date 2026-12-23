@@ -111,16 +111,14 @@ class MainWindow(QMainWindow):
             self._sidebar.setFocus()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        event.ignore()  # First, so that the window stays if anything here raises.
         # Stopping comes first: a run that goes on could click in the question that follows.
         if self._guard.refusal:
             self._closing = True
             self._guard.stop()
-            event.ignore()
         elif self._may_discard_changes():
             event.accept()
             self.closed.emit()
-        else:
-            event.ignore()
 
     def _carry_on_closing(self) -> None:
         if self._closing and not self._guard.refusal:

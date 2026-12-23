@@ -12,9 +12,9 @@ from PySide6.QtWidgets import QWidget
 
 from ghostcrawler.actions import Action, ActionResult
 from ghostcrawler.backend import MouseBackend
-from ghostcrawler.geometry import Point
+from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend
-from ghostcrawler.screen import Screen, Screenshot
+from ghostcrawler.screen import Screen, Screenshot, _numbered
 
 
 class View(Protocol):
@@ -90,35 +90,41 @@ class WindowControl:
     """Gets the GUI's main window out of the way, and brings it back."""
 
     def __init__(self, window: QWidget) -> None:
-        self.widget = window
-        """The parent to give to dialogs. Do not show or hide it directly."""
+        self.dialog_parent = window
+        """The parent for dialogs. To show or hide it, use the methods here."""
 
     def minimise(self) -> None:
-        self.widget.showMinimized()
+        self.dialog_parent.showMinimized()
 
     def hide(self) -> None:
         """Take it off the screen and the taskbar. Windows may take a moment to redraw."""
-        self.widget.hide()
+        self.dialog_parent.hide()
 
     def bring_back(self) -> None:
         """Undo either, to the size it had, and put it in front. Harmless if it is there."""
-        self.widget.setWindowState(self.widget.windowState() & ~Qt.WindowState.WindowMinimized)
-        self.widget.show()
-        self.widget.raise_()
-        self.widget.activateWindow()
+        self.dialog_parent.setWindowState(self.dialog_parent.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.dialog_parent.show()
+        self.dialog_parent.raise_()
+        self.dialog_parent.activateWindow()
+
+
+def numbered_monitors(screen: Screen) -> dict[int, Area]:
+    """Every monitor by the number that `capture` takes. 1 is the primary one. May raise OSError."""
+    return dict(enumerate(_numbered(screen.monitors()), start=1))
 
 
 @dataclass(frozen=True)
 class RunEnd:
     """How a run ended."""
 
-    outcome: Literal["finished", "failed", "stopped", "cancelled"]
-    """Stopped is a Stop, or the guard asking for one. Cancelled is during the countdown."""
+    how: Literal["finished", "failed", "stopped", "cancelled"]
+    """Stopped is by a Stop, or because the guard was asked to. Cancelled is during the countdown."""
     reason: str = ""
     """For the user, and never with the text of a Type Action. Empty only if it finished."""
     number: int | None = None
-    """Which Action it failed or was stopped in, counting from 1. None if it finished, or ended
-    before the first one. A Stop between two Actions counts as in the one that would follow."""
+    """Which Action it failed or was stopped in, counting from 1. A target that was refused
+    before anything started counts as failing in its Action, and a Stop between two Actions as in
+    the one that would follow. None if no Action is to blame, such as for damaged settings."""
 
 
 class Runner(QObject):

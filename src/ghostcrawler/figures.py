@@ -8,6 +8,7 @@ and list it in FIGURES.
 
 import math
 from collections.abc import Callable
+from itertools import pairwise
 
 Outline = list[tuple[float, float]]
 
@@ -21,6 +22,10 @@ def triangle() -> Outline:
     """Three equal sides, with one corner on the line."""
     height = math.sqrt(3) / 2
     return [(0, 0), (0.5, height), (-0.5, height), (0, 0)]
+
+
+def perimeter(outline: Outline) -> float:
+    return sum(math.dist(a, b) for a, b in pairwise(outline))
 
 
 FIGURES: dict[str, Callable[[], Outline]] = {"circle": circle, "triangle": triangle}

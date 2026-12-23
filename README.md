@@ -41,7 +41,7 @@ Each Move follows a Curve that bows gently to one side, and Jitter makes it wand
 | `--jitter-spacing` | distance between random offsets, in pixels; larger is a gentler wander, smaller is shakier | 40 |
 | `--seed` | any whole number from 0 up; the same one repeats the same path | different every time |
 
-To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`. It doesn't know where your screen ends, so near an edge it can show wander that a real Move would keep on the screen:
+To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`. It doesn't know where your screen ends, so near an edge it can show wander that a real Move would keep on the screen, or a Figure on the side with no room:
 
 ```powershell
 uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80
@@ -59,7 +59,7 @@ uv run ghostcrawler mouse move 1200 500 --figure circle --duration 3
 | `--figure-size` | how wide it is, in pixels | 100 |
 | `--figure-at` | how far along to trace it, from 0 to 1 | random, 0.2 to 0.8 |
 
-The Move still takes the same time, so the pointer moves faster to fit the Figure in. If there is no room for the Figure on one side of the path, it goes on the other. If there is none on either, the Move is refused and the pointer stays where it is. `mouse preview` shows Figures too, and with `--hold left` a drawing app draws them.
+The Move still takes the same time, so the pointer moves faster to fit the Figure in. Give it a second or more to look right: a very quick Move cuts corners, and `--duration 0` skips the Figure. If there is no room for the Figure on one side of the path, it goes on the other. If there is none on either, a random place moves to where there is room, and otherwise the Move is refused and the pointer stays where it is. `mouse preview` shows Figures too, and with `--hold left` a drawing app draws them.
 
 Click where the pointer is, or move somewhere and click there:
 

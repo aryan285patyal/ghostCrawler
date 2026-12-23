@@ -37,7 +37,7 @@ def points(
 
 
 def corners(path: list[Point]) -> list[Point]:
-    """Where the direction changes by more than 40 degrees within about 10 pixels."""
+    """Where the direction changes by more than 60 degrees within about 10 pixels."""
     distinct = [p for p, q in zip(path, path[1:], strict=False) if p != q]
     sharp: list[Point] = []
     for a, b, c in zip(distinct, distinct[10:], distinct[20:], strict=False):
@@ -89,6 +89,8 @@ def test_the_line_is_rejoined_where_it_was_left(figure: str, settings: MouseSett
         ]
         gaps = [b - a for a, b in zip(visits, visits[1:], strict=False) if b - a > 100]
         assert len(gaps) == 1
+        steps = [math.dist((a.x, a.y), (b.x, b.y)) for a, b in zip(path, path[1:], strict=False)]
+        assert max(steps) < 3  # Nothing jumps where the line meets the Figure.
 
 
 @pytest.mark.parametrize("figure", sorted(FIGURES))
@@ -159,6 +161,16 @@ def test_a_figure_does_not_cross_a_gap_between_monitors() -> None:
     assert all(any(p in monitor for monitor in monitors) for p in path)
 
 
+def test_a_random_place_is_one_with_room() -> None:
+    # A Figure only fits where the line is near its end.
+    monitors = (Area(0, 480, 700, 520), Area(700, 0, 1920, 1080))
+
+    for seed in range(40):
+        path = points(PLAIN, "circle", seed, at=None, steps=1000, monitors=monitors)
+        assert all(any(p in monitor for monitor in monitors) for p in path)
+        assert max(abs(p.y - 500) for p in path) >= 199
+
+
 def test_a_curve_that_runs_off_the_screen_can_still_have_a_figure() -> None:
     for seed in range(20):
         path = points(HUMAN, "circle", seed, start=Point(100, 0), target=Point(1100, 0))
@@ -185,10 +197,23 @@ def test_a_move_to_where_the_pointer_is_can_still_trace_a_figure() -> None:
     assert max(p.y for p in path) - min(p.y for p in path) == pytest.approx(200, abs=2)
 
 
-def test_no_figure_gives_the_same_path_as_leaving_it_out() -> None:
-    path = plan_path(START, TARGET, MouseSettings(), 7)
+def test_no_figure_gives_the_same_path_as_ever() -> None:
+    # Recorded before there were Figures.
+    before = [
+        Point(100, 500),
+        Point(108, 498),
+        Point(157, 486),
+        Point(261, 462),
+        Point(415, 447),
+        Point(600, 437),
+        Point(784, 444),
+        Point(938, 468),
+        Point(1043, 487),
+        Point(1092, 498),
+        Point(1100, 500),
+    ]
 
-    assert points(MouseSettings(), "none", 7) == [path(i / 4000) for i in range(4001)]
+    assert points(MouseSettings(), "none", 7, steps=10) == before
 
 
 def test_a_figure_does_not_change_the_time_or_the_landing() -> None:

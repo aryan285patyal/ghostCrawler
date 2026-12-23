@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ghostcrawler.actions import MoveAction
+from ghostcrawler.figures import FIGURES, perimeter
 from ghostcrawler.geometry import Point
 from ghostcrawler.path import plan_path
 from ghostcrawler.settings import MouseSettings
@@ -59,8 +60,9 @@ def sample_paths(
     aside = (-down / length, across / length) if length else (0.0, 1.0)
     first_seed = random.randrange(2**32) if seed is None else seed
     # About one point per pixel. They are joined by lines, so it need not be exact.
-    figure_px = 0 if settings.figure == "none" else 4 * settings.figure_size_px
-    steps = TIME_MARKS * math.ceil((length + figure_px + 1) / TIME_MARKS)
+    if settings.figure != "none":
+        length += settings.figure_size_px * max(perimeter(shape()) for shape in FIGURES.values())
+    steps = TIME_MARKS * math.ceil((length + 1) / TIME_MARKS)
 
     samples = []
     used = 0.0
@@ -77,10 +79,14 @@ def sample_paths(
     return samples
 
 
+def _text_width(text: str) -> int:
+    return math.ceil(ImageDraw.Draw(Image.new("1", (1, 1))).textlength(text))
+
+
 def _draw(samples: list[Line], caption: str) -> Image.Image:
     xs, ys = zip(*(point for sample in samples for point in sample), strict=True)
     left, top = min(xs) - MARGIN_PX, min(ys) - MARGIN_PX - CAPTION_PX
-    width = max(math.ceil(max(xs) + MARGIN_PX - left), math.ceil(ImageDraw.ImageDraw(Image.new("1", (1, 1))).textlength(caption)) + 20)
+    width = max(math.ceil(max(xs) + MARGIN_PX - left), _text_width(caption) + 20)
     height = math.ceil(max(ys) + MARGIN_PX - top)
     if width * height > MAX_PIXELS:
         raise PreviewError("The preview would be too big to draw at actual size")

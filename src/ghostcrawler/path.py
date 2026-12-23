@@ -16,6 +16,8 @@ PointerPath = Callable[[float], Point]
 """Gives the pixel to be on when a fraction (0 to 1) of the Move's time has passed."""
 
 CURVE_STEPS = 100
+PLACES_TO_TRY = 50
+"""How many random places along a line to look for room for a Figure."""
 
 
 class PathError(Exception):
@@ -57,40 +59,53 @@ def plan_path(
     name = settings.figure
     if name == "random":
         name = figure_rng.choice(list(FIGURES))
-    # Jitter fades out at the ends of each part of the line. A Figure splits it into two.
-    ends = [0.0, length] if name == "none" else [0.0, length * curve.at(at)[0], length]
 
-    def on_line(progress: float) -> tuple[float, float]:
-        along, aside = curve.at(progress)
+    def pixel(along: float, aside: float) -> Point:
         # To the side means at right angles to the straight line, where (across, down) turns
         # into (-down, across). Both are as long as the Move, as along and aside are fractions.
+        x, y = across * along - down * aside, down * along + across * aside
+        point = Point(start.x + round(x), start.y + round(y))
+        return desktop.nearest(point) if desktop else point
+
+    ends = [0.0, length]  # Of the parts of the line. Jitter fades out at each.
+
+    def on_line(progress: float) -> Point:
+        along, aside = curve.at(progress)
         if offsets:
             covered = length * along
             jitter = _interpolate(offsets, covered / spacing_px)
             begin, end = ends[-2:] if covered > ends[1] else ends[:2]
             aside += jitter * _fade(covered - begin, end - begin, spacing_px) / length
-        return across * along - down * aside, down * along + across * aside
-
-    def pixel(x: float, y: float) -> Point:
-        point = Point(start.x + round(x), start.y + round(y))
-        return desktop.nearest(point) if desktop else point
+        return pixel(along, aside)
 
     if name == "none":
-        return lambda time_passed: pixel(*on_line(_distance_covered(time_passed, settings.speed)))
+        return lambda time_passed: on_line(_distance_covered(time_passed, settings.speed))
 
-    joint = pixel(*on_line(at))  # A pixel, because the line itself may run off the desktop.
     direction = (across / length, down / length) if length else (1.0, 0.0)
-    figure = _fit_figure(name, settings.figure_size_px, joint, direction, monitors)
-    line_px = length * curve.length
+    figure = None
+    for _ in range(PLACES_TO_TRY if figure_at is None else 1):
+        # A pixel, because the line itself may run off the desktop.
+        joint = pixel(*curve.at(at))
+        figure = _fit_figure(name, settings.figure_size_px, joint, direction, monitors)
+        if figure:
+            break
+        at = figure_rng.uniform(0.2, 0.8)
+    if figure is None:
+        raise PathError(
+            f"A {name} {settings.figure_size_px:g} px wide does not fit "
+            "on either side of the Move here"
+        )
+    ends.insert(1, length * curve.at(at)[0])
+    line_px = length * curve.relative_length
     before_px = at * line_px
 
     def path(time_passed: float) -> Point:
-        covered = _distance_covered(time_passed, settings.speed) * (line_px + figure.length)
+        covered = _distance_covered(time_passed, settings.speed) * (line_px + figure.length_px)
         if covered < before_px:
-            return pixel(*on_line(covered / line_px))
-        if covered <= before_px + figure.length:
+            return on_line(covered / line_px)
+        if covered <= before_px + figure.length_px:
             return figure.at(covered - before_px)
-        return pixel(*on_line(min(1.0, (covered - figure.length) / line_px)))
+        return on_line(min(1.0, (covered - figure.length_px) / line_px))
 
     return path
 
@@ -104,16 +119,15 @@ class _PlacedFigure:
     @cached_property
     def _lengths(self) -> list[float]:
         """How far around the Figure it is to each of its points."""
-        return list(accumulate((math.dist(a, b) for a, b in pairwise(self.outline)), initial=0.0))
+        return _lengths_to(self.outline)
 
     @property
-    def length(self) -> float:
+    def length_px(self) -> float:
         return self._lengths[-1]
 
     def at(self, covered: float) -> Point:
         """The pixel this far around."""
-        index = min(max(bisect_right(self._lengths, covered), 1), len(self.outline) - 1) - 1
-        part = (covered - self._lengths[index]) / (self._lengths[index + 1] - self._lengths[index])
+        index, part = _locate(max(0.0, covered), self._lengths)
         (ax, ay), (bx, by) = self.outline[index], self.outline[index + 1]
         return Point(round(ax + part * (bx - ax)), round(ay + part * (by - ay)))
 
@@ -124,7 +138,7 @@ def _fit_figure(
     joint: Point,
     direction: tuple[float, float],
     monitors: Sequence[Area],
-) -> _PlacedFigure:
+) -> _PlacedFigure | None:
     """Put a Figure on whichever side of the line has room for it, starting and ending at joint."""
     across, down = direction
     for side in (1, -1):
@@ -138,10 +152,10 @@ def _fit_figure(
             ]
         )
         # Close enough together to notice any gap between monitors that is worth noticing.
-        checks = [figure.at(figure.length * step / 400) for step in range(401)]
+        checks = [figure.at(figure.length_px * step / 400) for step in range(401)]
         if not monitors or all(any(point in area for area in monitors) for point in checks):
             return figure
-    raise PathError(f"A {name} {size_px:g} px wide does not fit on either side of the Move here")
+    return None
 
 
 def _distance_covered(time_passed: float, speed: Speed) -> float:
@@ -165,7 +179,8 @@ class Curve:
     lean: float
 
     @property
-    def length(self) -> float:
+    def relative_length(self) -> float:
+        """The curve's length as a fraction of the straight line's."""
         return self._lengths[-1] if self.bow else 1.0
 
     def at(self, progress: float) -> tuple[float, float]:
@@ -173,9 +188,8 @@ class Curve:
         if not self.bow:
             return progress, 0.0
         wanted = progress * self._lengths[-1]
-        index = min(bisect_right(self._lengths, wanted), CURVE_STEPS) - 1
-        before, after = self._lengths[index], self._lengths[index + 1]
-        return self._bezier((index + (wanted - before) / (after - before)) / CURVE_STEPS)
+        index, part = _locate(wanted, self._lengths)
+        return self._bezier((index + part) / CURVE_STEPS)
 
     def _bezier(self, t: float) -> tuple[float, float]:
         return 2 * self.lean * t * (1 - t) + t * t, 4 * self.bow * t * (1 - t)
@@ -183,8 +197,18 @@ class Curve:
     @cached_property
     def _lengths(self) -> list[float]:
         """How far along the curve it is to each of CURVE_STEPS + 1 equally spaced values of t."""
-        points = [self._bezier(step / CURVE_STEPS) for step in range(CURVE_STEPS + 1)]
-        return list(accumulate((math.dist(a, b) for a, b in pairwise(points)), initial=0.0))
+        return _lengths_to([self._bezier(step / CURVE_STEPS) for step in range(CURVE_STEPS + 1)])
+
+
+def _lengths_to(points: Outline) -> list[float]:
+    """How far it is to each point, going through the ones before it."""
+    return list(accumulate((math.dist(a, b) for a, b in pairwise(points)), initial=0.0))
+
+
+def _locate(wanted: float, lengths: list[float]) -> tuple[int, float]:
+    """The last point at or before a distance, and the fraction of the way on to the next one."""
+    index = min(bisect_right(lengths, wanted), len(lengths) - 1) - 1
+    return index, (wanted - lengths[index]) / (lengths[index + 1] - lengths[index])
 
 
 def random_curve(curve_std: float, rng: random.Random) -> Curve:
@@ -211,7 +235,7 @@ def _interpolate(values: Sequence[float], position: float) -> float:
 
 
 def _fade(covered: float, length: float, spacing_px: float) -> float:
-    """0 at both ends of the line, rising smoothly to 1 within one spacing of them."""
+    """0 at both ends of a part of the line, rising smoothly to 1 within one spacing of them."""
     if not length:
         return 0.0
     reach = min(spacing_px, length / 2)

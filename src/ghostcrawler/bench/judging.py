@@ -101,8 +101,8 @@ class Seen:
                 (length / 2 + along * size_px, aside * size_px * side)
                 for along, aside in FIGURES[figure]()
             ]
-            sides = [((0.0, 0.0), (length, 0.0)), *pairwise(outline)]
-            strayed = max(min(_distance_to_side(seen, *side) for side in sides) for seen in trail)
+            lines = [((0.0, 0.0), (length, 0.0)), *pairwise(outline)]
+            strayed = max(min(_distance_to_side(seen, *line) for line in lines) for seen in trail)
             missed = max(min(math.dist(point, seen) for seen in trail) for point in outline)
             return strayed, missed
 

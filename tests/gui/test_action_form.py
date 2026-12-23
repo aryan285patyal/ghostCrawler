@@ -26,15 +26,15 @@ from ghostcrawler import (
     actions,
 )
 from ghostcrawler.gui.action_form import ActionForm, kinds_of_action, new_action, summary
-from ghostcrawler.gui.shared import FakePointPicker, ListedAction
-from ghostcrawler.settings import FigureName
+from ghostcrawler.gui.shared import FakePointPicker, ListedAction, PointPicker
+from ghostcrawler.settings import FigureName, Seconds
 from ghostcrawler.settings_file import reset_settings, save_setting, settings_path
 
 
 class Used:
     """A form that is showing, with what it has reported."""
 
-    def __init__(self, picker: FakePointPicker) -> None:
+    def __init__(self, picker: PointPicker) -> None:
         self.form = ActionForm(picker)
         self.edits: list[ListedAction] = []
         self.form.edited.connect(self.edits.append)
@@ -283,7 +283,7 @@ def test_a_point_picked_for_an_action_that_is_no_longer_shown_is_dropped() -> No
             return Point(9, 9)
 
     picker = SlowPicker()
-    used = Used(picker)  # type: ignore[arg-type]
+    used = Used(picker)
     picker.during = lambda: used.form.edit(ListedAction.of(ClickAction(x=1, y=2)))
     used.start("move")
 
@@ -349,7 +349,7 @@ class ScrollAction(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True, hide_input_in_errors=True)
 
-    wait_before_s: float | None = None
+    wait_before_s: Seconds | None = None
     type: Literal["scroll_far"] = "scroll_far"
     direction: Literal["up", "down"]
     notches: Annotated[int, Field(ge=1)] = 3
@@ -406,6 +406,18 @@ def test_a_kind_of_action_added_later_gets_a_working_form(used: Used) -> None:
 )
 def test_an_action_is_summed_up_in_one_line(action: actions.Action, line: str) -> None:
     assert summary(ListedAction.of(action)) == line
+
+
+@pytest.mark.usefixtures("made_up_kind")
+def test_a_kind_that_could_follow_either_settings_shows_both_if_they_differ(used: Used) -> None:
+    used.start("scroll_far")
+    assert used.grey("Wait before (s)") == "0"
+
+    save_setting("mouse.wait_before_s", "3")
+    used.form.hide()
+    used.form.show()
+
+    assert used.grey("Wait before (s)") == "3 (mouse) or 0 (keyboard)"
 
 
 def test_an_unfinished_action_is_summed_up_too() -> None:

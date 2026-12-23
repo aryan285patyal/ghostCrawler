@@ -296,6 +296,10 @@ def test_the_results_are_shown_beside_their_actions(used: Used, runner: FakeRunn
 
     assert used.results == ["Done in 0.52 s", "Failed: The pointer got stuck", "Not reached"]
     assert "Failed in Action 2: The pointer got stuck" in used.words()
+    used.shared.actions.mark_saved()
+    assert "Failed in Action 2: The pointer got stuck" in used.words()
+    used.press("Remove")
+    assert "Failed in Action 2" not in used.words()
 
 
 def test_a_stop_looks_different_from_a_failure(used: Used, runner: FakeRunner) -> None:

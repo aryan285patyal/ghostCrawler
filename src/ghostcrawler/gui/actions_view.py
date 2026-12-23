@@ -54,6 +54,8 @@ class ActionsView(QWidget):
         """What this View asked to run, in order, until that run has ended."""
         self._pressed: QPushButton | None = None
         self._last_end = ""
+        self._listed = self._actions.items
+        """The items when the list last changed."""
 
         self._form = ActionForm(shared.point_picker)
         self._form.edited.connect(self._replace_selected)
@@ -261,8 +263,10 @@ class ActionsView(QWidget):
         items = self._actions.items
         if self._selected not in items:
             self._selected = items[0] if items else None
-        # It may name an Action by a number that is now another's.
-        self._last_end = ""
+        if items != self._listed:  # And not only saved.
+            # It may name an Action by a number that is now another's.
+            self._last_end = ""
+        self._listed = items
         self._show_list()
 
     def _show_list(self) -> None:

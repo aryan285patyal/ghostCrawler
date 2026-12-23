@@ -45,7 +45,9 @@ def kinds_of_action() -> dict[str, str]:
 
 def new_action(kind: str) -> ListedAction:
     """An Action with every field blank, which is a mistake if it needs any."""
-    return _listed({"type": kind})
+    fields = {"type": kind}
+    action, _ = _check(fields)
+    return ListedAction(fields, action)
 
 
 def summary(item: ListedAction) -> str:
@@ -70,6 +72,10 @@ def summary(item: ListedAction) -> str:
     return ", ".join([" ".join(main), *others])
 
 
+_Mistake = tuple[str, str]
+"""The field it is in, or nothing if it is in no one field, and what is wrong."""
+
+
 class ActionForm(QWidget):
     """Edits one Action. It never changes the list itself, but reports each edit as it is made."""
 
@@ -85,6 +91,8 @@ class ActionForm(QWidget):
             KeyboardSettings(),
         )
         """The saved ones, read each time the form shows. None if they cannot be read."""
+        self._mistakes: Sequence[_Mistake] = ()
+        """What is wrong with the Action that is shown."""
         self._controls: dict[str, _Control] = {}
         self._errors: list[tuple[Sequence[str], QLabel]] = []
         """Where to show the mistakes in which fields."""
@@ -109,6 +117,7 @@ class ActionForm(QWidget):
         """Show an Action to edit, or None. Does nothing if it is the one last reported."""
         if item is not self._item:
             self._item = item
+            self._mistakes = _check(item.fields)[1] if item else ()
             self._build()
 
     def focus_first(self) -> None:
@@ -263,12 +272,13 @@ class ActionForm(QWidget):
         self._report(fields)
 
     def _report(self, fields: dict[str, object]) -> None:
-        self._item = _listed(fields)
+        action, self._mistakes = _check(fields)
+        self._item = ListedAction(fields, action)
         self._show_mistakes()
         self.edited.emit(self._item)
 
     def _show_mistakes(self) -> None:
-        mistakes = _mistakes(self._item.fields) if self._item else []
+        mistakes = self._mistakes
         if self._item and sum(axis in self._item.fields for axis in POINT) == 1:
             # Half a point is a mistake in no one field to Pydantic, but the user can see where.
             mistakes = [
@@ -281,9 +291,10 @@ class ActionForm(QWidget):
             control.setAccessibleDescription("; ".join(own))
         for names, error in self._errors:
             beside = [mistake for mistake in mistakes if mistake[0] in names]
-            messages = list(dict.fromkeys(message for _, message in beside))
-            if len(messages) < len(names) == len(beside) or len(names) == 1:
-                _say(error, "\n".join(messages))
+            messages = {message for _, message in beside}
+            same_for_all = len(messages) == 1 and len(beside) == len(names)
+            if same_for_all:
+                _say(error, messages.pop())
             else:
                 _say(error, "\n".join(f"{field}: {message}" for field, message in beside))
         others = [message for field, message in mistakes if field not in self._controls]
@@ -292,12 +303,8 @@ class ActionForm(QWidget):
     def _show_greys(self) -> None:
         if self._item is None:
             return
-        own: BaseModel | None = None
         model = self._model
-        section = 0 if _uses_the_mouse(model) else 1
-        if self._settings:
-            own = self._settings[section]
-        known = (MouseSettings, KeyboardSettings)[section].model_fields
+        followed = _settings_followed(model)
         for name, control in self._controls.items():
             info = model.model_fields[name]
             default = info.get_default(call_default_factory=True)
@@ -305,11 +312,24 @@ class ActionForm(QWidget):
                 grey = ""
             elif default is not None:
                 grey = _shown(default)
-            elif name in known:
-                grey = _shown(getattr(own, name)) if own else "Unknown"
+            elif any(name in section.model_fields for section in followed):
+                grey = self._saved(name, followed)
             else:
                 grey = "Not set"
             control.setPlaceholderText(grey)
+
+
+    def _saved(self, name: str, followed: Sequence[type[BaseModel]]) -> str:
+        if self._settings is None:
+            return "Unknown"
+        values = {
+            type(section).__name__.removesuffix("Settings").lower(): _shown(getattr(section, name))
+            for section in self._settings
+            if type(section) in followed and hasattr(section, name)
+        }
+        if len(set(values.values())) == 1:
+            return next(iter(values.values()))
+        return " or ".join(f"{value} ({section})" for section, value in values.items())
 
 
 class _Line(QLineEdit):
@@ -455,36 +475,32 @@ def _fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
     return dict(sorted(fields.items(), key=lambda field: field[0] not in own))
 
 
-def _uses_the_mouse(model: type[BaseModel]) -> bool:
-    """Whether a kind follows the mouse's settings and not the keyboard's, where both have one.
+def _settings_followed(model: type[BaseModel]) -> Sequence[type[BaseModel]]:
+    """Which settings a kind uses for its blank fields. Both if that cannot be told.
 
-    The models do not say, but every mouse Action has a point, a button or a setting of the mouse.
+    The models do not say, but a mouse Action nearly always has a point, a button or a setting
+    that only the mouse has.
     """
-    only_mouse = MouseSettings.model_fields.keys() - KeyboardSettings.model_fields.keys()
-    return any(
-        name in only_mouse or name in POINT or _without_none(info.annotation) == Button
-        for name, info in model.model_fields.items()
-    )
+    fields = model.model_fields
+    mouse, keyboard = MouseSettings.model_fields.keys(), KeyboardSettings.model_fields.keys()
+    if fields.keys() & {*(mouse - keyboard), *POINT} or any(
+        _without_none(info.annotation) == Button for info in fields.values()
+    ):
+        return [MouseSettings]
+    if fields.keys() & (keyboard - mouse):
+        return [KeyboardSettings]
+    return [MouseSettings, KeyboardSettings]
 
 
-def _listed(fields: dict[str, object]) -> ListedAction:
+def _check(fields: Mapping[str, object]) -> tuple[Any, list[_Mistake]]:
+    """The Action that the fields give, or None and every mistake in them."""
     try:
-        action: Any = _models()[str(fields["type"])].model_validate(fields)
-    except ValidationError:
-        action = None
-    return ListedAction(fields, action)
-
-
-def _mistakes(fields: Mapping[str, object]) -> list[tuple[str, str]]:
-    """Each mistake's field, or nothing if it is in no one field, and what is wrong."""
-    try:
-        _models()[str(fields["type"])].model_validate(fields)
+        return _models()[str(fields["type"])].model_validate(fields), []
     except ValidationError as invalid:
-        return [
+        return None, [
             (str(problem["loc"][0]) if problem["loc"] else "", plain_message(problem))
             for problem in invalid.errors()
         ]
-    return []
 
 
 def _name_and_unit(field: str) -> tuple[str, str]:

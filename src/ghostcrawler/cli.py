@@ -12,6 +12,7 @@ from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, 
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
+from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, MouseSettings, Speed
@@ -29,6 +30,8 @@ def main(
         return _run(args.file, args.check, args.json, mouse)
     if args.section == "screen":
         return _capture(args.monitor, args.output, screen)
+    if args.section == "model":
+        return _ask(args, screen)
     if args.command == "position":
         return _position(mouse)
     try:
@@ -128,6 +131,31 @@ def _capture(monitor: int, output: Path, screen: Screen | None) -> int:
         return _fail(str(failure))
     print(f"Saved {output.resolve()}")
     print(f"It shows {screenshot.area} of the desktop")
+    return 0
+
+
+def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
+    from PIL import Image  # Loaded only when needed, because it is slow.
+
+    try:
+        options = {name: getattr(args, name) for name in ModelSettings.model_fields}
+        given = {name: value for name, value in options.items() if value is not None}
+        settings = ModelSettings(**given)
+        if args.image:
+            with Image.open(args.image) as image:
+                answer = ask(image, args.description, settings)
+        else:
+            answer = ask(capture(args.monitor, screen).image, args.description, settings)
+    except ValidationError as invalid:
+        return _fail(_explain(invalid))
+    except KeyboardInterrupt:
+        return _fail("Stopped")
+    except (ModelError, ScreenError, OSError) as failure:
+        return _fail(str(failure))
+    if args.json:
+        print(answer.model_dump_json())
+    else:
+        print(f"{answer.x} {answer.y} on a {answer.scale} scale, not yet converted to pixels")
     return 0
 
 
@@ -251,6 +279,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    _add_model_section(sections)
     mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
     commands = mouse.add_subparsers(dest="command", required=True)
     commands.add_parser("position", help="print the pointer's coordinates")
@@ -319,6 +348,70 @@ def _parser() -> argparse.ArgumentParser:
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)
     _add_path_options(preview)
     return parser
+
+
+def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    defaults = ModelSettings()
+    model = sections.add_parser("model", help="try the AI model that looks at the screen")
+    asking = model.add_subparsers(dest="command", required=True).add_parser(
+        "ask",
+        help="ask the model where something is, and print the numbers it answers",
+        description="Prints the model's own numbers, which are not a position for the mouse yet. "
+        "Nothing is moved or clicked.",
+    )
+    asking.add_argument(
+        "description", metavar="DESCRIPTION", help='what to find, such as "the Search button"'
+    )
+    source = asking.add_mutually_exclusive_group()
+    source.add_argument(
+        "--image", type=Path, metavar="FILE", help="look in this image instead of a new screenshot"
+    )
+    source.add_argument(
+        "--monitor",
+        type=int,
+        default=1,
+        metavar="N",
+        help="which monitor to take a screenshot of (default: %(default)s, the primary one)",
+    )
+    asking.add_argument(
+        "--address",
+        metavar="URL",
+        help=f"where the model server is listening (default: {defaults.address}, Ollama)",
+    )
+    asking.add_argument(
+        "--allow-remote",
+        action="store_true",
+        default=None,
+        help="allow an address on another computer, which will be sent the image",
+    )
+    asking.add_argument(
+        "--model",
+        dest="name",
+        metavar="NAME",
+        help=f"which model to use (default: {defaults.name})",
+    )
+    asking.add_argument(
+        "--answer-scale",
+        choices=get_args(AnswerScale),
+        help="what the model's numbers mean: 0 to 1000 across the image, or its pixels "
+        f"(default: {defaults.answer_scale})",
+    )
+    asking.add_argument(
+        "--prompt",
+        metavar="TEXT",
+        help="the question, with {description} where the thing to find goes, "
+        "and {scale} where the answer scale is explained",
+    )
+    asking.add_argument(
+        "--timeout",
+        dest="timeout_s",
+        type=float,
+        metavar="SECONDS",
+        help=f"how long to wait for an answer (default: {defaults.timeout_s:g})",
+    )
+    asking.add_argument(
+        "--json", action="store_true", help="print everything about the answer, for programs"
+    )
 
 
 def _add_button_option(command: argparse.ArgumentParser) -> None:

@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, and take a screenshot of a monitor.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, take a screenshot of a monitor, and ask an AI model on your PC where something is in it.
 
 ## Install
 
@@ -150,6 +150,55 @@ screenshot = capture(monitor=2)
 x, y = 120, 45  # a pixel of screenshot.image
 perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 ```
+
+### Ask a model where something is
+
+An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. With [Ollama](https://ollama.com/download) installed:
+
+1. Download a model. This one should fit a graphics card with 8 GB of memory:
+
+   ```powershell
+   ollama pull qwen3.5:4b
+   ```
+
+2. In the Ollama app's settings, raise the context length to at least 8k. The usual 4k is slightly too small for a screenshot of 2560 by 1600 pixels.
+
+Then ask. Without `--image`, it takes a screenshot of the primary monitor, or of the one chosen with `--monitor`:
+
+```powershell
+uv run ghostcrawler model ask "the Search button"
+uv run ghostcrawler model ask "the Search button" --image screenshot.png
+```
+
+This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--model` | which model to use | `qwen3.5:4b` |
+| `--address` | where the model server is listening; any OpenAI-compatible one works | `http://localhost:11434/v1` (Ollama) |
+| `--answer-scale` | what the model's numbers mean: `0-1000` or `pixels` | `0-1000` |
+| `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |
+| `--timeout` | how many seconds to wait; the first answer is slow, while the model loads | 120 |
+| `--allow-remote` | allow an address on another computer | off |
+| `--json` | print everything about the answer, for programs | off |
+
+llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
+
+To use a model on another computer of yours, forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
+
+```powershell
+ssh -N -L 11435:localhost:11434 user@computer
+```
+
+Then, in another terminal:
+
+```powershell
+uv run ghostcrawler model ask "the Search button" --address http://localhost:11435/v1 --model qwen3.5:9b
+```
+
+Without a tunnel, an address on another computer is refused unless you add `--allow-remote`, because the image is sent there, and over plain `http` anyone on the network could see it.
+
+From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raises `NoPositionError`, which holds the model's reply, when the reply doesn't give exactly one position, and `ModelError` for any other problem.
 
 ## Confirm that it works
 

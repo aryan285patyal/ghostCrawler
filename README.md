@@ -184,6 +184,14 @@ An AI model that can see images finds things from a plain-English description. I
 
 2. In the Ollama app's settings, raise the context length to at least 8k. The usual 4k is slightly too small for a screenshot of 2560 by 1600 pixels.
 
+3. Optionally, keep the model loaded, so that no answer waits about 15 seconds for it to load. Ollama otherwise unloads it after 5 minutes unused. It then holds its graphics card memory until Ollama quits, which matters if you also play games on that card. Run this, then quit Ollama from its tray icon and start it again:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('OLLAMA_KEEP_ALIVE', '-1', 'User')
+   ```
+
+   `ollama ps` then shows `Forever` under `UNTIL`. To undo it, run the same with `$null` in place of `'-1'`.
+
 Then ask. Without `--image`, it takes a screenshot of the primary monitor, or of the one chosen with `--monitor`:
 
 ```powershell
@@ -193,7 +201,7 @@ uv run ghostcrawler model ask "the Search button" --image screenshot.png
 
 This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
 
-On a laptop RTX 4060, `qwen3.5:9b` takes about 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
+On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
 
 | Option | Meaning | Default |
 |---|---|---|

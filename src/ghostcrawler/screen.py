@@ -53,7 +53,7 @@ def capture(monitor: int = 1, screen: Screen | None = None) -> Screenshot:
     """Take a screenshot of one whole monitor, of the real screen unless given another.
 
     Monitor 1 is the primary one. The others follow from left to right.
-    Raises ScreenError if there is no such monitor, and OSError if Windows refuses.
+    Raises ScreenError if there is no such monitor or it changes meanwhile, and OSError if Windows refuses.
     """
     screen = screen or real_screen()
     monitors = dict(enumerate(_numbered(screen.monitors()), start=1))
@@ -64,7 +64,10 @@ def capture(monitor: int = 1, screen: Screen | None = None) -> Screenshot:
         )
         raise ScreenError("\n".join([f"There is no monitor {monitor}. Choose from:", *choices]))
     area = monitors[monitor]
-    return Screenshot(screen.grab(area), area)
+    image = screen.grab(area)
+    if area not in screen.monitors():
+        raise ScreenError(f"Monitor {monitor} changed during the screenshot. Try again")
+    return Screenshot(image, area)
 
 
 def real_screen() -> Screen:

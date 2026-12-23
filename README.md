@@ -143,7 +143,7 @@ The page can only tell positions apart to about one of its own pixels, so at 225
 ## Develop
 
 ```powershell
-uv run pytest                  # any OS, uses a fake mouse
+uv run pytest                  # any OS, uses a fake mouse and screen
 uv run pytest -m real_pointer  # Windows only, moves the real pointer, and clicks in a test window
 uv run pytest -m real_screen   # Windows only, shows a small test window on each monitor
 uv run mypy

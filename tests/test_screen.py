@@ -71,6 +71,17 @@ def test_an_unknown_monitor_is_refused_and_the_valid_ones_are_listed(number: int
     )
 
 
+def test_a_monitor_that_changes_during_the_capture_is_refused() -> None:
+    class Unplugged(FakeScreen):
+        def grab(self, area: Area) -> Image.Image:
+            image = super().grab(area)
+            self._monitors = [PRIMARY]
+            return image
+
+    with pytest.raises(ScreenError, match="changed during the screenshot"):
+        capture(3, Unplugged(desktop_with({}), MONITORS))
+
+
 def test_the_command_saves_the_chosen_monitor_as_a_png(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -144,11 +144,13 @@ class WindowsScreen:
 
         desktop = _virtual_desktop()
         image = ImageGrab.grab(all_screens=True, include_layered_windows=True)
+        if desktop != _virtual_desktop():
+            raise OSError("The monitors changed during the screenshot. Try again")
         # Cropping would quietly fill whatever is missing with black.
-        if image.size != (desktop.width, desktop.height) or desktop != _virtual_desktop():
+        if image.size != (desktop.width, desktop.height):
             raise OSError(
                 f"Windows gave an image of {image.width} by {image.height} pixels for a desktop "
-                f"of {desktop.width} by {desktop.height}. If the monitors just changed, try again"
+                f"of {desktop.width} by {desktop.height}"
             )
         return crop(image, desktop, area)
 

@@ -136,7 +136,10 @@ class ActionForm(QWidget):
             old.deleteLater()  # Not now, because one of its buttons may be what led here.
         self._controls, self._errors = {}, []
         content = QWidget()
-        rows = QFormLayout(content)
+        whole = QVBoxLayout(content)
+        rows = QFormLayout()
+        whole.addLayout(rows)
+        whole.addStretch()
         if self._item is None:
             rows.addRow(_message("Add an Action, or select one to edit it."))
         else:
@@ -167,6 +170,7 @@ class ActionForm(QWidget):
         if not info.repr:
             self._add_hiding(column, name, control)
         self._add_error(column, [name])
+        column.addStretch()  # Or a short form would pull the parts of a field away from each other.
         rows.addRow(label, beside)
 
     def _add_point(self, rows: QFormLayout, fields: dict[str, FieldInfo]) -> None:
@@ -218,6 +222,7 @@ class ActionForm(QWidget):
         row = QHBoxLayout()
         row.addWidget(button)
         row.addWidget(length, 1)
+        row.addStretch()
         column.insertLayout(0, row)
         button.setChecked(self._text_hidden)
         show_or_hide(self._text_hidden)
@@ -356,7 +361,7 @@ class _Text(QPlainTextEdit):
     def __init__(self) -> None:
         super().__init__()
         self.setTabChangesFocus(True)
-        self.setMaximumHeight(TEXT_HEIGHT)
+        self.setFixedHeight(TEXT_HEIGHT)
         self.textChanged.connect(lambda: self.entered.emit(self._text() or None))
 
     def fill(self, value: object) -> None:

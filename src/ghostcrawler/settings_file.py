@@ -107,7 +107,7 @@ def save_settings(changes: Mapping[str, object]) -> None:
     Raises SettingsFileError, leaving the file as it was, if anything is wrong. Its `problems`
     then has every value that is not valid.
     """
-    _check_names(changes)
+    _check_names(changes)  # Before the file is read, as a wrong name is wrong whatever it has.
     changed = with_changes(read_settings(), changes)
     if changes:
         _write(changed)

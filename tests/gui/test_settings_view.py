@@ -161,9 +161,10 @@ def test_save_keeps_all_changes_and_marks_nothing_else_as_saved(
     assert "saved" in beside(view, "mouse.duration_s")
 
 
-def test_a_change_that_is_undone_is_no_change(view: SettingsView) -> None:
+@pytest.mark.parametrize("again", ["0.5", "0.50", ".5"])
+def test_a_change_that_is_undone_is_no_change(view: SettingsView, again: str) -> None:
     enter(view, "mouse.duration_s", "2")
-    enter(view, "mouse.duration_s", "0.5")
+    enter(view, "mouse.duration_s", again)
 
     assert not view.has_unsaved_changes
     assert "default" in beside(view, "mouse.duration_s")
@@ -294,6 +295,22 @@ def test_a_file_damaged_meanwhile_does_not_lose_changes(view: SettingsView, file
 
     assert not [text for text in texts(view) if str(file) in text]
     assert value(view, "mouse.duration_s") == "2" and view.has_unsaved_changes
+
+
+def test_a_file_damaged_before_a_save_is_explained_with_the_reset(
+    view: SettingsView, file: Path
+) -> None:
+    enter(view, "mouse.duration_s", "2")
+    file.parent.mkdir()
+    file.write_text("[mouse", encoding="utf-8")
+
+    press(view, "Save")
+
+    [explained] = [text for text in texts(view) if str(file) in text]
+    assert "Reset every setting" in explained
+    assert not control(view, "mouse.duration_s").isEnabled()
+    assert view.has_unsaved_changes
+    assert file.read_text(encoding="utf-8") == "[mouse"
 
 
 def test_the_window_asks_before_losing_changes(

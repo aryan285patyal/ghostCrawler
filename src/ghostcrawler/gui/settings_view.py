@@ -120,7 +120,7 @@ class SettingsView(QWidget):
         grid.setColumnStretch(1, 1)
         for field, info in fields.items():
             name = f"{section}.{field}"
-            row = self._rows[name] = _Row(name, _choices(info), self._edited)
+            row = self._rows[name] = _Row(name, info, self._edited)
             label = QLabel(field)
             label.setBuddy(row.editor)
             line = grid.rowCount()
@@ -139,7 +139,7 @@ class SettingsView(QWidget):
         try:
             self._settings = settings_file.read_settings()
         except SettingsFileError as failure:
-            self._explain(f'{failure}. "{RESET}" below does the same as that command.')
+            self._explain(f'{failure}. "{RESET}" below forgets everything in the file.')
             self._set_usable(False)
             return
         self._explain("")
@@ -176,17 +176,18 @@ class SettingsView(QWidget):
     def _show_problems(self, refusal: SettingsFileError | None) -> None:
         problems = refusal.problems if refusal else {}
         for name, row in self._rows.items():
-            row.show_problem(problems.get(name, ""))
+            row.refresh(problems.get(name, ""))
 
     def _save(self) -> None:
         try:
             settings_file.save_settings(self._changes())
         except SettingsFileError as refusal:
-            self._show_problems(refusal)
+            self._read(keep_changes=True)  # Which explains it if the file is damaged.
             wrong = [name for name in refusal.problems if name in self._rows]
-            self._explain("" if wrong else str(refusal))
             if wrong:
                 self._rows[wrong[0]].editor.setFocus()  # Which also scrolls to it.
+            elif self._form.isEnabled():
+                self._explain(str(refusal))
         else:
             self._read(keep_changes=False)
 
@@ -320,7 +321,9 @@ def _draw_sample(painter: QPainter, sample: QPolygonF, scale: float) -> None:
 class _Row:
     """The controls for one setting."""
 
-    def __init__(self, name: str, choices: Sequence[str], edited: Callable[[], None]) -> None:
+    def __init__(self, name: str, field: FieldInfo, edited: Callable[[], None]) -> None:
+        choices = _choices(field)
+        self._is_number = field.annotation in (int, float)
         self.editor: QLineEdit | _Choice
         if choices:
             self.editor = _Choice()
@@ -342,6 +345,11 @@ class _Row:
 
     @property
     def is_changed(self) -> bool:
+        if self._is_number:
+            try:
+                return float(self.text) != float(self._setting.value)  # 0.50 is still 0.5.
+            except ValueError:
+                pass
         return self.text != self._setting.value
 
     def show_setting(self, setting: ShownSetting, keep_change: bool) -> None:
@@ -356,8 +364,8 @@ class _Row:
                 self.editor.setCurrentText(setting.value)
             self.editor.blockSignals(False)
 
-    def show_problem(self, problem: str) -> None:
-        """Say what is wrong with the value, or nothing, and whether it is saved."""
+    def refresh(self, problem: str) -> None:
+        """Say whether the value is saved, and what is wrong with it, if anything."""
         saved = "saved" if self._setting.saved else "default"
         self.state.setText("not saved yet" if self.is_changed else saved)
         self.problem.setText(problem)
@@ -387,6 +395,7 @@ def _message() -> QLabel:
 
 def _choices(field: FieldInfo) -> Sequence[str]:
     """The only values a setting can have, if they can be listed."""
+    # Pydantic keeps what comes after the type in an Annotated, here the check for a Figure.
     if get_args(FigureName)[1] in field.metadata:
         return FIGURE_CHOICES
     if field.annotation is bool:

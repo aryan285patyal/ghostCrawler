@@ -186,6 +186,9 @@ class ActionsView(QWidget):
         where = items.index(self._selected)
         items.insert(where + by, items.pop(where))
         self._edit(items, self._selected)
+        if not (self._up_button if by < 0 else self._down_button).isEnabled():
+            # Or the focus would go to the opposite button, and the same key would undo this.
+            self._tree.setFocus()
 
     def _replace_selected(self, new: ListedAction) -> None:
         self._edit([new if item is self._selected else item for item in self._actions.items], new)

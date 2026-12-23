@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from pydantic import BaseModel, ValidationError
 from pydantic.fields import FieldInfo
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeyEvent, QShowEvent, QWheelEvent
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShowEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -266,6 +266,8 @@ class ActionForm(QWidget):
         if self._filling:
             return
         assert self._item
+        if value == self._item.fields.get(name):
+            return  # Such as choosing again what was chosen already.
         fields = {**self._item.fields, name: value}
         if value is None:
             del fields[name]
@@ -397,12 +399,14 @@ class _Text(QPlainTextEdit):
             and event.modifiers() == Qt.KeyboardModifier.ControlModifier
         ):
             self.insertPlainText("\t")
+        elif event.matches(QKeySequence.StandardKey.InsertLineSeparator):
+            self.insertPlainText("\n")  # Shift+Enter. Qt would use a line break of its own.
         else:
             super().keyPressEvent(event)
 
     def _text(self) -> str:
-        # toPlainText would turn a no-break space into a plain one. Qt has its own line breaks.
-        return self.document().toRawText().replace("\u2029", "\n").replace("\u2028", "\n")
+        # toPlainText would also turn a no-break space into a plain one.
+        return self.document().toRawText().replace("\u2029", "\n")
 
 
 _Control = _Line | _Choice | _Text
@@ -416,7 +420,9 @@ def _control_for(info: FieldInfo) -> _Control:
     plain = _plain(meaning)
     if plain is str:
         return _Line(lambda text: text or None) if info.repr else _Text()
-    return _Line(_read_number if plain in (int, float) else _read_other)
+    if plain is int:
+        return _Line(_read_whole_number)
+    return _Line(_read_number if plain is float else _read_other)
 
 
 def _choices(meaning: Any) -> Sequence[object]:
@@ -443,15 +449,18 @@ def _without_none(meaning: Any) -> Any:
     return others[0] if len(others) == 1 else meaning
 
 
-def _read_number(text: str) -> object:
-    """A number, or what was entered if it is not one, for the model to refuse."""
+def _read_whole_number(text: str) -> object:
+    """A whole number, or what was entered if it is not one, for the model to refuse."""
     entered = text.strip()
-    if not NUMBER.fullmatch(entered):
-        return entered or None
     try:
-        return int(entered)
+        return int(entered) if NUMBER.fullmatch(entered) else entered or None
     except ValueError:
-        return float(entered)
+        return entered
+
+
+def _read_number(text: str) -> object:
+    entered = _read_whole_number(text)
+    return float(entered) if isinstance(entered, str) and NUMBER.fullmatch(entered) else entered
 
 
 def _read_other(text: str) -> object:

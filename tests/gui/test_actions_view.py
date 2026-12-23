@@ -191,6 +191,8 @@ def test_actions_can_be_removed_duplicated_and_reordered(used: Used) -> None:
     used.press("Move up")
     assert used.shared.actions.actions == [second, first, third]
     assert used.selected == ["1"] and not used.control("Move up").isEnabled()
+    # Not on Move down, where pressing the same key again would undo it.
+    assert QApplication.focusWidget() is used.tree
     used.press("Move down")
     used.press("Move down")
     assert used.shared.actions.actions == [first, third, second]

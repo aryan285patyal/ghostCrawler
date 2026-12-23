@@ -226,6 +226,28 @@ def test_a_mistake_is_still_there_when_the_action_is_shown_again(used: Used) -> 
     assert "Input should be a valid integer" in used.words()
 
 
+def test_a_mistaken_whole_number_is_shown_again_as_it_was_entered(used: Used) -> None:
+    used.start("move")
+    used.enter("X", "1.0")
+    mistaken = used.last
+
+    used.start("hold")
+    used.form.edit(mistaken)
+
+    assert used.control("X").text() == "1.0"
+
+
+def test_choosing_what_is_already_chosen_is_not_an_edit(used: Used) -> None:
+    used.form.edit(ListedAction.of(ClickAction(button="right")))
+
+    button = used.control("Button")
+    button.showPopup()
+    QTest.keyClick(button.view(), Qt.Key.Key_Return)
+
+    assert button.currentText() == "right"
+    assert used.edits == []
+
+
 def test_half_a_point_is_explained_beside_the_point(used: Used) -> None:
     used.start("click")
 
@@ -306,6 +328,14 @@ def test_text_to_type_can_have_lines_tabs_and_odd_spaces(used: Used) -> None:
     text.insertPlainText("a\u00a0b ")
 
     assert used.last.action == TypeAction(text="one\ntwo\n\ta\u00a0b ")
+
+
+def test_editing_a_text_keeps_the_characters_that_were_not_touched(used: Used) -> None:
+    used.form.edit(ListedAction.of(TypeAction(text="a\u2028b\u00a0c")))
+
+    QTest.keyClicks(used.control("Text"), "z")
+
+    assert used.last.action == TypeAction(text="za\u2028b\u00a0c")
 
 
 def test_tab_leaves_the_text_so_that_the_rest_can_be_reached(used: Used) -> None:

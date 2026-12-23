@@ -19,7 +19,7 @@ Take the mouse back at any time while a command is using it:
 
 Either one stops it at once, releases any button it was holding, and ends a whole Action file, not just the current Action. The command says what stopped it, and its exit code is 3. If the program in front runs as administrator, Windows may hide Esc, so move the mouse instead.
 
-Moving the mouse only counts once the command has started to use it, so you can still move it during a `--wait-before`. In an Action file that is only before the first Action, but Esc always works. From Python, a stop raises `MouseStopped`.
+Moving the mouse only counts once the command has started to use it, so you can still move it during a `--wait-before`. In an Action file that is only before the first Action, but Esc always works. From Python, a Stop raises `MouseStopped`.
 
 Print where the pointer is now, as `X Y`. Hover over something first to find the coordinates to use for it:
 

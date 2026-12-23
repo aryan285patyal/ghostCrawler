@@ -14,7 +14,7 @@ from ghostcrawler import (
     release,
 )
 from ghostcrawler.settings import Button
-from ghostcrawler.backend import Check
+from ghostcrawler.backend import StopCheck
 
 MOVE_HOLDING_LEFT = MoveAction(x=800, y=400, duration_s=0.05, hold="left")
 
@@ -64,7 +64,7 @@ def test_the_button_is_released_if_a_hold_is_interrupted(
             if len(self.moves) == 2:
                 raise problem
 
-        def wait(self, seconds: float, check: Check) -> None:
+        def wait(self, seconds: float, check: StopCheck) -> None:
             raise problem
 
     mouse = InterruptedMouse()

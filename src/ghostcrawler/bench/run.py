@@ -8,16 +8,18 @@ from typing import Literal
 from pydantic import BaseModel
 
 from ghostcrawler.actions import Action, ActionResult
-from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.bench.checks import CHECKS, Check
 from ghostcrawler.bench.judging import Finding, PageEvent, Seen
 from ghostcrawler.bench.page import BenchError, Page, PageMessage
 from ghostcrawler.geometry import Area, Point
-from ghostcrawler.perform import perform
-from ghostcrawler.stopping import MouseStopped
+from ghostcrawler.perform import perform_guarded
+from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
 COUNTDOWN_S = 3.0
 """Time to let go of the mouse. The page mentions it too."""
+LAST_LOOK_S = 0.5
+"""Time for the page to ask what to show after a stop, if it is still there."""
 PAUSE_S = 0.5
 """Time before each check, so that it can be followed by eye."""
 
@@ -47,7 +49,8 @@ class BenchReport(BaseModel):
 def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
     """Open the page, wait for the user to press Start, and run every check on it.
 
-    Raises BenchError if the page cannot be used, and OSError if the mouse cannot.
+    Raises BenchError if the page cannot be used, OSError if the mouse cannot, and MouseStopped
+    if the user takes the mouse back.
     """
     mouse = mouse or real_mouse()
     with Page() as page:
@@ -55,24 +58,25 @@ def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
         webbrowser.open(page.url)
         page.wait_for_start()
         try:
-            return _run_checks(page, mouse)
+            return _run_checks(page, GuardedMouse(mouse))
         except (BenchError, MouseStopped, OSError) as failure:
-            page.show({"phase": "stopped", "checks": [], "error": str(failure)})
-            time.sleep(PAUSE_S)  # For the page to ask what to show, if it is still there.
+            reason = f"Stopped: {failure}" if isinstance(failure, MouseStopped) else str(failure)
+            page.show({"phase": "stopped", "checks": [], "error": reason})
+            time.sleep(LAST_LOOK_S)
             raise
 
 
-def _run_checks(page: Page, mouse: MouseBackend) -> BenchReport:
+def _run_checks(page: Page, mouse: GuardedMouse) -> BenchReport:
     reports = [CheckReport(name=check.name, asks=check.asks) for check in CHECKS]
     page.show({"phase": "running", "checks": reports, "current": None})
-    time.sleep(COUNTDOWN_S)
+    pause(COUNTDOWN_S, mouse.check)
     message = page.catch_up()
     screen = _find_screen(page, message, mouse)
 
     for number, check in enumerate(CHECKS):
         reports[number] = reports[number].model_copy(update={"status": "running"})
         page.show({"phase": "running", "checks": reports, "current": number})
-        time.sleep(PAUSE_S)
+        pause(PAUSE_S, mouse.check)
         message = page.catch_up()
         _require_full_screen(message, screen)
         reports[number] = _run_check(
@@ -91,7 +95,7 @@ def _run_check(
     message: PageMessage,
     screen: Area,
     page: Page,
-    mouse: MouseBackend,
+    mouse: GuardedMouse,
 ) -> CheckReport:
     scale = message.scale
     x, y = message.sections[check.section]
@@ -100,7 +104,7 @@ def _run_check(
     start = mouse.position()
     already_seen = len(page.events)
 
-    result = perform(action, mouse)
+    result = perform_guarded(action, mouse)
 
     page.catch_up()
     trail = page.events[already_seen:]
@@ -122,7 +126,7 @@ def _run_check(
     )
 
 
-def _find_screen(page: Page, message: PageMessage, mouse: MouseBackend) -> Area:
+def _find_screen(page: Page, message: PageMessage, mouse: GuardedMouse) -> Area:
     """The monitor the page fills, confirmed by moving the pointer without clicking.
 
     Without that, clicks could land on another monitor of the same size.

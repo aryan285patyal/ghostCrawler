@@ -11,7 +11,7 @@ import threading
 from collections.abc import Sequence
 from ctypes import wintypes
 
-from ghostcrawler.backend import Check, pause
+from ghostcrawler.backend import StopCheck, pause
 from ghostcrawler.geometry import Area, Point, to_absolute
 from ghostcrawler.settings import Button
 
@@ -137,7 +137,7 @@ class WindowsMouseBackend:
             _send(_releases.get(button, up))
             _releases.pop(button, None)
 
-    def wait(self, seconds: float, check: Check) -> None:
+    def wait(self, seconds: float, check: StopCheck) -> None:
         pause(seconds, check)
 
     def escape_pressed(self) -> bool:

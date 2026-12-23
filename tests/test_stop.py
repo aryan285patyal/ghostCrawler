@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from ghostcrawler import (
     perform,
     perform_all,
 )
-from ghostcrawler.backend import Check
+from ghostcrawler.backend import StopCheck
 from ghostcrawler.cli import main
 from ghostcrawler.settings import Button
 
@@ -32,14 +33,17 @@ class Desk(FakeMouseBackend):
         self.presses_escape = escape
         self.nudge = nudge
         self.escaped = False
+        self.pending = (0, 0)
 
     def _user_acts(self) -> None:
         if len(self.calls) in self.after:
             self.escaped = self.escaped or self.presses_escape
-            x, y = self.nudge
-            self._position = Point(self._position.x + x, self._position.y + y)
+            self.pending = self.nudge
 
     def escape_pressed(self) -> bool:
+        # The hand moves between the program's own inputs, not during one.
+        (x, y), self.pending = self.pending, (0, 0)
+        self._position = Point(self._position.x + x, self._position.y + y)
         pressed, self.escaped = self.escaped, False
         return pressed
 
@@ -55,7 +59,7 @@ class Desk(FakeMouseBackend):
         super().release(button)
         self._user_acts()
 
-    def wait(self, seconds: float, check: Check) -> None:
+    def wait(self, seconds: float, check: StopCheck) -> None:
         self.calls.append(("wait", seconds))
         self._user_acts()
         check()
@@ -171,6 +175,42 @@ def test_a_slow_steady_push_adds_up() -> None:
     assert len(mouse.moves) < 20
 
 
+@pytest.mark.parametrize("target", [Point(520, 500), Point(600, 500), Point(500, 501)])
+@pytest.mark.parametrize("px_per_s", [-600, -150, -60, 60, 150, 600])
+def test_a_push_during_a_slow_move_is_never_missed(target: Point, px_per_s: int) -> None:
+    class PushedMouse(FakeMouseBackend):
+        """The hand keeps moving, and only the program's own Moves undo it."""
+
+        began = time.perf_counter()
+        pushed = 0
+
+        def escape_pressed(self) -> bool:
+            total = round((time.perf_counter() - self.began) * px_per_s)
+            self._position = Point(self._position.x + total - self.pushed, self._position.y)
+            self.pushed = total
+            return False
+
+    mouse = PushedMouse(start=Point(500, 500))
+
+    with pytest.raises(MouseStopped, match=BY_HAND):
+        perform(MoveAction(x=target.x, y=target.y, duration_s=2), mouse)
+    assert 38 <= abs(mouse.pushed) <= 60
+
+
+@STOPS
+def test_a_stop_on_arrival_is_not_lost(stop: dict[str, object], reason: str) -> None:
+    mouse = Desk(1, **stop)  # type: ignore[arg-type]
+
+    with pytest.raises(MouseStopped, match=reason):
+        perform(MoveAction(x=9, y=9, duration_s=0), mouse)
+
+
+def test_small_knocks_do_not_add_up_over_a_long_list() -> None:
+    mouse = Desk(1, nudge=(5, 0), times=999)
+
+    assert all(result.ok for result in perform_all([ClickAction()] * 20, mouse))
+
+
 @pytest.mark.parametrize("nudge", [(3, 0), (0, -20)])
 def test_a_small_knock_does_not_stop_it(nudge: tuple[int, int]) -> None:
     assert perform(MOVE, Desk(5, nudge=nudge)).ok
@@ -184,13 +224,22 @@ def test_its_own_movement_never_stops_it() -> None:
     assert [result.ok for result in perform_all(actions, mouse, settings)] == [True] * 100
 
 
-def test_a_pointer_that_lags_does_not_stop_it() -> None:
-    class LaggingMouse(FakeMouseBackend):
-        def position(self) -> Point:
-            moves = [Point(0, 0), *self.moves]
-            return moves[-1] if moves[-1] == Point(1500, 900) else moves[max(0, len(moves) - 3)]
+def test_a_pointer_that_arrives_late_does_not_stop_it() -> None:
+    class LateMouse(FakeMouseBackend):
+        """Reports the old place the first time it is asked after each Move."""
 
-    assert perform(MoveAction(x=1500, y=900, duration_s=0.3), LaggingMouse()).ok
+        late = False
+
+        def move_to(self, target: Point) -> None:
+            self.old = self._position
+            super().move_to(target)
+            self.late = True
+
+        def position(self) -> Point:
+            late, self.late = self.late, False
+            return self.old if late else self._position
+
+    assert perform(MoveAction(x=1500, y=900, duration_s=0.3), LateMouse()).ok
 
 
 def test_a_pointer_kept_on_the_monitors_by_windows_does_not_stop_it() -> None:

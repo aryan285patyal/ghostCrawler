@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, and hold a button.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, and take a screenshot of a monitor.
 
 ## Install
 
@@ -130,6 +130,27 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
+### Take a screenshot
+
+Save a picture of one whole monitor, with one pixel for each physical pixel of the screen:
+
+```powershell
+uv run ghostcrawler screen capture
+uv run ghostcrawler screen capture --monitor 2 --output left.png
+```
+
+Monitor 1 is the primary one, and the others follow from left to right. These can differ from the numbers in Windows settings; asking for a monitor that doesn't exist lists them. The picture is a PNG named `screenshot.png` unless you choose another file with `--output`, and it replaces any file already there. Screenshots can show private things, so be careful where you save and share them.
+
+From Python, `capture` also gives the `Area` of the desktop that the image covers, so a position in the image can be turned into one for the mouse:
+
+```python
+from ghostcrawler import MoveAction, capture, perform
+
+screenshot = capture(monitor=2)
+x, y = 120, 45  # a pixel of screenshot.image
+perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
+```
+
 ## Confirm that it works
 
 ```powershell
@@ -145,7 +166,8 @@ The page can only tell positions apart to about one of its own pixels, so at 225
 ## Develop
 
 ```powershell
-uv run pytest                  # any OS, uses a fake mouse
+uv run pytest                  # any OS, uses a fake mouse and screen
 uv run pytest -m real_pointer  # Windows only, moves the real pointer, and clicks in a test window
+uv run pytest -m real_screen   # Windows only, shows a small test window on each monitor
 uv run mypy
 ```

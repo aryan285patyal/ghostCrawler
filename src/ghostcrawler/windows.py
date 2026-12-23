@@ -1,4 +1,4 @@
-"""The real mouse, driven through Win32."""
+"""The real mouse and screen, through Win32."""
 
 import sys
 
@@ -11,9 +11,14 @@ import threading
 import time
 from collections.abc import Sequence
 from ctypes import wintypes
+from typing import TYPE_CHECKING
 
 from ghostcrawler.geometry import Area, Point, to_absolute
+from ghostcrawler.screen import crop
 from ghostcrawler.settings import Button
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 INPUT_MOUSE = 0
 MOUSEEVENTF_MOVE = 0x0001
@@ -91,16 +96,7 @@ class WindowsMouseBackend:
         _use_physical_pixels()
 
     def monitors(self) -> Sequence[Area]:
-        found: list[Area] = []
-
-        def record(_monitor: int, _hdc: int, rect: "ctypes._Pointer[wintypes.RECT]", _: int) -> bool:
-            area = rect.contents
-            found.append(Area(area.left, area.top, area.right, area.bottom))
-            return True
-
-        if not user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(record), 0):
-            raise OSError("Windows could not list the monitors")
-        return found
+        return _monitors()
 
     def position(self) -> Point:
         point = wintypes.POINT()
@@ -134,6 +130,42 @@ class WindowsMouseBackend:
 
     def wait(self, seconds: float) -> None:
         time.sleep(seconds)
+
+
+class WindowsScreen:
+    def __init__(self) -> None:
+        _use_physical_pixels()
+
+    def monitors(self) -> Sequence[Area]:
+        return _monitors()
+
+    def grab(self, area: Area) -> "Image.Image":
+        from PIL import ImageGrab  # Slow to load, and the mouse does not need it.
+
+        desktop = _virtual_desktop()
+        image = ImageGrab.grab(all_screens=True, include_layered_windows=True)
+        if desktop != _virtual_desktop():
+            raise OSError("The monitors changed during the screenshot. Try again")
+        # Cropping would quietly fill whatever is missing with black.
+        if image.size != (desktop.width, desktop.height):
+            raise OSError(
+                f"Windows gave an image of {image.width} by {image.height} pixels for a desktop "
+                f"of {desktop.width} by {desktop.height}"
+            )
+        return crop(image, desktop, area)
+
+
+def _monitors() -> Sequence[Area]:
+    found: list[Area] = []
+
+    def record(_monitor: int, _hdc: int, rect: "ctypes._Pointer[wintypes.RECT]", _: int) -> bool:
+        area = rect.contents
+        found.append(Area(area.left, area.top, area.right, area.bottom))
+        return True
+
+    if not user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(record), 0):
+        raise OSError("Windows could not list the monitors")
+    return found
 
 
 def _send(flags: int, dx: int = 0, dy: int = 0) -> None:

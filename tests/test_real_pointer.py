@@ -104,7 +104,7 @@ def test_a_figure_does_not_change_the_time_or_the_landing(
 class Window:
     """A small window of the test's own, so that nothing else can be pressed."""
 
-    def __init__(self, tk: "tkinter.Tk") -> None:
+    def __init__(self, tk: "tkinter.Toplevel") -> None:
         self._tk = tk
         self.events: list[tuple[str, int]] = []
         self.times: list[float] = []
@@ -142,15 +142,27 @@ class Window:
             return acting.result()
 
 
-@pytest.fixture
-def window(mouse: MouseBackend) -> Iterator[Window]:
+@pytest.fixture(scope="module")
+def toolkit() -> Iterator["tkinter.Tk"]:
+    """Shared, because starting one for each of these tests occasionally failed."""
     import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
 
     tk = tkinter.Tk()
+    tk.withdraw()
+    yield tk
+    tk.destroy()
+
+
+@pytest.fixture
+def window(mouse: MouseBackend, toolkit: "tkinter.Tk") -> Iterator[Window]:
+    import tkinter
+
+    tk = tkinter.Toplevel(toolkit)
     try:
         yield Window(tk)
     finally:
         tk.destroy()
+        toolkit.update()
 
 
 BUTTONS = pytest.mark.parametrize(("button", "number"), [("left", 1), ("right", 3)])

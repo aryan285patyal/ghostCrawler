@@ -12,6 +12,7 @@
   .section.pressed { background:var(--ink); color:#fff; }
   #tiny { width:10px; height:10px; border-radius:2px; background:var(--ink); }
   #tiny.pressed { background:var(--trail); }
+  #text { font:inherit; color:inherit; padding:10px; resize:none; user-select:text; }
   #edge { border-radius:0 8px 8px 0; border-left:0; }
   .tag { position:absolute; color:var(--soft); }
   canvas { position:fixed; inset:0; pointer-events:none; z-index:2; }
@@ -37,12 +38,13 @@
   <div class="section" data-section="Long click" style="left:9%;top:74%;width:26%;height:16%">Long click</div>
   <div class="section" id="tiny" data-section="Tiny" style="left:80%;top:50%"></div>
   <span class="tag" style="left:calc(80% + 20px);top:calc(50% - 6px)">Tiny</span>
+  <textarea class="section" id="text" data-section="Text" aria-label="Text box" placeholder="Text box" spellcheck="false" autocomplete="off" style="left:33%;top:14%;width:24%;height:18%"></textarea>
   <div class="section" id="edge" data-section="Edge" style="left:0;top:42%;width:9%;height:16%">Edge</div>
 </div>
 <canvas></canvas>
 <aside>
   <h1>GhostCrawler Bench</h1>
-  <p id="status" role="status">Press Start, then take your hand off the mouse for about 30 seconds. Esc, or moving the mouse, stops it.</p>
+  <p id="status" role="status">Press Start, then take your hands off the mouse and keyboard for about 40 seconds. Esc, or moving the mouse, stops it.</p>
   <button id="start">Start</button>
   <div id="checks"></div>
 </aside>
@@ -68,6 +70,7 @@ addEventListener('pointermove', e => {
 // Mouse events, not pointer events: a second button pressed at once still gets its own.
 addEventListener('mousedown', e => record('down', e));
 addEventListener('mouseup', e => record('up', e));
+$('#text').addEventListener('input', e => outbox.push({kind:'text', x:0, y:0, t:e.timeStamp, text:e.target.value, section:'Text'}));
 addEventListener('contextmenu', e => e.preventDefault());
 
 $('#start').onclick = async () => {
@@ -95,7 +98,7 @@ function render() {
   shown = view;
   const running = state.phase === 'running', passed = state.checks.filter(c => c.status === 'pass').length;
   $('#start').hidden ||= state.phase !== 'ready';
-  if (running) $('#status').textContent = current == null ? 'Hands off the mouse. Starting in 3 seconds.' : 'Running. Keep your hands off the mouse.';
+  if (running) $('#status').textContent = current == null ? 'Hands off the mouse and keyboard. Starting in 3 seconds.' : 'Running. Keep your hands off the mouse and keyboard.';
   if (state.phase === 'stopped') $('#status').textContent = state.error;
   if (state.phase === 'done') $('#status').textContent = `${passed} of ${state.checks.length} checks passed. Choose a check to see only its trail. Esc leaves full screen.`;
   $('#checks').replaceChildren(...state.checks.map((c, i) => {

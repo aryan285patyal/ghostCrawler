@@ -27,6 +27,22 @@ FigureName = Annotated[str, AfterValidator(_is_a_figure)]
 FigureSize = Annotated[float, Field(ge=1, le=10_000, allow_inf_nan=False)]
 
 
+WordsPerMinute = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
+
+
+class KeyboardSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    words_per_minute: WordsPerMinute = 80
+    """Typing speed. Five characters count as a word."""
+
+    wait_before_s: Seconds = 0
+    """Wait before a keyboard Action starts."""
+
+    wait_after_s: Seconds = 0
+    """Wait after a keyboard Action has finished."""
+
+
 class MouseSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -59,7 +75,7 @@ class MouseSettings(BaseModel):
     """Time between press and release in a click. Some apps ignore a click with none."""
 
     wait_before_s: Seconds = 0
-    """Wait before an Action starts."""
+    """Wait before a mouse Action starts."""
 
     wait_after_s: Seconds = 0
-    """Wait after an Action has finished."""
+    """Wait after a mouse Action has finished."""

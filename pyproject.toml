@@ -26,9 +26,10 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers -m 'not real_pointer and not real_screen'"
+addopts = "--strict-markers -m 'not real_pointer and not real_screen and not real_keyboard'"
 markers = [
     "real_pointer: moves the real mouse pointer (Windows only); run with -m real_pointer",
+    "real_keyboard: types into its own window (Windows only); run with -m real_keyboard",
     "real_screen: captures the real screen (Windows only); run with -m real_screen",
 ]
 

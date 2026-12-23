@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from ghostcrawler import Area, FakeMouseBackend, Point
+from ghostcrawler import Area, FakeKeyboardBackend, FakeMouseBackend, Point
 from ghostcrawler.bench import page as bench_page
 from ghostcrawler.bench import run as bench_run
 from ghostcrawler.bench.checks import CHECKS
@@ -28,6 +28,7 @@ SECTIONS = {
     "Right": (400.0, 260.0),
     "Long click": (150.0, 450.0),
     "Tiny": (800.0, 260.0),
+    "Text": (420.0, 90.0),
     "Edge": (0.0, 270.0),
 }
 
@@ -71,6 +72,20 @@ class WatchedMouse(FakeMouseBackend):
                 "section": hit[0] if hit else None,
             }
         )
+
+
+class WatchedKeyboard(FakeKeyboardBackend):
+    """Types into the scripted page's text box."""
+
+    def __init__(self, mouse: WatchedMouse) -> None:
+        super().__init__()
+        self.mouse = mouse
+
+    def type_character(self, character: str) -> None:
+        super().type_character(character)
+        now = (time.perf_counter() + self.mouse.skipped_s) * 1000
+        text = "".join(self.typed)
+        self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
 
 
 class Browser:
@@ -147,7 +162,7 @@ def test_every_check_passes_with_a_good_mouse(
     monkeypatch.setattr("webbrowser.open", browser.open)
     output = tmp_path / "bench.json"
 
-    exit_code = main(["bench", "--output", str(output)], mouse)
+    exit_code = main(["bench", "--output", str(output)], mouse, keyboard=WatchedKeyboard(mouse))
 
     printed = capsys.readouterr().out
     assert "WRONG" not in printed

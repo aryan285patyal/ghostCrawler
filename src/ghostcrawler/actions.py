@@ -1,8 +1,9 @@
 """The validated description of an Action, and what performing one gives back."""
 
+import unicodedata
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ghostcrawler.geometry import Point
 from ghostcrawler.settings import (
@@ -12,9 +13,11 @@ from ghostcrawler.settings import (
     FigureSize,
     JitterSpacing,
     JitterStd,
+    KeyboardSettings,
     MouseSettings,
     Seconds,
     Speed,
+    WordsPerMinute,
 )
 
 
@@ -22,8 +25,8 @@ from ghostcrawler.settings import (
 _AS_WRITTEN = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
-class _MouseAction(BaseModel):
-    """What every mouse Action has in common.
+class _AnyAction(BaseModel):
+    """What every Action has in common.
 
     A field that is also a setting, such as wait_before_s, uses that setting when None.
     """
@@ -33,13 +36,13 @@ class _MouseAction(BaseModel):
     wait_before_s: Seconds | None = None
     wait_after_s: Seconds | None = None
 
-    def settings_with(self, defaults: MouseSettings) -> MouseSettings:
+    def settings_with[S: (MouseSettings, KeyboardSettings)](self, defaults: S) -> S:
         """The settings for this Action: its own where it has them, otherwise the defaults."""
-        own = self.model_dump(include=set(MouseSettings.model_fields), exclude_none=True)
+        own = self.model_dump(include=set(type(defaults).model_fields), exclude_none=True)
         return defaults.model_copy(update=own)
 
 
-class _MovingAction(_MouseAction):
+class _MovingAction(_AnyAction):
     """What Actions that can move the pointer have in common."""
 
     duration_s: Seconds | None = None
@@ -89,7 +92,7 @@ class ClickAction(_MovingAction):
         return None if self.x is None or self.y is None else Point(self.x, self.y)
 
 
-class HoldAction(_MouseAction):
+class HoldAction(_AnyAction):
     """Keep a button pressed for a time, where the pointer is."""
 
     type: Literal["hold"] = "hold"
@@ -101,7 +104,29 @@ class HoldAction(_MouseAction):
         return None
 
 
-Action = Annotated[MoveAction | ClickAction | HoldAction, Field(discriminator="type")]
+def _typeable(text: str) -> str:
+    """Refuse characters that no text has. Esc is one, and only ever means that the user stops."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Cc is control characters, and Cs is halves of a character.
+    if any(unicodedata.category(c) in ("Cc", "Cs") and c not in "\n\t" for c in text):
+        raise ValueError("has a control character that cannot be typed")
+    return text
+
+
+class TypeAction(_AnyAction):
+    """Type text into the window in front. A new line presses Enter, and a tab presses Tab."""
+
+    type: Literal["type"] = "type"
+    # Not in the repr, because it may be a password.
+    text: Annotated[str, Field(min_length=1, repr=False), AfterValidator(_typeable)]
+    words_per_minute: WordsPerMinute | None = None
+
+    @property
+    def target(self) -> None:
+        return None
+
+
+Action = Annotated[MoveAction | ClickAction | HoldAction | TypeAction, Field(discriminator="type")]
 """Every kind of Action. A kind added here also works in Action files."""
 
 
@@ -117,4 +142,6 @@ class ActionResult(BaseModel):
     """Time the Action itself took, without any waiting."""
     waited_s: float = 0
     """Time spent in the waits before and after it."""
+    typed_characters: int = 0
+    """How many characters were typed. Never which, because they may be a password."""
     error: str | None = None

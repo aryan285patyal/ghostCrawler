@@ -8,20 +8,29 @@ from typing import Any, assert_never, get_args
 
 from pydantic import ValidationError
 
-from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
+from ghostcrawler.actions import (
+    Action,
+    ActionResult,
+    ClickAction,
+    HoldAction,
+    MoveAction,
+    TypeAction,
+)
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
+from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
-from ghostcrawler.settings import Button, MouseSettings, Speed
+from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
 from ghostcrawler.settings_file import (
-    NAME_PREFIX,
     SettingsFileError,
+    load_keyboard_settings,
     load_settings,
     reset_settings,
     save_setting,
     settings_path,
+    show_settings,
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
@@ -35,12 +44,13 @@ def main(
     argv: Sequence[str] | None = None,
     mouse: MouseBackend | None = None,
     screen: Screen | None = None,
+    keyboard: KeyboardBackend | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     if args.section == "bench":
-        return _bench(mouse, args.output)
+        return _bench(mouse, keyboard, args.output)
     if args.section == "run":
-        return _run(args.file, args.check, args.json, mouse)
+        return _run(args.file, args.check, args.json, mouse, keyboard)
     if args.section == "settings":
         return _settings(args)
     if args.section == "screen":
@@ -48,6 +58,10 @@ def main(
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.section == "keyboard":
+            text = _piped_text() if args.text == "-" else args.text
+            typing = TypeAction(text=text, words_per_minute=args.speed, **_wait_fields(args))
+            return _perform(typing, mouse, keyboard)
         if args.command == "hold":
             hold = HoldAction(button=args.button, hold_s=args.hold_s, **_wait_fields(args))
             return _perform(hold, mouse)
@@ -62,9 +76,17 @@ def main(
         move = MoveAction(hold=args.hold, **_path_fields(args), **_wait_fields(args))
     except ValidationError as invalid:
         return _fail(explain(invalid))
+    except UnicodeDecodeError:
+        return _fail("The piped text is not UTF-8")
     if args.command == "preview":
         return _preview(Point(args.start_x, args.start_y), move, args.output)
     return _perform(move, mouse)
+
+
+def _piped_text() -> str:
+    """What another program sent, without the line end that programs add after it."""
+    text = sys.stdin.buffer.read().decode("utf-8-sig")
+    return text.removesuffix("\n").removesuffix("\r")
 
 
 def _wait_fields(args: argparse.Namespace) -> dict[str, Any]:
@@ -88,11 +110,13 @@ def _path_fields(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
+def _bench(
+    mouse: MouseBackend | None, keyboard: KeyboardBackend | None, output: Path | None
+) -> int:
     from ghostcrawler.bench import BenchError, run_bench
 
     try:
-        report = run_bench(mouse)
+        report = run_bench(mouse, keyboard)
     except MouseStopped as stop:
         return _stopped(f"Stopped: {stop}")
     except KeyboardInterrupt:
@@ -114,20 +138,27 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
     return 0 if report.ok else 1
 
 
-def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> int:
+def _run(
+    file: str,
+    check: bool,
+    as_json: bool,
+    mouse: MouseBackend | None,
+    keyboard: KeyboardBackend | None,
+) -> int:
     from ghostcrawler.action_file import ActionFileError, read_actions
 
     number = 0
     started = False
     try:
         actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
-        settings = load_settings()
+        settings, keyboard_settings = load_settings(), load_keyboard_settings()
         if check:
             return _check(actions, mouse)
         started = True
-        for number, result in enumerate(perform_all(actions, mouse, settings), start=1):
+        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings)
+        for number, result in enumerate(results, start=1):
             if as_json:
-                print(result.model_dump_json(), flush=True)
+                print(result.model_dump_json(ensure_ascii=True), flush=True)
             elif result.ok:
                 print(f"{number}. {_describe(actions[number - 1], result)}", flush=True)
             if not result.ok:
@@ -166,28 +197,25 @@ def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
 def _settings(args: argparse.Namespace) -> int:
     try:
         if args.command == "set":
-            settings = save_setting(args.name, args.value)
-            print(f"Saved {args.name} = {_shown(settings, args.name.removeprefix(NAME_PREFIX))}")
+            save_setting(args.name, args.value)
+            value = next(shown.value for shown in show_settings() if shown.name == args.name)
+            print(f"Saved {args.name} = {value}")
         elif args.command == "reset":
             reset_settings()
             print("Every setting is back to its default")
         else:
-            _show_settings(load_settings())
+            _show_settings()
     except SettingsFileError as problem:
         return _fail(str(problem))
     return 0
 
 
-def _show_settings(settings: MouseSettings) -> None:
+def _show_settings() -> None:
+    settings = show_settings()
     path = settings_path()
     print(f"{path}{'' if path.exists() else ' (nothing saved yet)'}")
-    for name in MouseSettings.model_fields:
-        source = "saved" if name in settings.model_fields_set else "default"
-        print(f"{NAME_PREFIX + name:<24}{_shown(settings, name):<12}{source}")
-
-
-def _shown(settings: MouseSettings, name: str) -> str:
-    return str(getattr(settings, name)).removesuffix(".0")
+    for name, value, saved in settings:
+        print(f"{name:<27}{value:<12}{'saved' if saved else 'default'}")
 
 
 def _position(mouse: MouseBackend | None) -> int:
@@ -211,9 +239,11 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
     return 0
 
 
-def _perform(action: Action, mouse: MouseBackend | None) -> int:
+def _perform(
+    action: Action, mouse: MouseBackend | None, keyboard: KeyboardBackend | None = None
+) -> int:
     try:
-        result = perform(action, mouse, load_settings())
+        result = perform(action, mouse, load_settings(), keyboard, load_keyboard_settings())
     except SettingsFileError as problem:
         return _fail(str(problem))
     except MouseStopped as stop:
@@ -235,6 +265,9 @@ def _describe(action: Action, result: ActionResult) -> str:
             return f"Clicked {action.button} at {result.end}"
         case HoldAction():
             return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
+        case TypeAction():
+            count = result.typed_characters
+            return f"Typed {count} character{'' if count == 1 else 's'}"
         case _:
             assert_never(action)
 
@@ -281,7 +314,7 @@ def _parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="print each result as a line of JSON, for programs"
     )
     settings = sections.add_parser(
-        "settings", help="keep your own mouse settings, so that they need not be typed each time"
+        "settings", help="keep your own settings, so that they need not be typed each time"
     )
     changes = settings.add_subparsers(dest="command", required=True)
     changes.add_parser("show", help="print every setting, and where the saved ones are kept")
@@ -383,6 +416,34 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    keyboard = sections.add_parser(
+        "keyboard",
+        help="type text",
+        description="Press Esc or move the mouse yourself to stop a command that is typing.",
+    )
+    keys = keyboard.add_subparsers(dest="command", required=True)
+    typing = keys.add_parser(
+        "type",
+        help="type text into the window that is in front",
+        description="The window in front is usually the terminal this is run from, so use "
+        "--wait-before to have time to switch to another. Typing stops if a different window "
+        "comes to the front.",
+        epilog=SAVED_FIRST,
+    )
+    typing.add_argument(
+        "text",
+        metavar="TEXT",
+        help="a line break presses Enter; - reads piped text, which keeps it out of the "
+        "command history",
+    )
+    typing.add_argument(
+        "--speed",
+        type=float,
+        metavar="WPM",
+        help="words per minute, counting five characters as a word "
+        f"(default: {KeyboardSettings().words_per_minute:g})",
+    )
+    _add_wait_options(typing)
     for command in (move, click, hold, preview):
         command.epilog = SAVED_FIRST
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)

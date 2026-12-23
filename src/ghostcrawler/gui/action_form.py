@@ -1,10 +1,527 @@
-"""The form for one Action. Empty until #63 fills it in."""
+"""The form for one Action, built from the fields of its model, whatever kind it is."""
 
-from PySide6.QtWidgets import QWidget
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from types import UnionType
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from ghostcrawler.gui.shared import PointPicker
+from pydantic import BaseModel, ValidationError
+from pydantic.fields import FieldInfo
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeyEvent, QShowEvent, QWheelEvent
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ghostcrawler import actions
+from ghostcrawler.figures import FIGURE_CHOICES
+from ghostcrawler.gui.shared import ListedAction, PointPicker
+from ghostcrawler.settings import Button, FigureName, KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.validation import plain_message
+
+POINT = ("x", "y")
+"""The fields that share one control."""
+UNITS = ("s", "px")
+"""What a field's name may end in."""
+TEXT_HEIGHT = 120
+NUMBER = re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?")
+
+
+def kinds_of_action() -> dict[str, str]:
+    """The name of every kind of Action to show, by its type in the Action format."""
+    return {name: name.replace("_", " ").capitalize() for name in _models()}
+
+
+def new_action(kind: str) -> ListedAction:
+    """An Action with every field blank, which is a mistake if it needs any."""
+    return _listed({"type": kind})
+
+
+def summary(item: ListedAction) -> str:
+    """An Action in one line, with only the length of a text that may be a password."""
+    kind = str(item.fields["type"])
+    name = kinds_of_action()[kind]
+    main, others = [name], []
+    if any(axis in item.fields for axis in POINT):
+        x, y = (_one_line(item.fields.get(axis, "?")) for axis in POINT)
+        main.append(f"({x}, {y})")
+    for field, info in _fields(_models()[kind]).items():
+        if field in POINT or field not in item.fields:
+            continue
+        label, unit = _name_and_unit(field)
+        value = _one_line(item.fields[field]) + (f" {unit}" if unit else "")
+        if not info.repr:
+            main.append(_length(item.fields[field]))
+        elif label == name:  # A Hold's hold_s.
+            main.append(value)
+        else:
+            others.append(f"{label.lower()} {value}")
+    return ", ".join([" ".join(main), *others])
 
 
 class ActionForm(QWidget):
+    """Edits one Action. It never changes the list itself, but reports each edit as it is made."""
+
+    edited = Signal(object)
+    """The `ListedAction` to put in place of the one that was given or last reported."""
+
     def __init__(self, point_picker: PointPicker) -> None:
         super().__init__()
+        self._point_picker = point_picker
+        self._item: ListedAction | None = None
+        self._settings: tuple[MouseSettings, KeyboardSettings] | None = (
+            MouseSettings(),
+            KeyboardSettings(),
+        )
+        """The saved ones, read each time the form shows. None if they cannot be read."""
+        self._controls: dict[str, _Control] = {}
+        self._errors: list[tuple[Sequence[str], QLabel]] = []
+        """Where to show the mistakes in which fields."""
+        self._filling = False
+        """Whether controls are being filled in by the form and not by the user."""
+        self._picking = False
+        self._text_hidden = False
+        self._settings_problem = _message()
+        self._problem = _message()
+        """For mistakes that belong to no one field."""
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._settings_problem)
+        layout.addWidget(self._problem)
+        layout.addWidget(self._scroll)
+        self._build()
+
+    def edit(self, item: ListedAction | None) -> None:
+        """Show an Action to edit, or None. Does nothing if it is the one last reported."""
+        if item is not self._item:
+            self._item = item
+            self._build()
+
+    def focus_first(self) -> None:
+        """Go to the first field, for someone who has just added an Action."""
+        for control in self._controls.values():
+            if control.isVisibleTo(self):
+                control.setFocus()
+                return
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        problem = ""
+        try:
+            self._settings = load_settings(), load_keyboard_settings()
+        except SettingsFileError as failure:
+            self._settings = None
+            problem = str(failure)
+        _say(self._settings_problem, problem)
+        self._show_greys()
+
+    def _build(self) -> None:
+        old = self._scroll.takeWidget()
+        if old:
+            old.hide()
+            old.deleteLater()  # Not now, because one of its buttons may be what led here.
+        self._controls, self._errors = {}, []
+        content = QWidget()
+        rows = QFormLayout(content)
+        if self._item is None:
+            rows.addRow(_message("Add an Action, or select one to edit it."))
+        else:
+            fields = _fields(self._model)
+            if all(axis in fields for axis in POINT):
+                self._add_point(rows, fields)
+            for name, info in fields.items():
+                if name not in self._controls:
+                    self._add_field(rows, name, info)
+            self._fill(self._item.fields)
+            self._show_greys()
+        self._show_mistakes()
+        self._scroll.setWidget(content)
+
+    @property
+    def _model(self) -> type[BaseModel]:
+        assert self._item
+        return _models()[str(self._item.fields["type"])]
+
+    def _add_field(self, rows: QFormLayout, name: str, info: FieldInfo) -> None:
+        control = self._make_control(name, info)
+        label = QLabel(_label(name))
+        label.setBuddy(control)
+        beside = QWidget()
+        column = QVBoxLayout(beside)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(control)
+        if not info.repr:
+            self._add_hiding(column, name, control)
+        self._add_error(column, [name])
+        rows.addRow(label, beside)
+
+    def _add_point(self, rows: QFormLayout, fields: dict[str, FieldInfo]) -> None:
+        beside = QWidget()
+        column = QVBoxLayout(beside)
+        column.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        for axis in POINT:
+            control = self._make_control(axis, fields[axis])
+            label = QLabel(_label(axis))
+            label.setBuddy(control)
+            row.addWidget(label)
+            row.addWidget(control)
+        pick = QPushButton("Pick...")
+        pick.setAccessibleName("Pick a point")
+        pick.clicked.connect(self._pick)
+        row.addWidget(pick)
+        column.addLayout(row)
+        self._add_error(column, POINT)
+        rows.addRow("Point", beside)
+
+    def _make_control(self, name: str, info: FieldInfo) -> "_Control":
+        control = _control_for(info)
+        control.setAccessibleName(_label(name))
+        control.setToolTip(f"{name} in an Action file")
+        control.entered.connect(lambda value: self._enter(name, value))
+        self._controls[name] = control
+        return control
+
+    def _add_error(self, column: QVBoxLayout, names: Sequence[str]) -> None:
+        error = _message()
+        column.addWidget(error)
+        self._errors.append((names, error))
+
+    def _add_hiding(self, column: QVBoxLayout, name: str, control: "_Control") -> None:
+        """A button that hides what may be a password from anyone looking on."""
+        button = QPushButton()
+        button.setCheckable(True)
+        button.setAccessibleName(f"Hide {_label(name).lower()}")
+        length = _message()
+
+        def show_or_hide(hide: bool) -> None:
+            self._text_hidden = hide
+            button.setText("Show" if hide else "Hide")
+            control.setVisible(not hide)
+            assert self._item
+            _say(length, f"{_length(self._item.fields.get(name, ''))}, hidden" if hide else "")
+
+        row = QHBoxLayout()
+        row.addWidget(button)
+        row.addWidget(length, 1)
+        column.insertLayout(0, row)
+        button.setChecked(self._text_hidden)
+        show_or_hide(self._text_hidden)
+        button.toggled.connect(show_or_hide)
+
+    def _pick(self) -> None:
+        if self._picking:
+            return
+        controls = self._controls
+        self._picking = True
+        try:
+            point = self._point_picker.pick()
+        finally:
+            self._picking = False
+        # Another Action may be shown by now, whose point this is not.
+        if point is None or controls is not self._controls:
+            return
+        picked = {"x": point.x, "y": point.y}
+        self._fill(picked)
+        assert self._item
+        self._report({**self._item.fields, **picked})
+
+    def _fill(self, values: Mapping[str, object]) -> None:
+        self._filling = True
+        for name, value in values.items():
+            if name in self._controls:
+                self._controls[name].fill(value)
+        self._filling = False
+
+    def _enter(self, name: str, value: object) -> None:
+        if self._filling:
+            return
+        assert self._item
+        fields = {**self._item.fields, name: value}
+        if value is None:
+            del fields[name]
+        self._report(fields)
+
+    def _report(self, fields: dict[str, object]) -> None:
+        self._item = _listed(fields)
+        self._show_mistakes()
+        self.edited.emit(self._item)
+
+    def _show_mistakes(self) -> None:
+        mistakes = _mistakes(self._item.fields) if self._item else []
+        if self._item and sum(axis in self._item.fields for axis in POINT) == 1:
+            # Half a point is a mistake in no one field to Pydantic, but the user can see where.
+            mistakes = [
+                (name, message)
+                for field, message in mistakes
+                for name in ([field] if field else POINT)
+            ]
+        for name, control in self._controls.items():
+            own = [message for field, message in mistakes if field == name]
+            control.setAccessibleDescription("; ".join(own))
+        for names, error in self._errors:
+            beside = [mistake for mistake in mistakes if mistake[0] in names]
+            messages = list(dict.fromkeys(message for _, message in beside))
+            if len(messages) < len(names) == len(beside) or len(names) == 1:
+                _say(error, "\n".join(messages))
+            else:
+                _say(error, "\n".join(f"{field}: {message}" for field, message in beside))
+        others = [message for field, message in mistakes if field not in self._controls]
+        _say(self._problem, "\n".join(others))
+
+    def _show_greys(self) -> None:
+        if self._item is None:
+            return
+        own: BaseModel | None = None
+        model = self._model
+        section = 0 if _uses_the_mouse(model) else 1
+        if self._settings:
+            own = self._settings[section]
+        known = (MouseSettings, KeyboardSettings)[section].model_fields
+        for name, control in self._controls.items():
+            info = model.model_fields[name]
+            default = info.get_default(call_default_factory=True)
+            if info.is_required():
+                grey = ""
+            elif default is not None:
+                grey = _shown(default)
+            elif name in known:
+                grey = _shown(getattr(own, name)) if own else "Unknown"
+            else:
+                grey = "Not set"
+            control.setPlaceholderText(grey)
+
+
+class _Line(QLineEdit):
+    """One line, for a number or a short text."""
+
+    entered = Signal(object)
+    """What it has now, or None if it is blank."""
+
+    def __init__(self, read: Callable[[str], object]) -> None:
+        super().__init__()
+        self.setClearButtonEnabled(True)
+        self.textChanged.connect(lambda text: self.entered.emit(read(text)))
+
+    def fill(self, value: object) -> None:
+        self.setText(_shown(value))
+
+
+class _Choice(QComboBox):
+    """One of a few values, or none of them, which shows the grey one."""
+
+    entered = Signal(object)
+
+    def __init__(self, choices: Sequence[object]) -> None:
+        super().__init__()
+        self._choices = list(choices)
+        self.addItems([_shown(choice) for choice in choices])
+        # Last, so that the arrow keys reach every choice before it.
+        self.addItem("(leave blank)")
+        self.setCurrentIndex(-1)
+        self.activated.connect(self._choose)
+
+    def fill(self, value: object) -> None:
+        self.setCurrentIndex(self._choices.index(value) if value in self._choices else -1)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()  # Scrolling the form must not change what the pointer happens to be over.
+
+    def _choose(self, index: int) -> None:
+        blank = index == len(self._choices)
+        if blank:
+            self.setCurrentIndex(-1)
+        self.entered.emit(None if blank else self._choices[index])
+
+
+class _Text(QPlainTextEdit):
+    """A text of several lines. Tab goes to the next control, and Ctrl+Tab enters a tab."""
+
+    entered = Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTabChangesFocus(True)
+        self.setMaximumHeight(TEXT_HEIGHT)
+        self.textChanged.connect(lambda: self.entered.emit(self._text() or None))
+
+    def fill(self, value: object) -> None:
+        self.setPlainText(str(value))
+
+    def setToolTip(self, text: str) -> None:
+        super().setToolTip(f"{text}. Ctrl+Tab enters a tab")
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if (
+            event.key() == Qt.Key.Key_Tab
+            and event.modifiers() == Qt.KeyboardModifier.ControlModifier
+        ):
+            self.insertPlainText("\t")
+        else:
+            super().keyPressEvent(event)
+
+    def _text(self) -> str:
+        # toPlainText would turn a no-break space into a plain one. Qt has its own line breaks.
+        return self.document().toRawText().replace("\u2029", "\n").replace("\u2028", "\n")
+
+
+_Control = _Line | _Choice | _Text
+
+
+def _control_for(info: FieldInfo) -> _Control:
+    # Pydantic takes the outermost Annotated apart, but not one inside a union.
+    meaning = Annotated[info.annotation, *info.metadata] if info.metadata else info.annotation
+    if choices := _choices(meaning):
+        return _Choice(choices)
+    plain = _plain(meaning)
+    if plain is str:
+        return _Line(lambda text: text or None) if info.repr else _Text()
+    return _Line(_read_number if plain in (int, float) else _read_other)
+
+
+def _choices(meaning: Any) -> Sequence[object]:
+    """Every value that a field can have, if they are few."""
+    meaning = _without_none(meaning)
+    if meaning == FigureName:  # A plain text to Pydantic.
+        return FIGURE_CHOICES
+    plain = _plain(meaning)
+    if plain is bool:
+        return (True, False)
+    return get_args(plain) if get_origin(plain) is Literal else ()
+
+
+def _plain(meaning: Any) -> Any:
+    """A field's type without None and without its limits."""
+    meaning = _without_none(meaning)
+    return _plain(get_args(meaning)[0]) if get_origin(meaning) is Annotated else meaning
+
+
+def _without_none(meaning: Any) -> Any:
+    if get_origin(meaning) not in (Union, UnionType):
+        return meaning
+    others = [each for each in get_args(meaning) if each is not type(None)]
+    return others[0] if len(others) == 1 else meaning
+
+
+def _read_number(text: str) -> object:
+    """A number, or what was entered if it is not one, for the model to refuse."""
+    entered = text.strip()
+    if not NUMBER.fullmatch(entered):
+        return entered or None
+    try:
+        return int(entered)
+    except ValueError:
+        return float(entered)
+
+
+def _read_other(text: str) -> object:
+    """A list or anything else, as JSON writes it, or a text if it is not that."""
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return text.strip() or None
+
+
+def _models() -> dict[str, type[BaseModel]]:
+    """The model of every kind of Action, by its type. Looked up each time, so none is missed."""
+    union, *_ = get_args(actions.Action)
+    return {model.model_fields["type"].default: model for model in get_args(union)}
+
+
+def _fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
+    """What can be filled in. A kind's own fields say the most, so inherited ones go last."""
+    own = model.__annotations__
+    fields = {name: info for name, info in model.model_fields.items() if name != "type"}
+    return dict(sorted(fields.items(), key=lambda field: field[0] not in own))
+
+
+def _uses_the_mouse(model: type[BaseModel]) -> bool:
+    """Whether a kind follows the mouse's settings and not the keyboard's, where both have one.
+
+    The models do not say, but every mouse Action has a point, a button or a setting of the mouse.
+    """
+    only_mouse = MouseSettings.model_fields.keys() - KeyboardSettings.model_fields.keys()
+    return any(
+        name in only_mouse or name in POINT or _without_none(info.annotation) == Button
+        for name, info in model.model_fields.items()
+    )
+
+
+def _listed(fields: dict[str, object]) -> ListedAction:
+    try:
+        action: Any = _models()[str(fields["type"])].model_validate(fields)
+    except ValidationError:
+        action = None
+    return ListedAction(fields, action)
+
+
+def _mistakes(fields: Mapping[str, object]) -> list[tuple[str, str]]:
+    """Each mistake's field, or nothing if it is in no one field, and what is wrong."""
+    try:
+        _models()[str(fields["type"])].model_validate(fields)
+    except ValidationError as invalid:
+        return [
+            (str(problem["loc"][0]) if problem["loc"] else "", plain_message(problem))
+            for problem in invalid.errors()
+        ]
+    return []
+
+
+def _name_and_unit(field: str) -> tuple[str, str]:
+    name, _, unit = field.rpartition("_")
+    if unit not in UNITS:
+        name, unit = field, ""
+    return name.replace("_", " ").capitalize(), unit
+
+
+def _label(field: str) -> str:
+    name, unit = _name_and_unit(field)
+    return f"{name} ({unit})" if unit else name
+
+
+def _shown(value: object) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value).removesuffix(".0") if isinstance(value, float) else str(value)
+
+
+def _one_line(value: object) -> str:
+    return " ".join(_shown(value).split())
+
+
+def _length(value: object) -> str:
+    count = len(str(value))
+    return f"{count} character{'' if count == 1 else 's'}"
+
+
+def _message(text: str = "") -> QLabel:
+    """Words for the user, which take no room while there are none."""
+    label = QLabel()
+    # Otherwise Qt would take a < in them for formatting.
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    label.setText(text)
+    if not text:  # But never show it here: without a parent it would be a window of its own.
+        label.hide()
+    return label
+
+
+def _say(label: QLabel, text: str) -> None:
+    label.setText(text)
+    label.setVisible(bool(text))

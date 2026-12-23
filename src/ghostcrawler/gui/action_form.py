@@ -170,7 +170,6 @@ class ActionForm(QWidget):
         if not info.repr:
             self._add_hiding(column, name, control)
         self._add_error(column, [name])
-        column.addStretch()  # Or a short form would pull the parts of a field away from each other.
         rows.addRow(label, beside)
 
     def _add_point(self, rows: QFormLayout, fields: dict[str, FieldInfo]) -> None:

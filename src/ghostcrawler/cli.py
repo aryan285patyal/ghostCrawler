@@ -16,6 +16,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
 )
 from ghostcrawler.backend import MouseBackend, real_mouse
@@ -23,6 +24,7 @@ from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
+from ghostcrawler.keys import KEY_CODES
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
@@ -66,6 +68,9 @@ def main(
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.section == "keyboard" and args.command == "press":
+            press = PressAction(keys=args.keys, times=args.times, **_wait_fields(args))
+            return _perform(press, mouse, keyboard)
         if args.section == "keyboard":
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
@@ -308,6 +313,8 @@ def _describe(action: Action, result: ActionResult) -> str:
         case TypeAction():
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
+        case PressAction():
+            return f"Pressed {action.keys}{f' {action.times} times' if action.times > 1 else ''}"
         case _:
             assert_never(action)
 
@@ -459,8 +466,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     keyboard = sections.add_parser(
         "keyboard",
-        help="type text",
-        description="Press Esc or move the mouse yourself to stop a command that is typing.",
+        help="type text, and press keys and shortcuts",
+        description="Press Esc or move the mouse yourself to stop a command that is using it.",
     )
     keys = keyboard.add_subparsers(dest="command", required=True)
     typing = keys.add_parser(
@@ -491,6 +498,20 @@ def _parser() -> argparse.ArgumentParser:
         f"(default: {KeyboardSettings().words_per_minute:g})",
     )
     _add_wait_options(typing)
+    pressing = keys.add_parser(
+        "press",
+        help="press a key or a shortcut, such as enter or ctrl+s",
+        description="Goes to the window in front, which is usually the terminal this is run "
+        "from, so use --wait-before to have time to switch to another. The keys are: "
+        f"{', '.join(name for name in KEY_CODES if len(name) > 1)}, and any letter, digit or "
+        "punctuation mark. Never Esc, which only ever means that you want to stop.",
+        epilog=SAVED_FIRST,
+    )
+    pressing.add_argument("keys", metavar="KEYS", help="with + between them, such as ctrl+shift+s")
+    pressing.add_argument(
+        "--times", type=int, default=1, metavar="N", help="how many times (default: %(default)s)"
+    )
+    _add_wait_options(pressing)
     for command in (move, click, hold, preview):
         command.epilog = SAVED_FIRST
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)

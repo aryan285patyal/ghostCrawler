@@ -40,6 +40,10 @@ _Avoid_: long press, drag
 An **Action** that enters a text into the window in front, one character at a time.
 _Avoid_: write, input
 
+**Press**:
+An **Action** that presses a key or a shortcut, such as Enter or Ctrl+S, and releases it. Never Esc, which only the user presses.
+_Avoid_: hotkey, tap, stroke
+
 **Figure**:
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture

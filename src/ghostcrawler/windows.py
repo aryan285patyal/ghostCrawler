@@ -9,8 +9,9 @@ import atexit
 import ctypes
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Hashable, Sequence
 from ctypes import wintypes
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ghostcrawler.backend import StopCheck, pause
@@ -136,19 +137,11 @@ class WindowsMouseBackend:
 
     def press(self, button: Button) -> None:
         down, up = _press_and_release(button)
-        with _pressing:
-            if _ending:
-                raise OSError("The program is ending, so nothing more is pressed")
-            # Noted first, in case of an interruption just after the press.
-            _releases[button] = up
-            _send(down)
+        press_until_released(button, partial(_send, down), partial(_send, up))
 
     def release(self, button: Button) -> None:
         _, up = _press_and_release(button)
-        with _pressing:
-            # Released as it was pressed, even if the buttons have been swapped since.
-            _send(_releases.get(button, up))
-            _releases.pop(button, None)
+        release_as_pressed(button, partial(_send, up))
 
     def wait(self, seconds: float, check: StopCheck) -> None:
         pause(seconds, check)
@@ -253,23 +246,45 @@ def _buttons_are_swapped() -> bool:
     return swapped
 
 
-_releases: dict[Button, int] = {}
-"""What to send to release each button that this program has pressed."""
+_releases: dict[Hashable, Callable[[], None]] = {}
+"""How to release each button or shortcut that this program has pressed."""
 _ending = False
 _pressing = threading.RLock()
 """Held while either of those is used, because `_release_before_exit` runs in its own thread."""
 
 
+def press_until_released(
+    what: Hashable, press: Callable[[], None], release: Callable[[], None]
+) -> None:
+    """Press something, and make sure that it is released even if the program ends."""
+    with _pressing:
+        if _ending:
+            raise OSError("The program is ending, so nothing more is pressed")
+        # Noted first, in case of an interruption just after the press.
+        _releases[what] = release
+        press()
+
+
+def release_as_pressed(what: Hashable, otherwise: Callable[[], None]) -> None:
+    """Release something the way that was right when it was pressed, if this program did that.
+
+    The buttons may have been swapped since, or the keyboard layout changed.
+    """
+    with _pressing:
+        _releases.get(what, otherwise)()
+        _releases.pop(what, None)
+
+
 @atexit.register
 def _release_everything() -> None:
-    """Windows keeps a button pressed after the program that pressed it has ended."""
+    """Windows keeps a button or key pressed after the program that pressed it has ended."""
     with _pressing:
-        for button, up in list(_releases.items()):
+        for what, release in list(_releases.items()):
             try:
-                _send(up)
+                release()
             except OSError:
-                continue  # Nobody is left to tell, and other buttons may still be released.
-            del _releases[button]
+                continue  # Nobody is left to tell, and others may still be released.
+            del _releases[what]
 
 
 def _release_before_exit(event: int) -> bool:

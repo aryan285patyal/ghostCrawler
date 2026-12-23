@@ -31,14 +31,14 @@
   .details .bad { color:var(--fail); font-weight:600; }
 </style>
 <div id="stage">
-  <div class="section" data-section="Move A" style="left:7%;top:12%;width:20%;height:18%">Move A</div>
-  <div class="section" data-section="Move B" style="left:70%;top:68%;width:22%;height:20%">Move B</div>
-  <div class="section" data-section="Left" style="left:62%;top:14%;width:30%;height:20%">Left click</div>
+  <textarea class="section" id="text" data-section="Text" aria-label="Text box" placeholder="Text box" spellcheck="false" autocomplete="off" style="left:33%;top:14%;width:24%;height:18%"></textarea>
+  <div class="section" tabindex="0" data-section="Move A" style="left:7%;top:12%;width:20%;height:18%">Move A</div>
+  <div class="section" tabindex="0" data-section="Move B" style="left:70%;top:68%;width:22%;height:20%">Move B</div>
+  <div class="section" tabindex="0" data-section="Left" style="left:62%;top:14%;width:30%;height:20%">Left click</div>
   <div class="section" data-section="Right" style="left:36%;top:44%;width:26%;height:18%">Right click</div>
   <div class="section" data-section="Long click" style="left:9%;top:74%;width:26%;height:16%">Long click</div>
   <div class="section" id="tiny" data-section="Tiny" style="left:80%;top:50%"></div>
   <span class="tag" style="left:calc(80% + 20px);top:calc(50% - 6px)">Tiny</span>
-  <textarea class="section" id="text" data-section="Text" aria-label="Text box" placeholder="Text box" spellcheck="false" autocomplete="off" style="left:33%;top:14%;width:24%;height:18%"></textarea>
   <div class="section" id="edge" data-section="Edge" style="left:0;top:42%;width:9%;height:16%">Edge</div>
 </div>
 <canvas></canvas>
@@ -73,6 +73,11 @@ addEventListener('mouseup', e => record('up', e));
 $('#text').addEventListener('input', e => {
   // Windows types an emoji as two halves, and the first is not a character yet.
   if (e.target.value.isWellFormed()) outbox.push({kind:'text', x:0, y:0, t:e.timeStamp, text:e.target.value, section:'Text'});
+});
+for (const kind of ['keydown', 'keyup']) addEventListener(kind, e => {
+  const key = e.key.toLowerCase().toWellFormed(), box = $('#text');
+  outbox.push({kind, x:0, y:0, t:e.timeStamp, key:{control:'ctrl'}[key] ?? key, section:e.target.closest?.('[data-section]')?.dataset.section ?? null,
+    selected:box.value.slice(box.selectionStart, box.selectionEnd).toWellFormed()});
 });
 addEventListener('contextmenu', e => e.preventDefault());
 

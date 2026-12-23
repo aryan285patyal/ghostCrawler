@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ghostcrawler.geometry import Point
+from ghostcrawler.keys import tidy_keys
 from ghostcrawler.settings import (
     Button,
     CurveStd,
@@ -131,7 +132,22 @@ class TypeAction(_AnyAction):
         return None
 
 
-Action = Annotated[MoveAction | ClickAction | HoldAction | TypeAction, Field(discriminator="type")]
+class PressAction(_AnyAction):
+    """Press a key or a shortcut, such as enter or ctrl+s, and release it."""
+
+    type: Literal["press"] = "press"
+    keys: Annotated[str, AfterValidator(tidy_keys)]
+    """The names in `keys.KEY_CODES`, or a punctuation mark, with + between them."""
+    times: Annotated[int, Field(ge=1, le=1000)] = 1
+
+    @property
+    def target(self) -> None:
+        return None
+
+
+Action = Annotated[
+    MoveAction | ClickAction | HoldAction | TypeAction | PressAction, Field(discriminator="type")
+]
 """Every kind of Action. A kind added here also works in Action files."""
 
 

@@ -11,11 +11,13 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
 )
 from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
+from ghostcrawler.keys import split_keys
 from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
@@ -23,6 +25,8 @@ from ghostcrawler.stopping import GuardedMouse, MouseStopped
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
 ARRIVAL_POLL_S = 0.001
+KEY_HOLD_S = 0.05
+"""How long a pressed key stays down. Some programs miss one that is released at once."""
 
 
 class ActionError(Exception):
@@ -70,7 +74,7 @@ def perform_guarded(
         mouse.start_action()
         settings = action.settings_with(settings)
         waits: MouseSettings | KeyboardSettings = settings
-        if isinstance(action, TypeAction):
+        if isinstance(action, (TypeAction, PressAction)):
             waits = keyboard_settings = action.settings_with(keyboard_settings)
             keyboard = keyboard or real_keyboard()
         start = mouse.position()
@@ -85,6 +89,9 @@ def perform_guarded(
             assert keyboard
             for typed in _type_out(action.text, keyboard_settings, keyboard, mouse):
                 pass
+        elif isinstance(action, PressAction):
+            assert keyboard
+            _press_keys(action, keyboard_settings, keyboard, mouse)
         else:
             _carry_out(action, start, mouse, settings)
         mouse.check()
@@ -160,7 +167,7 @@ def _type_out(
 
     The mouse never moves: it waits between characters and notices a Stop. Raises ActionError if another window comes in front.
     """
-    gap_s = 60 / (settings.words_per_minute * CHARACTERS_PER_WORD)
+    gap_s = _typing_gap_s(settings)
     window = keyboard.front_window()
     if window is None:
         raise ActionError("No window is in front to type into")
@@ -227,30 +234,62 @@ def _move(target: Point, path: PointerPath, mouse: GuardedMouse, settings: Mouse
         _confirm_arrival(target, mouse)
 
 
+def _typing_gap_s(settings: KeyboardSettings) -> float:
+    """From the start of one character to the start of the next."""
+    return 60 / (settings.words_per_minute * CHARACTERS_PER_WORD)
+
+
+def _press_keys(
+    action: PressAction,
+    settings: KeyboardSettings,
+    keyboard: KeyboardBackend,
+    mouse: GuardedMouse,
+) -> None:
+    keys = split_keys(action.keys)
+    for count in range(action.times):
+        if count:
+            mouse.wait(max(0.0, _typing_gap_s(settings) - KEY_HOLD_S))
+        mouse.check()
+        _hold_down(
+            action.keys,
+            partial(keyboard.press, keys),
+            partial(keyboard.release, keys),
+            lambda: mouse.wait(KEY_HOLD_S),
+        )
+
+
 def _while_pressed(button: Button, mouse: GuardedMouse, act: Callable[[], None]) -> None:
     """Do something with a button pressed, and release it however that ends."""
     mouse.check()
-    # Windows would keep the button down even after the program ends, so always release it.
+    _hold_down(
+        f"The {button} button", partial(mouse.press, button), partial(mouse.release, button), act
+    )
+
+
+def _hold_down(
+    what: str, press: Callable[[], None], release: Callable[[], None], act: Callable[[], None]
+) -> None:
+    # Windows would keep it down even after the program ends, so always release it.
     # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:
-        mouse.press(button)
+        press()
         act()
     finally:
         try:
-            _release(button, mouse)
+            _release(release)
         except OSError as failure:
-            problem = f"The {button} button may still be pressed: {failure}"
+            problem = f"{what} may still be pressed: {failure}"
             # What was already being raised, if anything, when the release failed.
             if isinstance(failure.__context__, MouseStopped):
                 raise MouseStopped(f"{failure.__context__}. {problem}") from failure
             raise ActionError(problem) from failure
 
 
-def _release(button: Button, mouse: GuardedMouse) -> None:
+def _release(release: Callable[[], None]) -> None:
     try:
-        mouse.release(button)
+        release()
     except KeyboardInterrupt:  # Ctrl+C was pressed again.
-        mouse.release(button)
+        release()
         raise
 
 

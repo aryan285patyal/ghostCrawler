@@ -172,6 +172,31 @@ actions:
 
 Keep the quotes, because YAML gives some characters a meaning of their own. If a click opens something slowly, add `wait_before_s` to the typing, which goes to whichever window is in front when it starts.
 
+### Press keys and shortcuts
+
+```powershell
+uv run ghostcrawler keyboard press ctrl+s --wait-before 3
+```
+
+- **The keys** are letters, digits, punctuation, `enter`, `tab`, `backspace`, `delete`, `insert`, `space`, `left`, `right`, `up`, `down`, `home`, `end`, `pageup`, `pagedown` and `f1` to `f12`.
+- **`ctrl`, `shift`, `alt` and `win`** can come before another key, with `+` between them, or be pressed on their own. They go down in the order written and up in reverse.
+- **Capitals do not matter,** so for a capital A press `shift+a`, or use `keyboard type`.
+- **`--times 3`** presses it three times, at the typing speed.
+- **Esc is refused,** also in a shortcut, because it only ever means that you want to stop.
+- **Keys are always released,** also after an error, a stop, or closing the terminal.
+- **Windows keeps a few shortcuts to itself,** such as Ctrl+Alt+Delete and Win+L, and ignores them from GhostCrawler.
+
+Unlike typing, a shortcut may bring another window to the front. In an Action file, this opens the Run box and types into it:
+
+```yaml
+actions:
+  - {type: press, keys: win+r}
+  - {type: type, text: "notepad", wait_before_s: 1}
+  - {type: press, keys: enter}
+```
+
+`times: 3` repeats a key there too.
+
 ### Save your settings
 
 Keep the values you prefer, instead of typing them each time:

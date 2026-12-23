@@ -10,6 +10,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
 )
 from ghostcrawler.bench.judging import Finding, Seen
@@ -213,6 +214,39 @@ CHECKS = [
             *seen.typed(TYPED, TYPING_S),
             seen.stayed_still(),
             seen.pressed_nothing(),
+        ],
+    ),
+    Check(
+        "Press a key",
+        "Enter, in the text box",
+        "Text",
+        lambda _: PressAction(keys="enter"),
+        lambda seen, result: [
+            _reported(result),
+            seen.pressed_keys("enter"),
+            seen.box_has(TYPED + "\n"),
+        ],
+    ),
+    Check(
+        "Press a shortcut",
+        "Ctrl+A, which selects everything in the box",
+        "Text",
+        lambda _: PressAction(keys="ctrl+a"),
+        lambda seen, result: [
+            _reported(result),
+            seen.pressed_keys("ctrl", "a"),
+            seen.selected(TYPED + "\n"),
+        ],
+    ),
+    Check(
+        "Press a key three times",
+        "Tab, which moves the focus from the text box to Left click",
+        "Text",
+        lambda _: PressAction(keys="tab", times=3),
+        lambda seen, result: [
+            _reported(result),
+            seen.pressed_keys("tab", times=3),
+            seen.focused("Left"),
         ],
     ),
     Check(

@@ -4,6 +4,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
 )
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
@@ -34,6 +35,7 @@ __all__ = [
     "MouseBackend",
     "MouseSettings",
     "MouseStopped",
+    "PressAction",
     "MoveAction",
     "NoPositionError",
     "Point",

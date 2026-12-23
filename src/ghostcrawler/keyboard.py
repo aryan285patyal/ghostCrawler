@@ -20,6 +20,14 @@ class KeyboardBackend(Protocol):
         """Type one character. A new line presses Enter and a tab presses Tab."""
         ...
 
+    def press(self, keys: tuple[str, ...]) -> None:
+        """Push keys down in order. Windows keeps them down until they are released."""
+        ...
+
+    def release(self, keys: tuple[str, ...]) -> None:
+        """Let go of keys in reverse order."""
+        ...
+
     def front_window(self) -> Window | None:
         """The window that typing goes to now, if there is one."""
         ...
@@ -30,10 +38,18 @@ class FakeKeyboardBackend:
 
     def __init__(self, window: Window | None = Window(1, "Notes")) -> None:
         self.typed: list[str] = []
+        self.pressed: list[tuple[str, tuple[str, ...]]] = []
+        """Every press and release, with its keys."""
         self.window = window
 
     def type_character(self, character: str) -> None:
         self.typed.append(character)
+
+    def press(self, keys: tuple[str, ...]) -> None:
+        self.pressed.append(("press", keys))
+
+    def release(self, keys: tuple[str, ...]) -> None:
+        self.pressed.append(("release", keys))
 
     def front_window(self) -> Window | None:
         return self.window

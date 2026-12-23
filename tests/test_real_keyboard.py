@@ -1,6 +1,8 @@
 """Types with the real keyboard, into its own window. Run with: uv run pytest -m real_keyboard"""
 
 import ctypes
+import signal
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -9,7 +11,16 @@ from typing import Any, TypeVar
 
 import pytest
 
-from ghostcrawler import ActionResult, ClickAction, MouseStopped, TypeAction, perform, perform_all
+from ghostcrawler import (
+    Action,
+    ActionResult,
+    ClickAction,
+    MouseStopped,
+    PressAction,
+    TypeAction,
+    perform,
+    perform_all,
+)
 from ghostcrawler.backend import real_mouse
 from ghostcrawler.keyboard import real_keyboard
 
@@ -173,3 +184,55 @@ def test_nothing_is_typed_into_a_window_that_comes_to_the_front(box: TextBox) ->
     assert 'Another window" came to the front' in (result.error or "")
     assert 2 <= result.typed_characters <= 10
     assert len(extra) <= 1
+
+
+def test_keys_and_shortcuts_reach_the_window(box: TextBox) -> None:
+    actions: list[Action] = [
+        TypeAction(text="abc", words_per_minute=600),
+        PressAction(keys="home"),
+        PressAction(keys="?"),
+        PressAction(keys="right", times=2),
+        PressAction(keys="+"),
+        PressAction(keys="shift+end"),  # Selects what follows, which is the c.
+        PressAction(keys="backspace"),
+        PressAction(keys="enter"),
+        PressAction(keys="z"),
+    ]
+
+    results = watch(lambda: list(perform_all(actions)))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    assert box.text() == "?ab+\nz"
+
+
+@pytest.mark.parametrize("ending", ["ctrl_break", "forgotten"])
+def test_a_program_that_ends_releases_its_keys(box: TextBox, ending: str) -> None:
+    shift = 0x10
+    wait = "20" if ending == "ctrl_break" else "0.5"
+    code = (
+        "from ghostcrawler.keyboard import real_keyboard; import time;"
+        f"real_keyboard().press(('shift',)); print('down', flush=True); time.sleep({wait})"
+    )
+
+    def run() -> bool:
+        group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP")
+        program = subprocess.Popen(
+            [sys.executable, "-c", code], creationflags=group, stdout=subprocess.PIPE
+        )
+        try:
+            assert program.stdout and program.stdout.readline()
+            time.sleep(0.1)
+            was_down: bool = user32().GetAsyncKeyState(shift) & 0x8000 != 0
+            if ending == "ctrl_break":
+                program.send_signal(getattr(signal, "CTRL_BREAK_EVENT"))
+            program.wait(10)
+            return was_down
+        finally:
+            program.kill()
+
+    try:
+        assert watch(run)
+        time.sleep(0.1)
+        assert not user32().GetAsyncKeyState(shift) & 0x8000
+    finally:
+        real_keyboard().release(("shift",))  # Do not leave it stuck because of a failing test.

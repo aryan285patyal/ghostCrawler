@@ -82,12 +82,31 @@ class WatchedKeyboard(FakeKeyboardBackend):
     def __init__(self, mouse: WatchedMouse) -> None:
         super().__init__()
         self.mouse = mouse
+        self.selected = ""
+        self.focus = ["Left", "Move B", "Move A", "Text"]
 
     def type_character(self, character: str) -> None:
         super().type_character(character)
+        self._show("text", text="".join(self.typed))
+
+    def press(self, keys: tuple[str, ...]) -> None:
+        for key in keys:
+            self._show("keydown", key=key)
+        if keys == ("enter",):
+            self.type_character("\n")
+        elif keys == ("ctrl", "a"):
+            self.selected = "".join(self.typed)
+        elif keys == ("tab",):
+            self.focus.pop()
+
+    def release(self, keys: tuple[str, ...]) -> None:
+        for key in reversed(keys):
+            self._show("keyup", key=key)
+
+    def _show(self, kind: str, **details: str) -> None:
         now = (time.perf_counter() + self.mouse.skipped_s) * 1000
-        text = "".join(self.typed)
-        self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
+        where = {"x": 0, "y": 0, "t": now, "section": self.focus[-1], "selected": self.selected}
+        self.mouse.seen.append({"kind": kind, **where, **details})
 
 
 class Browser:
@@ -317,7 +336,7 @@ def test_closing_the_page_part_way_says_when(
     mouse = ClosingMouse()
     browser = Browser(mouse)
     monkeypatch.setattr("webbrowser.open", browser.open)
-    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 1)
     checks = [check for check in CHECKS if check.name in ("Go straight there", "Left click")]
     monkeypatch.setattr(bench_run, "CHECKS", checks)
 

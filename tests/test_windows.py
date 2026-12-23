@@ -158,3 +158,81 @@ def test_a_long_title_is_not_cut_inside_a_character(monkeypatch: pytest.MonkeyPa
     window = keyboard.front_window()
 
     assert window and window.title == "x\N{REPLACEMENT CHARACTER}"
+
+
+@pytest.mark.parametrize(
+    ("keys", "down"),
+    [
+        (("ctrl", "shift", "s"), [(0x11, 0), (0x10, 0), (0x53, 0)]),
+        (("left",), [(0x25, 1)]),
+        (("win", "r"), [(0x5B, 1), (0x52, 0)]),
+        (("?",), [(0x10, 0), (0xBF, 0)]),  # Shift is added when the layout needs it.
+        (("ctrl", "shift", "?"), [(0x11, 0), (0x10, 0), (0xBF, 0)]),
+        (("ctrl", "?"), [(0x11, 0), (0x10, 0), (0xBF, 0)]),
+    ],
+)
+def test_keys_go_down_in_order_and_up_in_reverse(
+    monkeypatch: pytest.MonkeyPatch, keys: tuple[str, ...], down: list[tuple[int, int]]
+) -> None:
+    from ghostcrawler import windows, windows_keyboard
+
+    sent: list[tuple[int, int]] = []
+
+    class FakeUser32:
+        def MapVirtualKeyW(self, key: int, kind: int) -> int:
+            return key + 100
+
+        def GetForegroundWindow(self) -> int:
+            return 5
+
+        def GetWindowThreadProcessId(self, window: int, process: None) -> int:
+            return 6
+
+        def GetKeyboardLayout(self, thread: int) -> int:
+            return 7
+
+        def VkKeyScanExW(self, character: str, layout: int) -> int:
+            return 0x1BF
+
+        def SendInput(self, count: int, events: Any, size: int) -> int:
+            assert all(event.ki.wScan == event.ki.wVk + 100 for event in events)
+            sent.extend((event.ki.wVk, event.ki.dwFlags) for event in events)
+            return count
+
+    keyboard = windows_keyboard.WindowsKeyboardBackend()
+    monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
+
+    keyboard.press(keys)
+    assert sent == down
+    sent.clear()
+    keyboard.release(keys)
+    assert sent == [(key, flags | 2) for key, flags in reversed(down)]
+
+    sent.clear()
+    keyboard.press(keys)
+    sent.clear()
+    windows._release_everything()  # The program ends before they are released.
+    assert sent == [(key, flags | 2) for key, flags in reversed(down)]
+
+
+def test_a_key_that_the_layout_lacks_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ghostcrawler import windows_keyboard
+
+    class FakeUser32:
+        def GetForegroundWindow(self) -> int:
+            return 5
+
+        def GetWindowThreadProcessId(self, window: int, process: None) -> int:
+            return 6
+
+        def GetKeyboardLayout(self, thread: int) -> int:
+            return 7
+
+        def VkKeyScanExW(self, character: str, layout: int) -> int:
+            return -1
+
+    keyboard = windows_keyboard.WindowsKeyboardBackend()
+    monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
+
+    with pytest.raises(OSError, match="keyboard layout has no key for ~"):
+        keyboard.press(("ctrl", "~"))

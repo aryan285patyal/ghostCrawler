@@ -22,15 +22,18 @@ class PageEvent(BaseModel):
     `Seen` holds copies whose positions have been converted to physical pixels.
     """
 
-    kind: Literal["move", "down", "up", "text"]
+    kind: Literal["move", "down", "up", "text", "keydown", "keyup"]
     x: float
     y: float
     t: float
     button: str | None = None
     section: str | None = None
-    """The named part of the page it happened in."""
+    """The named part of the page it happened in. For a key, the part with the focus."""
     text: str | None = None
     """Everything in the text box, after each change to it."""
+    key: str | None = None
+    selected: str | None = None
+    """What is selected in the text box, when a key goes down or up."""
 
 
 class Finding(NamedTuple):
@@ -183,6 +186,30 @@ class Seen:
             Finding(each, "one character at a time" if each else "not one character at a time"),
             Finding(abs(seen - asked_s) <= 0.1, f"typed for {seen:.2f} s of {asked_s:g} s"),
         ]
+
+    def pressed_keys(self, *keys: str, times: int = 1) -> Finding:
+        """Whether the keys went down in order and up in reverse, and nothing else did."""
+        once = [("keydown", key) for key in keys] + [("keyup", key) for key in reversed(keys)]
+        seen = [(event.kind, event.key) for event in self._keys()]
+        shown = ", ".join(f"{key} {kind.removeprefix('key')}" for kind, key in seen)
+        return Finding(seen == once * times, f"keys: {shown or 'none'}")
+
+    def box_has(self, text: str) -> Finding:
+        changes = [event.text for event in self.events if event.kind == "text"]
+        return Finding(changes == [text], f"the box has {changes[-1]!r}" if changes else "no change")
+
+    def selected(self, text: str) -> Finding:
+        keys = self._keys()
+        selected = keys[-1].selected if keys else None
+        return Finding(selected == text, f"selected {selected!r}")
+
+    def focused(self, section: str) -> Finding:
+        keys = self._keys()
+        focus = keys[-1].section if keys else None
+        return Finding(focus == section, f"the focus is on section: {focus or 'none'}")
+
+    def _keys(self) -> list[PageEvent]:
+        return [event for event in self.events if event.kind in ("keydown", "keyup")]
 
     def pressed_nothing(self) -> Finding:
         kinds = ", ".join(event.kind for event in self._presses())

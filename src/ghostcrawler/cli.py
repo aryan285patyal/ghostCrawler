@@ -16,7 +16,7 @@ from ghostcrawler.perform import ActionError, check_targets, perform, perform_al
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, MouseSettings, Speed
 from ghostcrawler.settings_file import (
-    SECTION,
+    NAME_PREFIX,
     SettingsFileError,
     load_settings,
     reset_settings,
@@ -26,6 +26,7 @@ from ghostcrawler.settings_file import (
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
 
+SAVED_FIRST = "Settings that you have saved replace the defaults shown here."
 STOPPED = 3
 """The exit code when the user takes the mouse back. Failures are 1 and wrong options are 2."""
 
@@ -120,9 +121,9 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
     started = False
     try:
         actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
+        settings = load_settings()
         if check:
             return _check(actions, mouse)
-        settings = load_settings()
         started = True
         for number, result in enumerate(perform_all(actions, mouse, settings), start=1):
             if as_json:
@@ -166,7 +167,7 @@ def _settings(args: argparse.Namespace) -> int:
     try:
         if args.command == "set":
             settings = save_setting(args.name, args.value)
-            print(f"Saved {args.name} = {_shown(settings, args.name.removeprefix(SECTION))}")
+            print(f"Saved {args.name} = {_shown(settings, args.name.removeprefix(NAME_PREFIX))}")
         elif args.command == "reset":
             reset_settings()
             print("Every setting is back to its default")
@@ -182,7 +183,7 @@ def _show_settings(settings: MouseSettings) -> None:
     print(f"{path}{'' if path.exists() else ' (nothing saved yet)'}")
     for name in MouseSettings.model_fields:
         source = "saved" if name in settings.model_fields_set else "default"
-        print(f"{SECTION + name:<24}{_shown(settings, name):<12}{source}")
+        print(f"{NAME_PREFIX + name:<24}{_shown(settings, name):<12}{source}")
 
 
 def _shown(settings: MouseSettings, name: str) -> str:
@@ -316,8 +317,7 @@ def _parser() -> argparse.ArgumentParser:
     mouse = sections.add_parser(
         "mouse",
         help="read and move the mouse pointer",
-        description="Press Esc or move the mouse yourself to stop a command that is using it. "
-        "Settings saved with `ghostcrawler settings set` replace the defaults shown in the help.",
+        description="Press Esc or move the mouse yourself to stop a command that is using it.",
     )
     commands = mouse.add_subparsers(dest="command", required=True)
     commands.add_parser("position", help="print the pointer's coordinates")
@@ -383,6 +383,8 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    for command in (move, click, hold, preview):
+        command.epilog = SAVED_FIRST
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)
     _add_path_options(preview)
     return parser

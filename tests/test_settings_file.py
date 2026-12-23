@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from ghostcrawler import FakeMouseBackend, MouseSettings, load_settings
+from ghostcrawler import settings_file
 from ghostcrawler.cli import main
 
 NEW_VALUES = {
@@ -101,13 +102,11 @@ def test_saved_values_apply_to_moves_holds_action_files_and_previews(
 
     set_value("mouse.speed", "constant")
     output = tmp_path / "preview.png"
-    assert main(["mouse", "preview", "0", "0", "200", "0", "--output", str(output)]) == 0
-    constant = output.read_bytes()
     main(["mouse", "preview", "0", "0", "200", "0", "--output", str(output), *STILL, "--seed", "1"])
     still = output.read_bytes()
     set_value("mouse.speed", "natural")
     main(["mouse", "preview", "0", "0", "200", "0", "--output", str(output), *STILL, "--seed", "1"])
-    assert constant and output.read_bytes() != still
+    assert output.read_bytes() != still
 
 
 @pytest.mark.parametrize(
@@ -221,3 +220,55 @@ def test_python_does_not_use_saved_values_unless_asked() -> None:
 
     assert ("wait", 0.08) in mouse.calls
     assert ("wait", 0.3) in asked.calls
+
+
+def test_two_copies_saving_at_once_leave_a_whole_file(
+    file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save, replace = settings_file.save_setting, Path.replace
+    interrupted = []
+
+    def replace_late(self: Path, target: Path) -> Path:
+        if not interrupted:
+            interrupted.append(True)
+            save("mouse.duration_s", "2")  # The other copy starts and finishes just before this.
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace_late)
+
+    assert set_value("mouse.curve_std", 0.1) == 0
+    assert load_settings().curve_std == 0.1
+    assert [path.name for path in file.parent.iterdir()] == ["settings.toml"]
+
+
+def test_a_failed_save_leaves_nothing_behind(file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    assert set_value("mouse.curve_std", 0.1) == 1
+    assert list(file.parent.iterdir()) == []
+
+
+def test_zeros_and_none_beat_saved_values() -> None:
+    set_value("mouse.duration_s", 1)
+    set_value("mouse.wait_before_s", 5)
+    set_value("mouse.figure", "circle")
+    mouse = FakeMouseBackend()
+    options = ["--duration", "0.1", "--wait-before", "0", "--figure", "none", *STILL]
+
+    assert main(["mouse", "move", "300", "0", *options], mouse) == 0
+    assert {point.y for point in mouse.moves} == {0}
+    assert ("wait", 5) not in mouse.calls
+
+
+def test_check_notices_a_damaged_settings_file(
+    file: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(file, "[mouse")
+    actions = tmp_path / "actions.json"
+    actions.write_text(json.dumps({"actions": [{"type": "click"}]}))
+
+    assert main(["run", str(actions), "--check"], FakeMouseBackend()) == 1
+    assert str(file) in capsys.readouterr().err

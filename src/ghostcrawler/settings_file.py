@@ -5,13 +5,14 @@ import os
 import sys
 import tomllib
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ghostcrawler.settings import MouseSettings
 from ghostcrawler.validation import explain
 
-SECTION = "mouse."
+NAME_PREFIX = "mouse."
 
 
 class SettingsFileError(Exception):
@@ -61,15 +62,15 @@ def save_setting(name: str, value: str) -> MouseSettings:
 
     Raises SettingsFileError, leaving the file as it was, if anything is wrong.
     """
-    field = name.removeprefix(SECTION)
-    if not name.startswith(SECTION) or field not in MouseSettings.model_fields:
-        valid = ", ".join(SECTION + known for known in MouseSettings.model_fields)
+    field = name.removeprefix(NAME_PREFIX)
+    if not name.startswith(NAME_PREFIX) or field not in MouseSettings.model_fields:
+        valid = ", ".join(NAME_PREFIX + known for known in MouseSettings.model_fields)
         raise SettingsFileError(f"There is no setting called {name!r}. The settings are: {valid}")
     saved = load_settings().model_dump(exclude_unset=True)
     try:
         settings = MouseSettings.model_validate(saved | {field: value})
     except ValidationError as invalid:
-        raise SettingsFileError(explain(invalid, SECTION)) from invalid
+        raise SettingsFileError(explain(invalid, NAME_PREFIX)) from invalid
     _write(settings)
     return settings
 
@@ -89,11 +90,18 @@ def _write(settings: MouseSettings) -> None:
     saved = settings.model_dump(exclude_unset=True)
     lines = [f"{name} = {json.dumps(value)}" for name, value in saved.items()]
     path = settings_path()
-    # Written beside it and then swapped in, so that a failure cannot leave half a file.
-    unfinished = path.with_suffix(".new")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        unfinished.write_text("\n".join(["[mouse]", *lines, ""]), encoding="utf-8")
-        unfinished.replace(path)
+        # Written beside it and then swapped in, so that a failure cannot leave half a file.
+        # The name is a new one each time, in case two copies of the program save at once.
+        with NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent, suffix=".new", delete=False
+        ) as unfinished:
+            unfinished.write("\n".join(["[mouse]", *lines, ""]))
+        try:
+            Path(unfinished.name).replace(path)
+        except OSError:
+            Path(unfinished.name).unlink(missing_ok=True)
+            raise
     except OSError as failure:
         raise SettingsFileError(f"Could not save the settings: {failure}") from failure

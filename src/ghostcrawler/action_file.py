@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
 from ghostcrawler.actions import Action
+from ghostcrawler.validation import plain_message
 
 
 class ActionFileError(Exception):
@@ -102,7 +103,7 @@ _Loader.add_implicit_resolver(
 
 def _explain(problem: ErrorDetails) -> str:
     """Say where a mistake is in the user's terms: the Action's number, then the field."""
-    message = problem["msg"].removeprefix("Value error, ")
+    message = plain_message(problem)
     place = [str(part) for part in problem["loc"]]
     match problem["loc"]:
         case ("actions", int(index), *rest):

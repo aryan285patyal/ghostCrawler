@@ -1,6 +1,12 @@
 """Puts Pydantic's complaints into words for the user."""
 
 from pydantic import ValidationError
+from pydantic_core import ErrorDetails
+
+
+def plain_message(problem: ErrorDetails) -> str:
+    """What is wrong, without saying where."""
+    return problem["msg"].removeprefix("Value error, ")
 
 
 def explain(invalid: ValidationError, prefix: str = "") -> str:
@@ -10,7 +16,7 @@ def explain(invalid: ValidationError, prefix: str = "") -> str:
         + ": ".join(
             [
                 *filter(None, [".".join(map(str, problem["loc"]))]),
-                problem["msg"].removeprefix("Value error, "),
+                plain_message(problem),
             ]
         )
         for problem in invalid.errors()

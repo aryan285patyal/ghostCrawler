@@ -1,11 +1,25 @@
 """The boundary between GhostCrawler and the real mouse."""
 
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.settings import Button
+
+Check = Callable[[], None]
+"""Raises an exception if whatever is going on should stop."""
+
+CHECK_EVERY_S = 0.01
+
+
+def pause(seconds: float, check: Check) -> None:
+    """Wait, checking often enough to stop within a small part of the time a person notices."""
+    end = time.perf_counter() + seconds
+    while (left := end - time.perf_counter()) > 0:
+        time.sleep(min(left, CHECK_EVERY_S))
+        check()
 
 
 class MouseBackend(Protocol):
@@ -28,8 +42,12 @@ class MouseBackend(Protocol):
 
     def release(self, button: Button) -> None: ...
 
-    def wait(self, seconds: float) -> None:
-        """Pause between inputs."""
+    def wait(self, seconds: float, check: Check) -> None:
+        """Pause between inputs, calling check often. Whatever it raises ends the wait."""
+        ...
+
+    def escape_pressed(self) -> bool:
+        """Whether the Esc key is down, or has been since this was last asked."""
         ...
 
 
@@ -66,8 +84,12 @@ class FakeMouseBackend:
     def release(self, button: Button) -> None:
         self.calls.append(("release", button))
 
-    def wait(self, seconds: float) -> None:
+    def wait(self, seconds: float, check: Check) -> None:
         self.calls.append(("wait", seconds))
+        check()
+
+    def escape_pressed(self) -> bool:
+        return False
 
 
 def press(button: Button, mouse: MouseBackend | None = None) -> None:

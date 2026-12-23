@@ -40,6 +40,10 @@ _Avoid_: long press, drag
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture
 
+**Stop**:
+The user taking the mouse back while an **Action** is using it, by pressing Esc or moving the mouse by hand. It ends everything that was going to follow, and is not a failure.
+_Avoid_: abort, cancel, kill switch
+
 **Action file**:
 A list of **Actions** written by hand or by a program, carried out in order. Unlike a **Procedure**, nothing says that it achieves a goal.
 _Avoid_: script, macro, sequence

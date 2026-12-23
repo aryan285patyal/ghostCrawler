@@ -17,6 +17,7 @@ from ghostcrawler.bench.checks import CHECKS
 from ghostcrawler.bench.judging import PageEvent
 from ghostcrawler.cli import main
 from ghostcrawler.settings import Button
+from ghostcrawler.backend import Check
 
 SCALE = 2
 SCREEN = Area(-1920, 0, 0, 1080)
@@ -51,7 +52,7 @@ class WatchedMouse(FakeMouseBackend):
         super().release(button)
         self._show("up", button)
 
-    def wait(self, seconds: float) -> None:
+    def wait(self, seconds: float, check: Check) -> None:
         self.skipped_s += seconds  # Exact, however busy the computer is.
 
     def _show(self, kind: str, button: Button | None = None) -> None:

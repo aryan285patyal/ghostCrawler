@@ -18,6 +18,7 @@ from ghostcrawler import (
     perform_all,
 )
 from ghostcrawler.cli import main
+from ghostcrawler.backend import Check
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 THREE_MOVES = """
@@ -135,7 +136,7 @@ def test_ctrl_c_says_which_action_was_stopped(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class InterruptedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
+        def wait(self, seconds: float, check: Check) -> None:
             raise KeyboardInterrupt
 
     mouse = InterruptedMouse()

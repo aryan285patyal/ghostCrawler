@@ -14,6 +14,7 @@ from ghostcrawler.bench.judging import Finding, PageEvent, Seen
 from ghostcrawler.bench.page import BenchError, Page, PageMessage
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.perform import perform
+from ghostcrawler.stopping import MouseStopped
 
 COUNTDOWN_S = 3.0
 """Time to let go of the mouse. The page mentions it too."""
@@ -55,7 +56,7 @@ def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
         page.wait_for_start()
         try:
             return _run_checks(page, mouse)
-        except (BenchError, OSError) as failure:
+        except (BenchError, MouseStopped, OSError) as failure:
             page.show({"phase": "stopped", "checks": [], "error": str(failure)})
             time.sleep(PAUSE_S)  # For the page to ask what to show, if it is still there.
             raise

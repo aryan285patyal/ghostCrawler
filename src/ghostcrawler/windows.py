@@ -8,10 +8,10 @@ if sys.platform != "win32":
 import atexit
 import ctypes
 import threading
-import time
 from collections.abc import Sequence
 from ctypes import wintypes
 
+from ghostcrawler.backend import Check, pause
 from ghostcrawler.geometry import Area, Point, to_absolute
 from ghostcrawler.settings import Button
 
@@ -26,6 +26,8 @@ MOUSEEVENTF_ABSOLUTE = 0x8000
 
 CTRL_C_EVENT = 0
 CTRL_CLOSE_EVENT = 2
+
+VK_ESCAPE = 0x1B
 
 SM_SWAPBUTTON = 23
 SM_XVIRTUALSCREEN = 76
@@ -85,6 +87,9 @@ user32.EnumDisplayMonitors.restype = wintypes.BOOL
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+
 
 class WindowsMouseBackend:
     def __init__(self) -> None:
@@ -132,8 +137,12 @@ class WindowsMouseBackend:
             _send(_releases.get(button, up))
             _releases.pop(button, None)
 
-    def wait(self, seconds: float) -> None:
-        time.sleep(seconds)
+    def wait(self, seconds: float, check: Check) -> None:
+        pause(seconds, check)
+
+    def escape_pressed(self) -> bool:
+        # One bit says that the key is down, and another that it went down since the last call.
+        return bool(user32.GetAsyncKeyState(VK_ESCAPE))
 
 
 def _send(flags: int, dx: int = 0, dy: int = 0) -> None:

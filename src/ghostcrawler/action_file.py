@@ -1,8 +1,10 @@
-"""Reads a list of Actions written as YAML or JSON."""
+"""Reads a list of Actions written as YAML or JSON, and writes one as YAML."""
 
 import json
 import re
-from collections.abc import Hashable, Iterable
+import sys
+import textwrap
+from collections.abc import Hashable, Iterable, Sequence
 from typing import Annotated, Any
 
 import yaml
@@ -32,6 +34,42 @@ def read_actions(text: str | bytes) -> list[Action]:
         return _ActionFile.model_validate(contents).actions
     except ValidationError as invalid:
         raise ActionFileError("\n".join(map(_explain, invalid.errors()))) from invalid
+
+
+def write_actions(actions: Sequence[Action], comments: Sequence[str | None] | None = None) -> str:
+    """The contents of an Action file, which must be saved as UTF-8.
+
+    Fields that were not set are left out, so that they go on following the settings. Comments
+    has one for each Action, or None for an Action without one, and goes above it. Text to type
+    is written as it is, even if it is a password.
+    """
+    if not actions:
+        raise ActionFileError("An Action file must have at least one Action")
+    if comments is None:
+        comments = [None] * len(actions)
+    if len(comments) != len(actions):
+        raise ValueError("There must be one comment, or None, for each Action")
+    return "actions:\n" + "".join(
+        _write_comment(comment or "") + _write(action)
+        for action, comment in zip(actions, comments)
+    )
+
+
+def _write_comment(comment: str) -> str:
+    # splitlines knows every line break that YAML does.
+    lines = [yaml.reader.Reader.NON_PRINTABLE.sub(" ", line) for line in comment.splitlines()]
+    return "".join(f"  # {line}".rstrip() + "\n" for line in lines)
+
+
+def _write(action: Action) -> str:
+    own = type(action).__annotations__
+    fields = action.model_dump(mode="json", exclude_unset=True)
+    # The type may not have been set, and says the most. The fields all Actions share go last.
+    ordered = {"type": action.type} | dict(sorted(fields.items(), key=lambda f: f[0] not in own))
+    text = yaml.dump(
+        [ordered], Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=sys.maxsize
+    )
+    return textwrap.indent(text, "  ")
 
 
 def _parse(text: str | bytes) -> Any:
@@ -103,6 +141,19 @@ _Loader.add_implicit_resolver(
     re.compile(r"[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|[-+]?\.inf$|\.nan$"),
     None,
 )
+
+
+class _Dumper(yaml.SafeDumper):
+    """Quotes all text but plain words, because _Loader takes 09 and 1e5 for numbers."""
+
+
+def _quoted(dumper: _Dumper, text: str) -> yaml.ScalarNode:
+    # Words such as yes and null are quoted by PyYAML itself.
+    style = None if text.isascii() and text.isidentifier() else '"'
+    return dumper.represent_scalar("tag:yaml.org,2002:str", text, style)
+
+
+_Dumper.add_representer(str, _quoted)
 
 
 def _explain(problem: ErrorDetails) -> str:

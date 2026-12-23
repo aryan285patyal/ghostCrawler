@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QPushButton, QSpinBox, QTreeWidget, QWidget
 
 from ghostcrawler import (
     Action,
@@ -20,6 +20,7 @@ from ghostcrawler import (
     TypeAction,
 )
 from ghostcrawler.backend import StopCheck
+from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.runner import ActionRunner
 from ghostcrawler.gui.shared import Busy, Guard, RunEnd, WindowControl
@@ -504,3 +505,61 @@ def test_closing_the_gui_during_a_hold_stops_it_and_then_closes(
 
     assert mouse.calls[-1] == ("release", "left")
     assert ends == [RunEnd("stopped", ASKED, 1)]
+
+
+class ActionsInGui:
+    """The Actions View of the whole GUI, with the real runner behind it."""
+
+    def __init__(self, gui: MainWindow) -> None:
+        self.gui = gui
+        gui.show()
+        [self.view] = gui.findChildren(ActionsView)
+        [self.tree] = self.view.findChildren(QTreeWidget)
+        [countdown] = [
+            each
+            for each in self.view.findChildren(QSpinBox)
+            if each.accessibleName() == "Countdown"
+        ]
+        countdown.setValue(0)
+
+    def load(self, *actions: Action) -> None:
+        self.view._actions.load(actions)
+
+    def run(self, button: str) -> None:
+        """Press it, and wait until it can be pressed again."""
+        [found] = [b for b in self.view.findChildren(QPushButton) if b.text() == button]
+        found.click()
+        wait_for(found.isEnabled)
+
+    @property
+    def results(self) -> list[str]:
+        rows = [self.tree.topLevelItem(row) for row in range(self.tree.topLevelItemCount())]
+        return [row.text(2) for row in rows if row]
+
+
+def test_a_list_is_run_from_the_actions_view(
+    gui: MainWindow, mouse: Desk, keyboard: FakeKeyboardBackend
+) -> None:
+    actions = ActionsInGui(gui)
+    actions.load(ClickAction(), TypeAction(text="hi"), ClickAction())
+    mouse.when[3] = lambda: setattr(keyboard, "window", None)
+
+    actions.run("Run all")
+
+    first, second, third = actions.results
+    assert first.startswith("Done")
+    assert second == "Failed: No window is in front to type into"
+    assert third == "Not reached"
+    assert gui.isVisible() and not gui.isMinimized()
+
+
+def test_a_refused_target_is_named_by_its_number_in_the_whole_list_only(gui: MainWindow) -> None:
+    actions = ActionsInGui(gui)
+    actions.load(ClickAction(), MoveAction(x=5000, y=5))
+    actions.tree.setCurrentIndex(actions.tree.model().index(1, 0))
+
+    actions.run("Run selected")
+
+    shown = actions.view._status.text()
+    assert "Action 2" in shown and "(5000, 5) is not on any monitor" in shown
+    assert "Action 1" not in shown and "Action 1" not in actions.results[1]

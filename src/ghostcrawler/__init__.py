@@ -5,6 +5,8 @@ from ghostcrawler.model import ModelAnswer, ModelError, ModelSettings, NoPositio
 from ghostcrawler.perform import ActionError, perform, perform_all
 from ghostcrawler.screen import FakeScreen, Screen, ScreenError, Screenshot, capture
 from ghostcrawler.settings import MouseSettings
+from ghostcrawler.settings_file import SettingsFileError, load_settings
+from ghostcrawler.stopping import MouseStopped
 
 __all__ = [
     "Action",
@@ -20,14 +22,17 @@ __all__ = [
     "ModelSettings",
     "MouseBackend",
     "MouseSettings",
+    "MouseStopped",
     "MoveAction",
     "NoPositionError",
     "Point",
     "Screen",
     "ScreenError",
     "Screenshot",
+    "SettingsFileError",
     "ask",
     "capture",
+    "load_settings",
     "perform",
     "perform_all",
     "press",

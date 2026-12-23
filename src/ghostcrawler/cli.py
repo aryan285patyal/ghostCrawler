@@ -17,6 +17,20 @@ from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, MouseSettings, Speed
+from ghostcrawler.settings_file import (
+    NAME_PREFIX,
+    SettingsFileError,
+    load_settings,
+    reset_settings,
+    save_setting,
+    settings_path,
+)
+from ghostcrawler.stopping import MouseStopped
+from ghostcrawler.validation import explain
+
+SAVED_FIRST = "Settings that you have saved replace the defaults shown here."
+STOPPED = 3
+"""The exit code when the user takes the mouse back. Failures are 1 and wrong options are 2."""
 
 
 def main(
@@ -29,6 +43,8 @@ def main(
         return _bench(mouse, args.output)
     if args.section == "run":
         return _run(args.file, args.check, args.json, mouse)
+    if args.section == "settings":
+        return _settings(args)
     if args.section == "screen":
         return _capture(args.monitor, args.output, screen)
     if args.section == "model":
@@ -49,7 +65,7 @@ def main(
             return _perform(click, mouse)
         move = MoveAction(hold=args.hold, **_path_fields(args), **_wait_fields(args))
     except ValidationError as invalid:
-        return _fail(_explain(invalid))
+        return _fail(explain(invalid))
     if args.command == "preview":
         return _preview(Point(args.start_x, args.start_y), move, args.output)
     return _perform(move, mouse)
@@ -81,6 +97,8 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
 
     try:
         report = run_bench(mouse)
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
     except KeyboardInterrupt:
         return _fail("Stopped")
     except (BenchError, OSError) as failure:
@@ -107,17 +125,20 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
     started = False
     try:
         actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
+        settings = load_settings()
         if check:
             return _check(actions, mouse)
         started = True
-        for number, result in enumerate(perform_all(actions, mouse), start=1):
+        for number, result in enumerate(perform_all(actions, mouse, settings), start=1):
             if as_json:
                 print(result.model_dump_json(), flush=True)
             elif result.ok:
                 print(f"{number}. {_describe(actions[number - 1], result)}", flush=True)
             if not result.ok:
                 return _fail(f"Action {number} failed: {result.error}")
-    except (ActionFileError, ActionError, OSError) as problem:
+    except MouseStopped as stop:
+        return _stopped(f"Stopped during Action {number + 1}: {stop}")
+    except (ActionFileError, ActionError, OSError, SettingsFileError) as problem:
         return _fail(str(problem))
     except KeyboardInterrupt:
         return _fail(f"Stopped during Action {number + 1}" if started else "Stopped")
@@ -148,7 +169,7 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
         else:
             answer = ask(capture(args.monitor, screen).image, args.description, settings)
     except ValidationError as invalid:
-        return _fail(_explain(invalid))
+        return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
     except (ModelError, ScreenError, OSError) as failure:
@@ -176,6 +197,33 @@ def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
     return 0
 
 
+def _settings(args: argparse.Namespace) -> int:
+    try:
+        if args.command == "set":
+            settings = save_setting(args.name, args.value)
+            print(f"Saved {args.name} = {_shown(settings, args.name.removeprefix(NAME_PREFIX))}")
+        elif args.command == "reset":
+            reset_settings()
+            print("Every setting is back to its default")
+        else:
+            _show_settings(load_settings())
+    except SettingsFileError as problem:
+        return _fail(str(problem))
+    return 0
+
+
+def _show_settings(settings: MouseSettings) -> None:
+    path = settings_path()
+    print(f"{path}{'' if path.exists() else ' (nothing saved yet)'}")
+    for name in MouseSettings.model_fields:
+        source = "saved" if name in settings.model_fields_set else "default"
+        print(f"{NAME_PREFIX + name:<24}{_shown(settings, name):<12}{source}")
+
+
+def _shown(settings: MouseSettings, name: str) -> str:
+    return str(getattr(settings, name)).removesuffix(".0")
+
+
 def _position(mouse: MouseBackend | None) -> int:
     try:
         position = (mouse or real_mouse()).position()
@@ -190,8 +238,8 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
     from ghostcrawler.preview import PreviewError, save_preview
 
     try:
-        save_preview(start, action, output)
-    except (PreviewError, OSError) as failure:
+        save_preview(start, action, output, load_settings())
+    except (PreviewError, OSError, SettingsFileError) as failure:
         return _fail(str(failure))
     print(f"Saved {output.resolve()}")
     return 0
@@ -199,7 +247,11 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
 
 def _perform(action: Action, mouse: MouseBackend | None) -> int:
     try:
-        result = perform(action, mouse)
+        result = perform(action, mouse, load_settings())
+    except SettingsFileError as problem:
+        return _fail(str(problem))
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
     except KeyboardInterrupt:
         return _fail("Stopped")
     if result.error is not None:
@@ -221,16 +273,14 @@ def _describe(action: Action, result: ActionResult) -> str:
             assert_never(action)
 
 
-def _explain(invalid: ValidationError) -> str:
-    return "; ".join(
-        ": ".join([*map(str, problem["loc"]), problem["msg"].removeprefix("Value error, ")])
-        for problem in invalid.errors()
-    )
-
-
 def _fail(message: str) -> int:
     print(f"Error: {message}", file=sys.stderr)
     return 1
+
+
+def _stopped(message: str) -> int:
+    print(message, file=sys.stderr)
+    return STOPPED
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -252,7 +302,7 @@ def _parser() -> argparse.ArgumentParser:
         "run",
         help="carry out the Actions listed in a file, in order",
         description="The whole file is checked before anything moves. "
-        "A failure stops the run there.",
+        "A failure stops the run there, and so does pressing Esc or moving the mouse yourself.",
     )
     run.add_argument(
         "file", metavar="FILE", help="YAML or JSON with a list called actions; - reads piped input"
@@ -264,6 +314,19 @@ def _parser() -> argparse.ArgumentParser:
     modes.add_argument(
         "--json", action="store_true", help="print each result as a line of JSON, for programs"
     )
+    settings = sections.add_parser(
+        "settings", help="keep your own mouse settings, so that they need not be typed each time"
+    )
+    changes = settings.add_subparsers(dest="command", required=True)
+    changes.add_parser("show", help="print every setting, and where the saved ones are kept")
+    setting = changes.add_parser(
+        "set",
+        help="save one setting",
+        description="An option such as --duration still beats a saved setting, for that run only.",
+    )
+    setting.add_argument("name", metavar="NAME", help="such as mouse.duration_s")
+    setting.add_argument("value", metavar="VALUE")
+    changes.add_parser("reset", help="go back to the defaults")
     screen = sections.add_parser("screen", help="take a picture of the screen")
     capturing = screen.add_subparsers(dest="command", required=True).add_parser(
         "capture",
@@ -286,7 +349,11 @@ def _parser() -> argparse.ArgumentParser:
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
     _add_model_section(sections)
-    mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
+    mouse = sections.add_parser(
+        "mouse",
+        help="read and move the mouse pointer",
+        description="Press Esc or move the mouse yourself to stop a command that is using it.",
+    )
     commands = mouse.add_subparsers(dest="command", required=True)
     commands.add_parser("position", help="print the pointer's coordinates")
     move = commands.add_parser(
@@ -351,6 +418,8 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    for command in (move, click, hold, preview):
+        command.epilog = SAVED_FIRST
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)
     _add_path_options(preview)
     return parser

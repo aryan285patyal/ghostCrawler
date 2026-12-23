@@ -12,6 +12,15 @@ uv sync
 
 ## Use
 
+Take the mouse back at any time while a command is using it:
+
+- **Press Esc,** whichever window is in front.
+- **Move the mouse yourself,** by more than a small knock.
+
+Either one stops it at once, releases any button it was holding, and ends a whole Action file, not just the current Action. The command says what stopped it, and its exit code is 3. If the program in front runs as administrator, Windows may hide Esc, so move the mouse instead.
+
+Moving the mouse only counts once the command has started to use it, so you can still move it during a `--wait-before`. In an Action file that is only before the first Action, but Esc always works. From Python, a Stop raises `MouseStopped`.
+
 Print where the pointer is now, as `X Y`. Hover over something first to find the coordinates to use for it:
 
 ```powershell
@@ -24,7 +33,7 @@ Move the pointer to a coordinate, along a slightly curved, slightly wandering pa
 uv run ghostcrawler mouse move 800 400
 ```
 
-A Move takes 0.5 seconds unless you say otherwise. `--duration 0` goes straight there:
+A Move takes 0.5 seconds unless you say otherwise. You can [save](#save-your-settings) another value for this and the other defaults below. `--duration 0` goes straight there:
 
 ```powershell
 uv run ghostcrawler mouse move 800 400 --duration 1.5
@@ -77,7 +86,7 @@ uv run ghostcrawler mouse hold --button left --for 2
 uv run ghostcrawler mouse move 800 400 --hold left
 ```
 
-The button is released when the time is up or the pointer has arrived, and also after an error, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
+The button is released when the time is up or the pointer has arrived, and also after an error, Esc, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
 
 `mouse move`, `mouse click` and `mouse hold` can also wait, for example to give you time to switch windows:
 
@@ -107,7 +116,7 @@ actions:
     hold_s: 2
 ```
 
-Each Action has a `type` and its own fields, and any that are left out use the defaults:
+Each Action has a `type` and its own fields, and any that are left out use your saved settings, or the defaults:
 
 - `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
@@ -129,6 +138,18 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
+
+### Save your settings
+
+Keep the values you prefer, instead of typing them each time:
+
+```powershell
+uv run ghostcrawler settings set mouse.duration_s 0.8
+uv run ghostcrawler settings show
+uv run ghostcrawler settings reset
+```
+
+`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them.
 
 ### Take a screenshot
 
@@ -213,7 +234,7 @@ From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raise
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves, Clicks and Holds on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc leaves full screen, which stops the run before the next check.
+This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves, Clicks and Holds on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 
@@ -225,5 +246,6 @@ The page can only tell positions apart to about one of its own pixels, so at 225
 uv run pytest                  # any OS, uses a fake mouse and screen
 uv run pytest -m real_pointer  # Windows only, moves the real pointer, and clicks in a test window
 uv run pytest -m real_screen   # Windows only, shows a small test window on each monitor
+uv run pytest -m real_model -s # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor
 uv run mypy
 ```

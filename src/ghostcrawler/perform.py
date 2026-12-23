@@ -6,10 +6,11 @@ from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 
 from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
-from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.settings import Button, MouseSettings
+from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
@@ -29,13 +30,29 @@ def perform(
 
     Anything the Action leaves out comes from the settings.
     Failures come back in the result rather than being raised.
+    Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been
+    used, which is after any wait before the Action.
     """
+    began = time.perf_counter()
+    try:
+        guarded = GuardedMouse(mouse or real_mouse())
+    except OSError as failure:
+        took_s = time.perf_counter() - began
+        return ActionResult(ok=False, start=None, end=None, duration_s=took_s, error=str(failure))
+    return perform_guarded(action, guarded, settings)
+
+
+def perform_guarded(
+    action: Action, mouse: GuardedMouse, settings: MouseSettings = MouseSettings()
+) -> ActionResult:
+    """`perform` for a mouse that is used for more than one Action, so that no stop is missed."""
     began = time.perf_counter()
     waited_s = 0.0
     start = end = None
     error = None
     try:
-        mouse = mouse or real_mouse()
+        mouse.check()
+        mouse.start_action()
         settings = action.settings_with(settings)
         start = mouse.position()
         if action.target:
@@ -44,13 +61,15 @@ def perform(
         if settings.wait_before_s:
             waited_s += _wait(settings.wait_before_s, mouse)
             start = mouse.position()
+        mouse.use_from(start)
         _carry_out(action, start, mouse, settings)
+        mouse.check()
         end = action.target or start
         if settings.wait_after_s:
             waited_s += _wait(settings.wait_after_s, mouse)
     except (ActionError, OSError) as failure:
         error = str(failure)
-        end = _position_if_readable(mouse)
+        end = mouse.position_if_readable()
     return ActionResult(
         ok=error is None,
         start=start,
@@ -61,7 +80,7 @@ def perform(
     )
 
 
-def _wait(seconds: float, mouse: MouseBackend) -> float:
+def _wait(seconds: float, mouse: GuardedMouse) -> float:
     """Wait, and return how long that really took."""
     began = time.perf_counter()
     mouse.wait(seconds)
@@ -78,17 +97,19 @@ def perform_all(
     Loop over it: each Action is carried out only when its result is asked for.
     Every target is checked first, so that one that is on no monitor cannot leave the Actions
     half done: it raises ActionError before anything moves. Raises OSError without a mouse.
+    Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been
+    used. That counts between Actions too.
     """
-    mouse = mouse or real_mouse()
-    check_targets(actions, mouse)
+    guarded = GuardedMouse(mouse or real_mouse())
+    check_targets(actions, guarded)
     for action in actions:
-        result = perform(action, mouse, settings)
+        result = perform_guarded(action, guarded, settings)
         yield result
         if not result.ok:
             return
 
 
-def check_targets(actions: Sequence[Action], mouse: MouseBackend) -> None:
+def check_targets(actions: Sequence[Action], mouse: MouseBackend | GuardedMouse) -> None:
     """Raise ActionError, naming the Action, if any target is on no monitor."""
     monitors = mouse.monitors()
     for number, action in enumerate(actions, start=1):
@@ -105,15 +126,8 @@ def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
 
 
-def _position_if_readable(mouse: MouseBackend | None) -> Point | None:
-    try:
-        return mouse.position() if mouse else None
-    except OSError:
-        return None
-
-
 def _carry_out(
-    action: Action, start: Point, mouse: MouseBackend, settings: MouseSettings
+    action: Action, start: Point, mouse: GuardedMouse, settings: MouseSettings
 ) -> None:
     """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
     if isinstance(action, HoldAction):
@@ -135,7 +149,7 @@ def _plan(
     action: MoveAction | ClickAction,
     target: Point,
     start: Point,
-    mouse: MouseBackend,
+    mouse: GuardedMouse,
     settings: MouseSettings,
 ) -> PointerPath:
     monitors = mouse.monitors()
@@ -146,14 +160,15 @@ def _plan(
         raise ActionError(str(problem)) from problem
 
 
-def _move(target: Point, path: PointerPath, mouse: MouseBackend, settings: MouseSettings) -> None:
+def _move(target: Point, path: PointerPath, mouse: GuardedMouse, settings: MouseSettings) -> None:
     _follow(path, settings.duration_s, settings.sample_rate_hz, mouse)
-    mouse.move_to(target)
-    _confirm_arrival(target, mouse)
+    if mouse.move_to(target) != target:
+        _confirm_arrival(target, mouse)
 
 
-def _while_pressed(button: Button, mouse: MouseBackend, act: Callable[[], None]) -> None:
+def _while_pressed(button: Button, mouse: GuardedMouse, act: Callable[[], None]) -> None:
     """Do something with a button pressed, and release it however that ends."""
+    mouse.check()
     # Windows would keep the button down even after the program ends, so always release it.
     # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:
@@ -163,10 +178,14 @@ def _while_pressed(button: Button, mouse: MouseBackend, act: Callable[[], None])
         try:
             _release(button, mouse)
         except OSError as failure:
-            raise ActionError(f"The {button} button may still be pressed: {failure}") from failure
+            problem = f"The {button} button may still be pressed: {failure}"
+            # What was already being raised, if anything, when the release failed.
+            if isinstance(failure.__context__, MouseStopped):
+                raise MouseStopped(f"{failure.__context__}. {problem}") from failure
+            raise ActionError(problem) from failure
 
 
-def _release(button: Button, mouse: MouseBackend) -> None:
+def _release(button: Button, mouse: GuardedMouse) -> None:
     try:
         mouse.release(button)
     except KeyboardInterrupt:  # Ctrl+C was pressed again.
@@ -175,7 +194,7 @@ def _release(button: Button, mouse: MouseBackend) -> None:
 
 
 def _follow(
-    path: PointerPath, duration_s: float, sample_rate_hz: float, mouse: MouseBackend
+    path: PointerPath, duration_s: float, sample_rate_hz: float, mouse: GuardedMouse
 ) -> None:
     """Update the pointer until duration_s is up, stopping just short of the target.
 
@@ -185,15 +204,16 @@ def _follow(
     elapsed = 0.0
     while elapsed < duration_s:
         next_update = (math.floor(elapsed * sample_rate_hz) + 1) / sample_rate_hz
-        time.sleep(max(0.0, min(next_update, duration_s) - elapsed))
+        pause(min(next_update, duration_s) - elapsed, mouse.check)
         elapsed = time.perf_counter() - began
         if elapsed < duration_s:
             mouse.move_to(path(elapsed / duration_s))
 
 
-def _confirm_arrival(target: Point, mouse: MouseBackend) -> None:
+def _confirm_arrival(target: Point, mouse: GuardedMouse) -> None:
     deadline = time.perf_counter() + ARRIVAL_TIMEOUT_S
     while (position := mouse.position()) != target:
+        mouse.check()
         if time.perf_counter() >= deadline:
             raise ActionError(f"The pointer stopped at {position} instead of {target}")
         time.sleep(ARRIVAL_POLL_S)

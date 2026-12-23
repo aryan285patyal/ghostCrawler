@@ -17,6 +17,7 @@ from ghostcrawler.bench.checks import CHECKS
 from ghostcrawler.bench.judging import PageEvent
 from ghostcrawler.cli import main
 from ghostcrawler.settings import Button
+from ghostcrawler.backend import StopCheck
 
 SCALE = 2
 SCREEN = Area(-1920, 0, 0, 1080)
@@ -51,7 +52,7 @@ class WatchedMouse(FakeMouseBackend):
         super().release(button)
         self._show("up", button)
 
-    def wait(self, seconds: float) -> None:
+    def wait(self, seconds: float, check: StopCheck) -> None:
         self.skipped_s += seconds  # Exact, however busy the computer is.
 
     def _show(self, kind: str, button: Button | None = None) -> None:
@@ -116,6 +117,26 @@ def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bench_run, "COUNTDOWN_S", 0)
     monkeypatch.setattr(bench_run, "PAUSE_S", 0.05)
     monkeypatch.setattr(bench_page, "SETTLE_S", 0.02)
+
+
+@pytest.mark.parametrize("moment", ["COUNTDOWN_S", "PAUSE_S"])
+def test_the_bench_can_be_stopped_between_checks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], moment: str
+) -> None:
+    class ImpatientMouse(WatchedMouse):
+        def escape_pressed(self) -> bool:
+            return time.perf_counter() - self.began > 0.6
+
+        began = time.perf_counter()
+
+    mouse = ImpatientMouse()
+    browser = Browser(mouse)
+    monkeypatch.setattr("webbrowser.open", browser.open)
+    monkeypatch.setattr(bench_run, moment, 5)
+
+    assert main(["bench"], mouse) == 3
+    assert "Esc was pressed" in capsys.readouterr().err
+    assert time.perf_counter() - mouse.began < 2
 
 
 def test_every_check_passes_with_a_good_mouse(

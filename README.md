@@ -17,7 +17,7 @@ Take the mouse back at any time while a command is using it or the keyboard:
 - **Press Esc,** whichever window is in front.
 - **Move the mouse yourself,** by more than a small knock.
 
-Either one stops it at once, releases any button it was holding, and ends a whole Action file, not just the current Action. The command says what stopped it, and its exit code is 3. If the program in front runs as administrator, Windows may hide Esc, so move the mouse instead.
+Either one stops it at once, releases any button or key it was holding, and ends a whole Action file, not just the current Action. The command says what stopped it, and its exit code is 3. If the program in front runs as administrator, Windows may hide Esc, so move the mouse instead.
 
 Moving the mouse only counts once the command has started to use it, so you can still move it during a `--wait-before`. In an Action file that is only before the first Action, but Esc always works. From Python, a Stop raises `MouseStopped`.
 
@@ -183,7 +183,8 @@ uv run ghostcrawler keyboard press ctrl+s --wait-before 3
 - **Capitals do not matter,** so for a capital A press `shift+a`, or use `keyboard type`.
 - **`--times 3`** presses it three times, at the typing speed.
 - **Esc is refused,** also in a shortcut, because it only ever means that you want to stop.
-- **Keys are always released,** also after an error, a stop, or closing the terminal.
+- **Keys are released** also after an error, a stop, or closing the terminal. Only ending the program from Task Manager, or a window running as administrator coming to the front at that very moment, can leave one down; pressing that key yourself releases it.
+- **Punctuation needs quotes** in PowerShell and in Action files, such as `"ctrl+,"`.
 - **Windows keeps a few shortcuts to itself,** such as Ctrl+Alt+Delete and Win+L, and ignores them from GhostCrawler.
 
 Unlike typing, a shortcut may bring another window to the front. In an Action file, this opens the Run box and types into it:
@@ -302,7 +303,7 @@ From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raise
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard for about 40 seconds. The page goes full screen and GhostCrawler Moves, Clicks, Holds and Types on it, while the page records the pointer's trail, every button press and everything typed. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
+This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard for about 40 seconds. The page goes full screen and GhostCrawler Moves, Clicks, Holds, Types and Presses keys on it, while the page records the pointer's trail, every button and key press, and everything typed. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 

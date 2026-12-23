@@ -235,4 +235,4 @@ def test_a_program_that_ends_releases_its_keys(box: TextBox, ending: str) -> Non
         time.sleep(0.1)
         assert not user32().GetAsyncKeyState(shift) & 0x8000
     finally:
-        real_keyboard().release(("shift",))  # Do not leave it stuck because of a failing test.
+        user32().keybd_event(shift, 0, 2, 0)  # Do not leave it stuck because of a failing test.

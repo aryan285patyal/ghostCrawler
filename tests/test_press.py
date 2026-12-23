@@ -14,7 +14,9 @@ from ghostcrawler import (
     TypeAction,
     perform,
     perform_all,
+    write_actions,
 )
+from ghostcrawler.action_file import read_actions
 from ghostcrawler.backend import StopCheck
 from ghostcrawler.cli import main
 from ghostcrawler.keys import KEY_CODES
@@ -195,3 +197,18 @@ def test_in_an_action_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
 
 def test_esc_has_no_code() -> None:
     assert 0x1B not in KEY_CODES.values()
+
+
+def test_a_digit_needs_no_quotes_in_an_action_file(tmp_path: Path) -> None:
+    file = tmp_path / "actions.yaml"
+    file.write_text("actions:\n  - {type: press, keys: 7}\n")
+    keyboard = FakeKeyboardBackend()
+
+    assert main(["run", str(file)], FakeMouseBackend(), keyboard=keyboard) == 0
+    assert keyboard.pressed == press_and_release("7")
+
+
+def test_presses_can_be_written_to_an_action_file() -> None:
+    actions: list[Action] = [PressAction(keys="7", times=2), PressAction(keys="ctrl+,")]
+
+    assert read_actions(write_actions(actions)) == actions

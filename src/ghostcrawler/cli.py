@@ -23,8 +23,8 @@ from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
-from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
 from ghostcrawler.keys import KEY_CODES
+from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed

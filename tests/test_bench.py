@@ -116,6 +116,7 @@ class Browser:
         self.mouse = mouse
         self.height = height
         self.focused = focused
+        self.closed = False
         self.views: list[dict[str, Any]] = [{"ping": 0, "phase": "ready"}]
 
     def open(self, url: str) -> bool:
@@ -128,7 +129,7 @@ class Browser:
     def _talk(self) -> None:
         finished = False
         while not finished:
-            finished = self.views[-1]["phase"] in ("done", "stopped")
+            finished = self.closed or self.views[-1]["phase"] in ("done", "stopped")
             count = len(self.mouse.seen)
             events, self.mouse.seen[:count] = self.mouse.seen[:count], []
             message = {
@@ -331,12 +332,12 @@ def test_closing_the_page_part_way_says_when(
     class ClosingMouse(WatchedMouse):
         def press(self, button: Button) -> None:
             super().press(button)
-            browser.views.append({"ping": 0, "phase": "done"})
+            browser.closed = True
 
     mouse = ClosingMouse()
     browser = Browser(mouse)
     monkeypatch.setattr("webbrowser.open", browser.open)
-    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 1)
+    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 0.3)
     checks = [check for check in CHECKS if check.name in ("Go straight there", "Left click")]
     monkeypatch.setattr(bench_run, "CHECKS", checks)
 

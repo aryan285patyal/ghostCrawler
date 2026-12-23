@@ -22,7 +22,7 @@ EXTENDED = {
     "win",
 }
 """Keys marked as not being those of the number pad, which have the same numbers."""
-KEYS = {"\n": 0x0D, "\t": 0x09}
+TYPED_WITH_A_KEY = {"\n": KEY_CODES["enter"], "\t": KEY_CODES["tab"]}
 """Characters that are typed with a key of their own: Enter and Tab."""
 
 # A private handle, so these signatures do not affect other users of ctypes.windll.
@@ -49,7 +49,7 @@ Event = tuple[int, int, int]
 
 class WindowsKeyboardBackend:
     def type_character(self, character: str) -> None:
-        if key := KEYS.get(character):
+        if key := TYPED_WITH_A_KEY.get(character):
             codes = [(key, user32.MapVirtualKeyW(key, 0), 0)]
         else:
             # Sent as the character itself, so the keyboard layout does not matter. Those
@@ -64,7 +64,7 @@ class WindowsKeyboardBackend:
         press_until_released(keys, partial(_send, down), partial(_send, _reversed(down)))
 
     def release(self, keys: tuple[str, ...]) -> None:
-        release_as_pressed(keys, lambda: _send(_reversed(_events(keys))))
+        release_as_pressed(keys, lambda: None)
 
     def front_window(self) -> Window | None:
         window = user32.GetForegroundWindow()
@@ -81,7 +81,9 @@ def _events(keys: tuple[str, ...]) -> list[Event]:
     """What pressing the keys sends, in order."""
     names = list(keys)
     codes = dict(KEY_CODES)
-    if (character := keys[-1]) not in codes:
+    character = keys[-1]
+    # Some layouts, such as the French one, need shift for a digit. A shortcut means the key itself.
+    if character not in codes or (character.isdigit() and len(keys) == 1):
         window = user32.GetForegroundWindow()
         layout = user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(window, None))
         found = user32.VkKeyScanExW(character, layout)

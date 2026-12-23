@@ -9,7 +9,7 @@ if sys.platform != "win32":
 
 from typing import Any
 
-from ghostcrawler import windows
+from ghostcrawler import FakeMouseBackend, PressAction, perform, windows
 from ghostcrawler.settings import Button
 
 LEFT = [windows.MOUSEEVENTF_LEFTDOWN, windows.MOUSEEVENTF_LEFTUP]
@@ -166,6 +166,8 @@ def test_a_long_title_is_not_cut_inside_a_character(monkeypatch: pytest.MonkeyPa
         (("ctrl", "shift", "s"), [(0x11, 0), (0x10, 0), (0x53, 0)]),
         (("left",), [(0x25, 1)]),
         (("win", "r"), [(0x5B, 1), (0x52, 0)]),
+        (("ctrl", "1"), [(0x11, 0), (0x31, 0)]),
+        (("1",), [(0x10, 0), (0xBF, 0)]),  # On a French layout, digits need shift.
         (("?",), [(0x10, 0), (0xBF, 0)]),  # Shift is added when the layout needs it.
         (("ctrl", "shift", "?"), [(0x11, 0), (0x10, 0), (0xBF, 0)]),
         (("ctrl", "?"), [(0x11, 0), (0x10, 0), (0xBF, 0)]),
@@ -234,5 +236,7 @@ def test_a_key_that_the_layout_lacks_is_refused(monkeypatch: pytest.MonkeyPatch)
     keyboard = windows_keyboard.WindowsKeyboardBackend()
     monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
 
-    with pytest.raises(OSError, match="keyboard layout has no key for ~"):
-        keyboard.press(("ctrl", "~"))
+    result = perform(PressAction(keys="ctrl+~"), FakeMouseBackend(), keyboard=keyboard)
+
+    # Not that it may still be pressed, because it never was.
+    assert result.error == "The keyboard layout has no key for ~"

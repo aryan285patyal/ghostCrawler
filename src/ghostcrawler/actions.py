@@ -3,7 +3,7 @@
 import unicodedata
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BeforeValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ghostcrawler.geometry import Point
 from ghostcrawler.keys import tidy_keys
@@ -136,7 +136,10 @@ class PressAction(_AnyAction):
     """Press a key or a shortcut, such as enter or ctrl+s, and release it."""
 
     type: Literal["press"] = "press"
-    keys: Annotated[str, AfterValidator(tidy_keys)]
+    # In an Action file, a digit without quotes is a number.
+    keys: Annotated[
+        str, BeforeValidator(lambda v: str(v) if type(v) is int else v), AfterValidator(tidy_keys)
+    ]
     """The names in `keys.KEY_CODES`, or a punctuation mark, with + between them."""
     times: Annotated[int, Field(ge=1, le=1000)] = 1
 

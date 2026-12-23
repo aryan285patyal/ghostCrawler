@@ -25,7 +25,7 @@ class KeyboardBackend(Protocol):
         ...
 
     def release(self, keys: tuple[str, ...]) -> None:
-        """Let go of keys in reverse order."""
+        """Let go of keys in reverse order, if they were pressed with this keyboard."""
         ...
 
     def front_window(self) -> Window | None:

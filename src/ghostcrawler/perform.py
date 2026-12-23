@@ -25,7 +25,7 @@ from ghostcrawler.stopping import GuardedMouse, MouseStopped
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
 ARRIVAL_POLL_S = 0.001
-KEY_HOLD_S = 0.05
+KEY_PRESS_S = 0.05
 """How long a pressed key stays down. Some programs miss one that is released at once."""
 
 
@@ -248,25 +248,25 @@ def _press_keys(
     keys = split_keys(action.keys)
     for count in range(action.times):
         if count:
-            mouse.wait(max(0.0, _typing_gap_s(settings) - KEY_HOLD_S))
+            mouse.wait(max(0.0, _typing_gap_s(settings) - KEY_PRESS_S))
         mouse.check()
-        _hold_down(
+        _press_then_release(
             action.keys,
             partial(keyboard.press, keys),
             partial(keyboard.release, keys),
-            lambda: mouse.wait(KEY_HOLD_S),
+            lambda: mouse.wait(KEY_PRESS_S),
         )
 
 
 def _while_pressed(button: Button, mouse: GuardedMouse, act: Callable[[], None]) -> None:
     """Do something with a button pressed, and release it however that ends."""
     mouse.check()
-    _hold_down(
+    _press_then_release(
         f"The {button} button", partial(mouse.press, button), partial(mouse.release, button), act
     )
 
 
-def _hold_down(
+def _press_then_release(
     what: str, press: Callable[[], None], release: Callable[[], None], act: Callable[[], None]
 ) -> None:
     # Windows would keep it down even after the program ends, so always release it.

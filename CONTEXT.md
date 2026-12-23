@@ -77,7 +77,7 @@ Handing control back to Claude when a **Procedure** no longer matches the screen
 _Avoid_: fallback, retry
 
 **Bench**:
-A web page that records the pointer's trail, button presses and typing while **Actions** are carried out on it, to confirm that they did what was asked.
+A web page that records the pointer's trail, button and key presses, and typing while **Actions** are carried out on it, to confirm that they did what was asked.
 _Avoid_: test page, harness
 
 **View**:

@@ -70,7 +70,10 @@ addEventListener('pointermove', e => {
 // Mouse events, not pointer events: a second button pressed at once still gets its own.
 addEventListener('mousedown', e => record('down', e));
 addEventListener('mouseup', e => record('up', e));
-$('#text').addEventListener('input', e => outbox.push({kind:'text', x:0, y:0, t:e.timeStamp, text:e.target.value, section:'Text'}));
+$('#text').addEventListener('input', e => {
+  // Windows types an emoji as two halves, and the first is not a character yet.
+  if (e.target.value.isWellFormed()) outbox.push({kind:'text', x:0, y:0, t:e.timeStamp, text:e.target.value, section:'Text'});
+});
 addEventListener('contextmenu', e => e.preventDefault());
 
 $('#start').onclick = async () => {

@@ -33,7 +33,7 @@ Move the pointer to a coordinate, along a slightly curved, slightly wandering pa
 uv run ghostcrawler mouse move 800 400
 ```
 
-A Move takes 0.5 seconds unless you say otherwise. `--duration 0` goes straight there:
+A Move takes 0.5 seconds unless you say otherwise. You can [save](#save-your-settings) another value for this and the other defaults below. `--duration 0` goes straight there:
 
 ```powershell
 uv run ghostcrawler mouse move 800 400 --duration 1.5
@@ -116,7 +116,7 @@ actions:
     hold_s: 2
 ```
 
-Each Action has a `type` and its own fields, and any that are left out use the defaults:
+Each Action has a `type` and its own fields, and any that are left out use your saved settings, or the defaults:
 
 - `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
@@ -138,6 +138,18 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
+
+### Save your settings
+
+Keep the values you prefer, instead of typing them each time:
+
+```powershell
+uv run ghostcrawler settings set mouse.duration_s 0.8
+uv run ghostcrawler settings show
+uv run ghostcrawler settings reset
+```
+
+`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them.
 
 ### Take a screenshot
 

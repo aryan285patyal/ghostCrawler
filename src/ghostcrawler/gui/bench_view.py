@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ghostcrawler.bench import BenchReport
 from ghostcrawler.cli import STOPPED
 from ghostcrawler.gui.shared import Busy, Shared
+from ghostcrawler.settings import Button
 
 ADVICE = (
     "The Bench opens a page in your browser and tries out the real mouse and keyboard on it. "
@@ -103,12 +104,20 @@ class _Bench:
         with self._output.open(encoding="utf-8", errors="replace") as output:
             return output.readline().strip()
 
-    def error(self) -> str:
-        """Why it failed or stopped. Empty if it did not say."""
-        errors = _read(self._errors)
-        if errors.startswith("Traceback"):
-            return errors.splitlines()[-1]
-        return errors.removeprefix("Error: ").removeprefix("Stopped: ")
+    def reason(self) -> str:
+        """Why it says it failed or stopped. Empty if it ended without saying.
+
+        The page's server also writes here, such as when the browser drops a connection.
+        """
+        lines = _read(self._errors).splitlines()
+        for line in reversed(lines):
+            for start in ("Error: ", "Stopped: "):
+                if line.startswith(start):
+                    return line.removeprefix(start)
+        if self.exit_code == 1 and any(line.startswith("Traceback") for line in lines):
+            # A bug, whose message comes last. After the server's own errors comes a ruler.
+            return lines[-1].strip("-")
+        return ""
 
     def report(self) -> BenchReport | None:
         """None if there is none, or only a part of one."""
@@ -231,35 +240,37 @@ class BenchView(QWidget):
 
     def _show_end(self, bench: _Bench, exit_code: int) -> str:
         """Show the checks if there is a report, and return how the Bench ended."""
-        report, error = bench.report(), bench.error()
+        report, reason = bench.report(), bench.reason()
         if exit_code in (0, 1) and report and not bench.killed:
             self._show_checks(report)
             passed = sum(check.status == "pass" for check in report.checks)
             how = "Passed" if exit_code == 0 else "Failed"
             return f"{how}: {passed} of {len(report.checks)} checks passed"
-        if exit_code == STOPPED:
-            return f"Stopped: {error}"
+        if exit_code == STOPPED and reason:
+            return f"Stopped: {reason}"
         # Every other end that the program itself chose comes with a reason.
-        crashed = exit_code not in (0, CTRL_BREAK_EXIT) and not error
+        crashed = exit_code not in (0, CTRL_BREAK_EXIT) and not reason
         still_pressed = self._release_buttons() if bench.killed or crashed else ""
         if self._cancelled:
             return "Cancelled" + still_pressed
         if exit_code == 0:
-            error = "It passed, but its report could not be read"
-        error = error or f"It ended unexpectedly (code {exit_code})"
-        return f"Could not run: {error}{still_pressed}"
+            reason = "It passed, but its report could not be read"
+        reason = reason or f"It ended unexpectedly (code {exit_code})"
+        return f"Could not run: {reason}{still_pressed}"
 
     def _release_buttons(self) -> str:
         """Windows keeps a button pressed after the program that pressed it has ended.
 
         Returns what to tell the user if that fails.
         """
-        try:
-            self._mouse.release("left")
-            self._mouse.release("right")
-        except OSError as failure:
-            return f". A mouse button may still be pressed, so click each one once ({failure})"
-        return ""
+        failures: list[str] = []
+        buttons: tuple[Button, ...] = ("left", "right")
+        for button in buttons:
+            try:
+                self._mouse.release(button)
+            except OSError as failure:
+                failures.append(f". The {button} mouse button may still be pressed ({failure})")
+        return "".join(failures)
 
     def _show_checks(self, report: BenchReport) -> None:
         results = {"pass": "Passed", "fail": "Failed"}

@@ -93,9 +93,9 @@ def text_of(view: QWidget) -> str:
     return "\n".join(label.text() for label in view.findChildren(QLabel) if label.isVisible())
 
 
-def wait_for(true: Callable[[], bool]) -> None:
+def wait_for(condition: Callable[[], bool]) -> None:
     deadline = time.monotonic() + PATIENCE_S
-    while not true():
+    while not condition():
         assert time.monotonic() < deadline
         QTest.qWait(10)
 
@@ -183,6 +183,42 @@ def test_an_end_without_results_says_how_and_why(
     assert shown in text_of(view).splitlines()
     assert results(view) == []
     assert list(temporary_folder.iterdir()) == []
+
+
+SERVER_ERROR = """
+print('-' * 40, 'Exception occurred', 'Traceback (most recent call last):',
+    'ConnectionResetError: closed', '-' * 40, sep='\\n', file=sys.stderr, flush=True)
+"""
+"""What the page's server prints when the browser drops a connection."""
+
+
+@pytest.mark.parametrize(
+    "body, shown, buttons_released",
+    [
+        ("raise MouseStopped('Esc was pressed')", "Stopped: Esc was pressed", False),
+        ("raise BenchError('No answer')", "Could not run: No answer", False),
+        ("raise ValueError('a bug')", "Could not run: ValueError: a bug", False),
+        ("os._exit(1)", "Could not run: It ended unexpectedly (code 1)", True),
+        ("os._exit(3)", "Could not run: It ended unexpectedly (code 3)", True),
+        ("os._exit(7)", "Could not run: It ended unexpectedly (code 7)", True),
+    ],
+)
+def test_errors_from_the_pages_server_do_not_hide_how_it_ended(
+    shared: Shared,
+    mouse: FakeMouseBackend,
+    view_of: Callable[[str], BenchView],
+    body: str,
+    shown: str,
+    buttons_released: bool,
+) -> None:
+    view = view_of(standing_in(SERVER_ERROR + body))
+
+    press(view, "Start the Bench")
+    wait_for_end(shared)
+
+    assert shown in text_of(view).splitlines()
+    released = [("release", "left"), ("release", "right")]
+    assert mouse.calls == (released if buttons_released else [])
 
 
 def test_a_damaged_report_is_not_shown(shared: Shared, view_of: Callable[[str], BenchView]) -> None:
@@ -328,7 +364,8 @@ def test_the_user_is_told_if_the_buttons_cannot_be_released(
     press(view, "Start the Bench")
     wait_for_end(shared)
 
-    assert "A mouse button may still be pressed" in text_of(view)
+    assert "The left mouse button may still be pressed" in text_of(view)
+    assert "The right mouse button may still be pressed" in text_of(view)
 
 
 def test_closing_the_gui_ends_the_process_first(

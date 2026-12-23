@@ -170,6 +170,8 @@ class ActionForm(QWidget):
         if not info.repr:
             self._add_hiding(column, name, control)
         self._add_error(column, [name])
+        if not info.repr:
+            column.addStretch()  # Otherwise Qt spreads the button and the text apart.
         rows.addRow(label, beside)
 
     def _add_point(self, rows: QFormLayout, fields: dict[str, FieldInfo]) -> None:

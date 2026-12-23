@@ -176,10 +176,10 @@ perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 
 An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
 
-1. Download a model. This one should fit a graphics card with 8 GB of memory:
+1. Download a model. This one takes 5.6 GB, so it fits a graphics card with 8 GB of memory, such as a laptop RTX 4060. For a smaller card, use `qwen3.5:4b` and add `--model qwen3.5:4b` to each command:
 
    ```powershell
-   ollama pull qwen3.5:4b
+   ollama pull qwen3.5:9b
    ```
 
 2. In the Ollama app's settings, raise the context length to at least 8k. The usual 4k is slightly too small for a screenshot of 2560 by 1600 pixels.
@@ -193,9 +193,11 @@ uv run ghostcrawler model ask "the Search button" --image screenshot.png
 
 This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
 
+On a laptop RTX 4060, `qwen3.5:9b` takes about 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
+
 | Option | Meaning | Default |
 |---|---|---|
-| `--model` | which model to use | `qwen3.5:4b` |
+| `--model` | which model to use | `qwen3.5:9b` |
 | `--address` | where the model server is listening; any OpenAI-compatible one works | `http://localhost:11434/v1` (Ollama) |
 | `--answer-scale` | what the model's numbers mean: `0-1000` or `pixels` | `0-1000` |
 | `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |

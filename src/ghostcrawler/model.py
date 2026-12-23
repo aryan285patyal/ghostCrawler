@@ -59,7 +59,7 @@ class ModelSettings(BaseModel):
     address: str = "http://localhost:11434/v1"
     """Where an OpenAI-compatible server is listening. The default is Ollama's."""
 
-    name: Annotated[str, Field(min_length=1)] = "qwen3.5:4b"
+    name: Annotated[str, Field(min_length=1)] = "qwen3.5:9b"
     """The model to use, as the server calls it. Ollama's cloud models count as remote."""
 
     prompt: str = PROMPT

@@ -53,6 +53,12 @@ def test_text_to_type_is_read_back_exactly(text: str) -> None:
     assert read_actions(write_actions([action]).encode()) == [action]
 
 
+def test_text_stays_readable_on_one_line() -> None:
+    text = "caf\u00e9 \u65e5\u672c " * 20
+
+    assert f'    text: "{text}"\n' in write_actions([TypeAction(text=text)])
+
+
 EVERY_KIND: list[Action] = [
     MoveAction(
         x=-1920,
@@ -75,12 +81,6 @@ EVERY_KIND: list[Action] = [
     HoldAction(button="right", hold_s=2),
     TypeAction(text="hello", words_per_minute=60),
 ]
-
-
-def test_text_stays_readable_on_one_line() -> None:
-    text = "caf\u00e9 \u65e5\u672c " * 20
-
-    assert f'    text: "{text}"\n' in write_actions([TypeAction(text=text)])
 
 
 def fields_set(actions: list[Action]) -> list[set[str]]:
@@ -106,15 +106,15 @@ def test_only_fields_that_were_set_are_written_even_if_set_to_the_default() -> N
 
 
 def test_a_new_kind_of_action_can_be_written() -> None:
-    class DragAction(MoveAction):
-        type: Literal["drag"] = "drag"  # type: ignore[assignment]
+    class ScrollAction(MoveAction):
+        type: Literal["scroll"] = "scroll"  # type: ignore[assignment]
         through: list[tuple[int, int]]
         app: str
 
-    drag = DragAction(x=1, y=2, through=[(3, 4), (5, 6)], app="09")
+    scroll = ScrollAction(x=1, y=2, through=[(3, 4), (5, 6)], app="09")
 
-    assert yaml.safe_load(write_actions([drag])) == {
-        "actions": [{"type": "drag", "x": 1, "y": 2, "through": [[3, 4], [5, 6]], "app": "09"}]
+    assert yaml.safe_load(write_actions([scroll])) == {
+        "actions": [{"type": "scroll", "x": 1, "y": 2, "through": [[3, 4], [5, 6]], "app": "09"}]
     }
 
 

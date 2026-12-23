@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, and take a screenshot of a monitor.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, take a screenshot of a monitor, and ask an AI model on your PC where something is in it.
 
 ## Install
 
@@ -205,6 +205,72 @@ x, y = 120, 45  # a pixel of screenshot.image
 perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 ```
 
+### Ask a model where something is
+
+An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
+
+1. Download a model. This one takes 5.6 GB, so it fits a graphics card with 8 GB of memory, such as a laptop RTX 4060. For a smaller card, use `qwen3.5:4b` and add `--model qwen3.5:4b` to each command:
+
+   ```powershell
+   ollama pull qwen3.5:9b
+   ```
+
+2. In the Ollama app's settings, raise the context length to at least 8k. The usual 4k is slightly too small for a screenshot of 2560 by 1600 pixels.
+
+3. Optionally, keep the model loaded, so that no answer waits about 15 seconds for it to load. Ollama otherwise unloads it after 5 minutes unused. It then holds its graphics card memory until Ollama quits, which matters if you also play games on that card. Run this, then quit Ollama from its tray icon and start it again:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('OLLAMA_KEEP_ALIVE', '-1', 'User')
+   ```
+
+   `ollama ps` then shows `Forever` under `UNTIL`. To undo it, run the same with `$null` in place of `'-1'`.
+
+Then ask. Without `--image`, it takes a screenshot of the primary monitor, or of the one chosen with `--monitor`:
+
+```powershell
+uv run ghostcrawler model ask "the Search button"
+uv run ghostcrawler model ask "the Search button" --image screenshot.png
+```
+
+This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
+
+On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--model` | which model to use | `qwen3.5:9b` |
+| `--address` | where the model server is listening; any OpenAI-compatible one works | `http://localhost:11434/v1` (Ollama) |
+| `--answer-scale` | what the model's numbers mean: `0-1000` or `pixels` | `0-1000` |
+| `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |
+| `--timeout` | how many seconds to wait; the first answer is slow, while the model loads | 120 |
+| `--allow-remote` | allow a model that is not on this PC, which will be sent the image | off |
+| `--json` | print everything about the answer, for programs | off |
+
+llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
+
+To use a model on another computer of yours, raise the context length there too. For Ollama on Linux, run `sudo systemctl edit ollama.service`, add these lines, and then run `sudo systemctl restart ollama`:
+
+```ini
+[Service]
+Environment="OLLAMA_CONTEXT_LENGTH=8192"
+```
+
+Then forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
+
+```powershell
+ssh -N -L 11435:localhost:11434 user@computer
+```
+
+Then, in another terminal:
+
+```powershell
+uv run ghostcrawler model ask "the Search button" --address http://localhost:11435/v1 --model qwen3.5:9b
+```
+
+Without a tunnel, an address on another computer is refused unless you add `--allow-remote`, because the image is sent there, and over plain `http` anyone on the network could see it.
+
+From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raises `NoPositionError`, which holds the model's reply, when the reply doesn't give exactly one position, and `ModelError` for any other problem.
+
 ## Confirm that it works
 
 ```powershell
@@ -226,5 +292,6 @@ uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
 uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window
 uv run pytest -m real_keyboard  # Windows only, types into its own window, and moves the real pointer
 uv run pytest -m real_screen    # Windows only, shows a small test window on each monitor
+uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor
 uv run mypy
 ```

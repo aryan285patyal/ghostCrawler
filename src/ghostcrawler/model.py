@@ -1,0 +1,237 @@
+"""Asks a vision model where something is in an image."""
+
+import base64
+import http.client
+import io
+import json
+import urllib.error
+import urllib.request
+from ipaddress import ip_address
+from typing import TYPE_CHECKING, Annotated, Literal, Self
+from urllib.parse import urlsplit
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from ghostcrawler.reply import positions_in
+
+if TYPE_CHECKING:
+    # Not imported when running: loading Pillow would slow down every other command.
+    from PIL import Image
+
+AnswerScale = Literal["0-1000", "pixels"]
+"""What a model's numbers mean: 0 to 1000 across the image, or pixels of the image it was sent."""
+
+PROMPT = """Find this in the image: {description}
+Reply with only the position of its middle as JSON, like {"x": number, "y": number}, where {scale}.
+If it is not in the image, reply only: not found"""
+
+
+class ModelError(Exception):
+    """The model gave no usable answer. The message is shown to the user."""
+
+
+class NoPositionError(ModelError):
+    """The model replied, but not with one position. It may not have found the thing."""
+
+    def __init__(self, message: str, reply: str) -> None:
+        super().__init__(f"{message}. It replied: {reply or '(nothing)'}")
+        self.reply = reply
+
+
+def _is_this_pc(address: str) -> bool:
+    host = urlsplit(address).hostname or ""
+    try:
+        return host == "localhost" or ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class ModelSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    address: str = "http://localhost:11434/v1"
+    """Where an OpenAI-compatible server is listening. The default is Ollama's."""
+
+    name: Annotated[str, Field(min_length=1)] = "qwen3.5:9b"
+    """The model to use, as the server calls it. Ollama's cloud models count as remote."""
+
+    prompt: str = PROMPT
+    """What the model is asked. {description} becomes the thing to find, and {scale} what the
+    answer scale means."""
+
+    answer_scale: AnswerScale = "0-1000"
+
+    timeout_s: Annotated[float, Field(gt=0, le=86_400, allow_inf_nan=False)] = 120
+    """How long the server may stay silent. The first answer is slow, while the model loads."""
+
+    allow_remote: bool = False
+    """Whether images may be sent to another computer. They can show private things."""
+
+    @field_validator("address")
+    @classmethod
+    def _is_a_web_address(cls, address: str) -> str:
+        parts = urlsplit(address)
+        try:
+            (parts.hostname or "").encode("idna")  # As it is when connecting to it.
+            valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+        except ValueError:
+            valid = False
+        if not (valid and address.isascii()):
+            raise ValueError("must look like http://localhost:11434/v1")
+        return address
+
+    @field_validator("prompt")
+    @classmethod
+    def _asks_for_something(cls, prompt: str) -> str:
+        if "{description}" not in prompt:
+            raise ValueError("must contain {description}")
+        return prompt
+
+    @model_validator(mode="after")
+    def _stays_on_this_pc(self) -> Self:
+        if self.allow_remote:
+            return self
+        where = None
+        if not _is_this_pc(self.address):
+            where = self.address
+        elif self.name.lower().endswith(("-cloud", ":cloud")):
+            # Ollama takes these at its local address, then passes them on to its own servers.
+            where = f"The model {self.name}"
+        if where:
+            raise ValueError(
+                f"{where} is not on this PC, and images can show private things. "
+                "Allow remote models to use it anyway"
+            )
+        return self
+
+
+class ModelAnswer(BaseModel):
+    """What a model answered, unconverted. It is not a Sighting until it is in pixels."""
+
+    model_config = ConfigDict(frozen=True)
+
+    x: int | float
+    y: int | float
+    scale: AnswerScale
+    reply: str
+    """Everything the model said."""
+    model: str
+    image_width: int
+    image_height: int
+
+
+def ask(
+    image: "Image.Image", description: str, settings: ModelSettings = ModelSettings()
+) -> ModelAnswer:
+    """Ask the model where the described thing is in image, and give back its own numbers.
+
+    Raises NoPositionError if its reply does not hold exactly one position, and ModelError if
+    it did not reply at all.
+    """
+    # Checked again, because model_copy does not, and it decides where the image may go.
+    settings = ModelSettings.model_validate(settings.model_dump())
+    if not description.strip():
+        raise ModelError("Describe what to find")
+    scale = {
+        "0-1000": "both numbers go from 0 to 1000 across the image",
+        "pixels": f"both numbers are pixels of the image, which is {image.width} by "
+        f"{image.height} pixels",
+    }[settings.answer_scale]
+    # The description goes in last, so that nothing in it is replaced.
+    prompt = settings.prompt.replace("{scale}", scale).replace("{description}", description)
+    reply = _send(image, prompt, settings)
+    positions = positions_in(reply)
+    if not positions:
+        raise NoPositionError(f"The model gave no position for {description}", reply)
+    if len(positions) > 1:
+        raise NoPositionError(
+            f"The model gave {len(positions)} different positions for {description}", reply
+        )
+    [(x, y)] = positions
+    return ModelAnswer(
+        x=x,
+        y=y,
+        scale=settings.answer_scale,
+        reply=reply,
+        model=settings.name,
+        image_width=image.width,
+        image_height=image.height,
+    )
+
+
+def _send(image: "Image.Image", prompt: str, settings: ModelSettings) -> str:
+    png = io.BytesIO()
+    image.convert("RGB").save(png, "PNG")
+    picture = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+    content = [
+        {"type": "text", "text": prompt},
+        {"type": "image_url", "image_url": {"url": picture}},
+    ]
+    body = {
+        "model": settings.name,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0,  # The likeliest answer, and the same one each time.
+        "reasoning_effort": "none",  # Thinking first is much slower.
+    }
+    request = urllib.request.Request(
+        settings.address.rstrip("/") + "/chat/completions",
+        json.dumps(body).encode(),
+        {"Content-Type": "application/json"},
+    )
+    server = f"The model server at {settings.address}"
+    try:
+        try:
+            with _opener(settings.address).open(request, timeout=settings.timeout_s) as response:
+                answer = response.read()
+        except urllib.error.HTTPError as refusal:
+            with refusal:
+                said = refusal.read(2000).decode(errors="replace")
+            raise ModelError(f"{server} refused with error {refusal.code}: {said}") from refusal
+    except (OSError, http.client.HTTPException) as failure:
+        reason = failure.reason if isinstance(failure, urllib.error.URLError) else failure
+        if isinstance(reason, TimeoutError):
+            raise ModelError(
+                f"{server} did not answer within {settings.timeout_s:g} seconds"
+            ) from failure
+        raise ModelError(f"{server} could not be reached. Is it running? ({reason})") from failure
+    try:
+        return _Completion.model_validate_json(answer).choices[0].message.content or ""
+    except ValidationError as invalid:
+        raise ModelError(
+            f"{server} gave something that is not an OpenAI-compatible answer"
+        ) from invalid
+
+
+class _Message(BaseModel):
+    content: str | None
+
+
+class _Choice(BaseModel):
+    message: _Message
+
+
+class _Completion(BaseModel):
+    """The parts used of an OpenAI-compatible answer."""
+
+    choices: Annotated[list[_Choice], Field(min_length=1)]
+
+
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """A redirect could lead to another computer."""
+
+    def redirect_request(self, *_: object) -> None:
+        return None
+
+
+def _opener(address: str) -> urllib.request.OpenerDirector:
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirects()]
+    if _is_this_pc(address):
+        handlers.append(urllib.request.ProxyHandler({}))  # A proxy can be another computer.
+    return urllib.request.build_opener(*handlers)

@@ -76,6 +76,10 @@ _Avoid_: fallback, retry
 A web page that records the pointer's trail, button presses and typing while **Actions** are carried out on it, to confirm that they did what was asked.
 _Avoid_: test page, harness
 
+**View**:
+One section of the graphical interface, such as the one for building a list of **Actions**. Only one shows at a time.
+_Avoid_: screen, page, tab, window
+
 ## Relationships
 
 - An **Instruction** is achieved either by Claude planning fresh **Actions** or by replaying a matching **Procedure**

@@ -1,6 +1,8 @@
 """Runs the whole bench, with a script playing the part of the browser."""
 
+import io
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -172,6 +174,20 @@ def test_every_check_passes_with_a_good_mouse(
     saved = json.loads(output.read_text(encoding="utf-8"))
     assert [check["status"] for check in saved["checks"]] == ["pass"] * len(CHECKS)
     assert len(saved["checks"][1]["trail"]) > 20
+
+
+def test_results_with_an_emoji_can_be_printed_anywhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    mouse = WatchedMouse()
+    monkeypatch.setattr("webbrowser.open", Browser(mouse).open)
+    checks = [check for check in CHECKS if check.name == "Type text"]
+    monkeypatch.setattr(bench_run, "CHECKS", checks)
+    output = io.BytesIO()
+    # What Windows gives a program whose output goes to another program.
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(output, encoding="cp1252"))
+
+    assert main(["bench"], mouse, keyboard=WatchedKeyboard(mouse)) == 0
+    sys.stdout.flush()
+    assert b"1 of 1 checks passed" in output.getvalue()
 
 
 def test_a_mouse_whose_clicks_are_lost_fails(

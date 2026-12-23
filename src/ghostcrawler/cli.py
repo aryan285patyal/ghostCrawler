@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Any, assert_never, get_args
 
@@ -46,6 +47,9 @@ def main(
     screen: Screen | None = None,
     keyboard: KeyboardBackend | None = None,
 ) -> int:
+    if isinstance(sys.stdout, TextIOWrapper):
+        # Show what the terminal has no character for as a code, instead of failing.
+        sys.stdout.reconfigure(errors="backslashreplace")
     args = _parser().parse_args(argv)
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)

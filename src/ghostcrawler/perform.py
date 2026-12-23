@@ -7,8 +7,8 @@ from functools import partial
 
 from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
-from ghostcrawler.geometry import Area, Point, surrounding
-from ghostcrawler.path import PointerPath, plan_path
+from ghostcrawler.geometry import Area, Point
+from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.settings import Button, MouseSettings
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
@@ -121,7 +121,7 @@ def _carry_out(
         return
     if action.target:
         # Planned before anything is pressed, because the target may be impossible.
-        path = _plan(action.target, start, action.seed, mouse, settings)
+        path = _plan(action, action.target, start, mouse, settings)
         move = partial(_move, action.target, path, mouse, settings)
         if isinstance(action, MoveAction) and action.hold:
             _while_pressed(action.hold, mouse, move)
@@ -132,11 +132,18 @@ def _carry_out(
 
 
 def _plan(
-    target: Point, start: Point, seed: int | None, mouse: MouseBackend, settings: MouseSettings
+    action: MoveAction | ClickAction,
+    target: Point,
+    start: Point,
+    mouse: MouseBackend,
+    settings: MouseSettings,
 ) -> PointerPath:
     monitors = mouse.monitors()
     _require_on_a_monitor(target, monitors)  # Again, as one may have gone during a wait.
-    return plan_path(start, target, settings, seed, surrounding(monitors))
+    try:
+        return plan_path(start, target, settings, action.seed, monitors, action.figure_at)
+    except PathError as problem:
+        raise ActionError(str(problem)) from problem
 
 
 def _move(target: Point, path: PointerPath, mouse: MouseBackend, settings: MouseSettings) -> None:

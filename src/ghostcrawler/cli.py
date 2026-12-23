@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.settings import Button, MouseSettings, Speed
@@ -57,6 +58,9 @@ def _path_fields(args: argparse.Namespace) -> dict[str, Any]:
         "curve_std": args.curve,
         "jitter_std_px": args.jitter,
         "jitter_spacing_px": args.jitter_spacing,
+        "figure": args.figure,
+        "figure_size_px": args.figure_size,
+        "figure_at": args.figure_at,
         "seed": args.seed,
     }
 
@@ -341,6 +345,23 @@ def _add_path_options(command: argparse.ArgumentParser) -> None:
         metavar="PIXELS",
         help="distance between random offsets; larger is a gentler wander, smaller is shakier "
         f"(default: {defaults.jitter_spacing_px:g})",
+    )
+    command.add_argument(
+        "--figure",
+        choices=FIGURE_CHOICES,
+        help=f"a shape to trace part-way, before carrying on (default: {defaults.figure})",
+    )
+    command.add_argument(
+        "--figure-size",
+        type=float,
+        metavar="PIXELS",
+        help=f"how wide the Figure is (default: {defaults.figure_size_px:g})",
+    )
+    command.add_argument(
+        "--figure-at",
+        type=float,
+        metavar="FRACTION",
+        help="how far along to trace the Figure, from 0 to 1 (default: random, 0.2 to 0.8)",
     )
     command.add_argument(
         "--seed", type=int, metavar="NUMBER", help="repeat the same random path every time"

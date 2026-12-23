@@ -75,6 +75,20 @@ def test_timed_move_takes_the_requested_time(mouse: MouseBackend, duration_s: fl
     assert time.perf_counter() - began == pytest.approx(duration_s, rel=0.05)
 
 
+@pytest.mark.parametrize("figure", ["circle", "triangle"])
+def test_a_figure_does_not_change_the_time_or_the_landing(
+    mouse: MouseBackend, figure: str
+) -> None:
+    perform(MoveAction(x=100, y=100, duration_s=0))
+    began = time.perf_counter()
+
+    result = perform(MoveAction(x=700, y=400, duration_s=1, figure=figure))
+
+    assert result.ok, result.error
+    assert time.perf_counter() - began == pytest.approx(1, rel=0.05)
+    assert mouse.position() == Point(700, 400)
+
+
 class Window:
     """A small window of the test's own, so that nothing else can be pressed."""
 

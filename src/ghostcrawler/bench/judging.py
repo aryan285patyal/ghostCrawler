@@ -2,10 +2,12 @@
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
 
+from ghostcrawler.figures import FIGURES
 from ghostcrawler.geometry import Point
 from ghostcrawler.settings import Button
 
@@ -84,6 +86,31 @@ class Seen:
         detail = f"strayed up to {widest:.0f} px from the straight line"
         return Finding(least <= widest <= most, detail)
 
+    def traced(self, figure: str, size_px: float) -> Finding:
+        """Whether it went straight except for a whole Figure, half-way along on either side."""
+        if not self.trail:
+            return Finding(False, "the page saw no movement")
+        length = math.dist((self.start.x, self.start.y), (self.target.x, self.target.y))
+        trail = []
+        for event in self.trail:
+            along, aside = self._along_and_aside(event)
+            trail.append((along * length, aside))
+
+        def compare(side: int) -> tuple[float, float]:
+            outline = [
+                (length / 2 + along * size_px, aside * size_px * side)
+                for along, aside in FIGURES[figure]()
+            ]
+            lines = [((0.0, 0.0), (length, 0.0)), *pairwise(outline)]
+            strayed = max(min(_distance_to_side(seen, *line) for line in lines) for seen in trail)
+            missed = max(min(math.dist(point, seen) for seen in trail) for point in outline)
+            return strayed, missed
+
+        strayed, missed = min(compare(1), compare(-1))
+        # The page sees the pointer only so often, so there are gaps between what it saw.
+        ok = strayed <= self.tolerance and missed <= size_px / 4
+        return Finding(ok, f"strayed up to {strayed:.0f} px from a {figure} {size_px:g} px wide")
+
     def kept_constant_speed(self, asked_s: float) -> Finding:
         return self._covered_early(asked_s, 0.14, 0.26)
 
@@ -152,3 +179,13 @@ class Seen:
         length = math.hypot(dx, dy) or 1.0
         x, y = event.x - self.start.x, event.y - self.start.y
         return (x * dx + y * dy) / length**2, (y * dx - x * dy) / length
+
+
+def _distance_to_side(
+    point: tuple[float, float], start: tuple[float, float], end: tuple[float, float]
+) -> float:
+    """How far a point is from the nearest part of the straight side from start to end."""
+    across, down = end[0] - start[0], end[1] - start[1]
+    covered = (point[0] - start[0]) * across + (point[1] - start[1]) * down
+    part = max(0.0, min(1.0, covered / ((across**2 + down**2) or 1.0)))
+    return math.dist(point, (start[0] + part * across, start[1] + part * down))

@@ -8,6 +8,8 @@ from ghostcrawler.geometry import Point
 from ghostcrawler.settings import (
     Button,
     CurveStd,
+    FigureName,
+    FigureSize,
     JitterSpacing,
     JitterStd,
     MouseSettings,
@@ -45,6 +47,10 @@ class _MovingAction(_MouseAction):
     curve_std: CurveStd | None = None
     jitter_std_px: JitterStd | None = None
     jitter_spacing_px: JitterSpacing | None = None
+    figure: FigureName | None = None
+    figure_size_px: FigureSize | None = None
+    figure_at: Annotated[float, Field(ge=0, le=1)] | None = None
+    """How far along the Move to trace the Figure, from 0 to 1. None picks 0.2 to 0.8."""
     seed: Annotated[int, Field(ge=0)] | None = None
     """Repeats the same random path. None gives a different one each time."""
 

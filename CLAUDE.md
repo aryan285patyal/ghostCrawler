@@ -1,5 +1,9 @@
 # GhostCrawler
 
+## Several agents work here at once
+
+Before changing anything, read `docs/agents/working-together.md`. In short: work in your own worktree and branch, keep merge conflicts small, stick to the contract, and never run tests on the real mouse, keyboard or screen while another agent is.
+
 ## Agent skills
 
 ### Issue tracker

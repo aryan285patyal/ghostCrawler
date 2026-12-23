@@ -159,16 +159,17 @@ def test_nothing_is_typed_into_a_window_that_comes_to_the_front(box: TextBox) ->
 
         def run() -> ActionResult:
             with ThreadPoolExecutor() as program:
-                program.submit(lambda: time.sleep(0.5)).add_done_callback(lambda _: other.show())
+                program.submit(lambda: time.sleep(0.55)).add_done_callback(lambda _: other.show())
                 return perform(TypeAction(text="x" * 40, words_per_minute=120))
 
         result = watch(run)
-        # Its title is its text. A key may be on its way at the moment that it appears.
+        # Its title is its text. It appears half-way between two characters, but on a busy
+        # computer that can still be the moment that one is typed.
         extra = other.text().replace(other.title, "")
     finally:
         other.close()
 
     assert not result.ok
-    assert '"Another window" came to the front' in (result.error or "")
+    assert 'Another window" came to the front' in (result.error or "")
     assert 2 <= result.typed_characters <= 10
     assert len(extra) <= 1

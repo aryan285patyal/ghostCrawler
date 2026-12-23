@@ -150,7 +150,7 @@ uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
 
 - **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
 - **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
-- **Another window coming to the front stops it,** so that the text cannot go to the wrong place.
+- **Another window coming to the front stops it,** so that the text does not go to the wrong place. If it appears at the very moment of a key press, that one character can still reach it.
 - **Your own typing does not stop it.** Letters you press meanwhile end up among its own. Only Esc and moving the mouse stop it.
 - **A text that starts with a dash** needs `--` just before it, after any options.
 - **Windows running as administrator ignore it,** and GhostCrawler cannot tell that they did.
@@ -218,6 +218,8 @@ The results are on the page and in the terminal, and the command exits with a no
 The page can only tell positions apart to about one of its own pixels, so at 225% scaling it confirms a landing to about 3 physical pixels. GhostCrawler itself checks for the exact pixel. The bench tests the monitor that the page is on.
 
 ## Develop
+
+Programs that share one mouse between computers, such as Deskflow, Synergy or Mouse Without Borders, switch when the pointer reaches the edge of the screen. The tests go to every edge, so pause that sharing first. Otherwise the clicks and keys that follow go to the other computer.
 
 ```powershell
 uv run pytest                   # any OS, uses a fake mouse, keyboard and screen

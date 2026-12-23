@@ -1,4 +1,4 @@
-"""The `ghostcrawler` command: a thin layer over `perform`."""
+"""The `ghostcrawler` command: a thin layer over the Python functions."""
 
 import argparse
 import sys
@@ -12,15 +12,22 @@ from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, 
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
+from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, MouseSettings, Speed
 
 
-def main(argv: Sequence[str] | None = None, mouse: MouseBackend | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    mouse: MouseBackend | None = None,
+    screen: Screen | None = None,
+) -> int:
     args = _parser().parse_args(argv)
     if args.section == "bench":
         return _bench(mouse, args.output)
     if args.section == "run":
         return _run(args.file, args.check, args.json, mouse)
+    if args.section == "screen":
+        return _capture(args.monitor, args.output, screen)
     if args.command == "position":
         return _position(mouse)
     try:
@@ -98,6 +105,17 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
         return _fail(str(problem))
     except KeyboardInterrupt:
         return _fail(f"Stopped during Action {number + 1}" if started else "Stopped")
+    return 0
+
+
+def _capture(monitor: int, output: Path, screen: Screen | None) -> int:
+    try:
+        screenshot = capture(monitor, screen)
+        screenshot.image.save(output, "PNG")
+    except (ScreenError, OSError) as failure:
+        return _fail(str(failure))
+    print(f"Saved {output.resolve()}")
+    print(f"It shows {screenshot.area} of the desktop")
     return 0
 
 
@@ -199,6 +217,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     modes.add_argument(
         "--json", action="store_true", help="print each result as a line of JSON, for programs"
+    )
+    screen = sections.add_parser("screen", help="take a picture of the screen")
+    capturing = screen.add_subparsers(dest="command", required=True).add_parser(
+        "capture",
+        help="save a screenshot of one whole monitor",
+        description="Saves a PNG with one pixel for each physical pixel of the monitor.",
+    )
+    capturing.add_argument(
+        "--monitor",
+        type=int,
+        default=1,
+        metavar="N",
+        help="1 is the primary monitor, and the others follow from left to right "
+        "(default: %(default)s)",
+    )
+    capturing.add_argument(
+        "--output",
+        type=Path,
+        default=Path("screenshot.png"),
+        metavar="FILE",
+        help="where to save the picture, replacing any there (default: %(default)s)",
     )
     mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
     commands = mouse.add_subparsers(dest="command", required=True)

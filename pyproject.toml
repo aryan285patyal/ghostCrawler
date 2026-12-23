@@ -26,8 +26,11 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers -m 'not real_pointer'"
-markers = ["real_pointer: moves the real mouse pointer (Windows only); run with -m real_pointer"]
+addopts = "--strict-markers -m 'not real_pointer and not real_screen'"
+markers = [
+    "real_pointer: moves the real mouse pointer (Windows only); run with -m real_pointer",
+    "real_screen: captures the real screen (Windows only); run with -m real_screen",
+]
 
 [tool.mypy]
 files = ["src", "tests"]

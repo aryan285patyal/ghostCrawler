@@ -5,11 +5,19 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 
-from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
+from ghostcrawler.actions import (
+    Action,
+    ActionResult,
+    ClickAction,
+    HoldAction,
+    MoveAction,
+    TypeAction,
+)
 from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
 from ghostcrawler.path import PathError, PointerPath, plan_path
-from ghostcrawler.settings import Button, MouseSettings
+from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
@@ -25,8 +33,10 @@ def perform(
     action: Action,
     mouse: MouseBackend | None = None,
     settings: MouseSettings = MouseSettings(),
+    keyboard: KeyboardBackend | None = None,
+    keyboard_settings: KeyboardSettings = KeyboardSettings(),
 ) -> ActionResult:
-    """Carry out an Action, on the real mouse unless given another.
+    """Carry out an Action, on the real mouse and keyboard unless given others.
 
     Anything the Action leaves out comes from the settings.
     Failures come back in the result rather than being raised.
@@ -39,34 +49,48 @@ def perform(
     except OSError as failure:
         took_s = time.perf_counter() - began
         return ActionResult(ok=False, start=None, end=None, duration_s=took_s, error=str(failure))
-    return perform_guarded(action, guarded, settings)
+    return perform_guarded(action, guarded, settings, keyboard, keyboard_settings)
 
 
 def perform_guarded(
-    action: Action, mouse: GuardedMouse, settings: MouseSettings = MouseSettings()
+    action: Action,
+    mouse: GuardedMouse,
+    settings: MouseSettings = MouseSettings(),
+    keyboard: KeyboardBackend | None = None,
+    keyboard_settings: KeyboardSettings = KeyboardSettings(),
 ) -> ActionResult:
     """`perform` for a mouse that is used for more than one Action, so that no stop is missed."""
     began = time.perf_counter()
     waited_s = 0.0
+    typed = 0
     start = end = None
     error = None
     try:
         mouse.check()
         mouse.start_action()
         settings = action.settings_with(settings)
+        waits: MouseSettings | KeyboardSettings = settings
+        if isinstance(action, TypeAction):
+            waits = keyboard_settings = action.settings_with(keyboard_settings)
+            keyboard = keyboard or real_keyboard()
         start = mouse.position()
         if action.target:
             # Before waiting, because there is no point in waiting to be refused.
             _require_on_a_monitor(action.target, mouse.monitors())
-        if settings.wait_before_s:
-            waited_s += _wait(settings.wait_before_s, mouse)
+        if waits.wait_before_s:
+            waited_s += _wait(waits.wait_before_s, mouse)
             start = mouse.position()
         mouse.use_from(start)
-        _carry_out(action, start, mouse, settings)
+        if isinstance(action, TypeAction):
+            assert keyboard
+            for typed in _type_out(action.text, keyboard_settings, keyboard, mouse):
+                pass
+        else:
+            _carry_out(action, start, mouse, settings)
         mouse.check()
         end = action.target or start
-        if settings.wait_after_s:
-            waited_s += _wait(settings.wait_after_s, mouse)
+        if waits.wait_after_s:
+            waited_s += _wait(waits.wait_after_s, mouse)
     except (ActionError, OSError) as failure:
         error = str(failure)
         end = mouse.position_if_readable()
@@ -76,6 +100,7 @@ def perform_guarded(
         end=end,
         duration_s=time.perf_counter() - began - waited_s,
         waited_s=waited_s,
+        typed_characters=typed,
         error=error,
     )
 
@@ -91,6 +116,8 @@ def perform_all(
     actions: Sequence[Action],
     mouse: MouseBackend | None = None,
     settings: MouseSettings = MouseSettings(),
+    keyboard: KeyboardBackend | None = None,
+    keyboard_settings: KeyboardSettings = KeyboardSettings(),
 ) -> Iterator[ActionResult]:
     """Carry out Actions in order, giving each result as it comes and stopping at a failure.
 
@@ -103,7 +130,7 @@ def perform_all(
     guarded = GuardedMouse(mouse or real_mouse())
     check_targets(actions, guarded)
     for action in actions:
-        result = perform_guarded(action, guarded, settings)
+        result = perform_guarded(action, guarded, settings, keyboard, keyboard_settings)
         yield result
         if not result.ok:
             return
@@ -126,8 +153,42 @@ def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:
         raise ActionError(f"{target} is not on any monitor. Monitors cover: {shown}")
 
 
+def _type_out(
+    text: str, settings: KeyboardSettings, keyboard: KeyboardBackend, mouse: GuardedMouse
+) -> Iterator[int]:
+    """Type into the window that is in front now, giving the number of characters so far.
+
+    The mouse never moves: it waits between characters and notices a Stop. Raises ActionError if another window comes in front.
+    """
+    gap_s = 60 / (settings.words_per_minute * CHARACTERS_PER_WORD)
+    window = keyboard.front_window()
+    if window is None:
+        raise ActionError("No window is in front to type into")
+    late_s = 0.0
+    last = time.perf_counter()
+    for count, character in enumerate(text):
+        if count:
+            # Shorter when behind, because every wait lasts a little longer than asked.
+            mouse.wait(max(0.0, gap_s - late_s))
+            now = time.perf_counter()
+            late_s = max(0.0, late_s + now - last - gap_s)
+            last = now
+        mouse.check()
+        front = keyboard.front_window()
+        if front is None or front.id != window.id:
+            reason = f'the window "{front.title}" came to the front' if front else (
+                "no window is in front any more"
+            )
+            raise ActionError(f"Typed only {count} of {len(text)} characters, because {reason}")
+        keyboard.type_character(character)
+        yield count + 1
+
+
 def _carry_out(
-    action: Action, start: Point, mouse: GuardedMouse, settings: MouseSettings
+    action: MoveAction | ClickAction | HoldAction,
+    start: Point,
+    mouse: GuardedMouse,
+    settings: MouseSettings,
 ) -> None:
     """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
     if isinstance(action, HoldAction):

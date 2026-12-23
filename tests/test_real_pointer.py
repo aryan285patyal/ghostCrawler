@@ -24,6 +24,7 @@ from ghostcrawler import (
     release,
 )
 from ghostcrawler.backend import real_mouse
+from ghostcrawler.keyboard import real_keyboard
 from ghostcrawler.settings import Button
 
 if TYPE_CHECKING:
@@ -101,6 +102,9 @@ def test_a_figure_does_not_change_the_time_or_the_landing(
     assert mouse.position() == Point(700, 400)
 
 
+TITLE = "GhostCrawler mouse test"
+
+
 class Window:
     """A small window of the test's own, so that nothing else can be pressed."""
 
@@ -109,6 +113,7 @@ class Window:
         self.events: list[tuple[str, int]] = []
         self.times: list[float] = []
         self.places: list[Point] = []
+        tk.title(TITLE)
         tk.geometry("300x200+200+200")
         tk.attributes("-topmost", True)
         tk.bind("<ButtonPress>", self._record)
@@ -124,6 +129,15 @@ class Window:
         """Make sure that whatever is pressed next is pressed in this window."""
         result = perform(MoveAction(x=self.left.x, y=self.left.y, duration_s=0))
         assert result.ok, result.error
+
+    def take_the_keys(self) -> None:
+        """Bring this window to the front, so that Esc is not pressed in any other program."""
+        click = ClickAction(x=self.left.x, y=self.left.y, duration_s=0)
+        assert self.watch(lambda: perform(click)).ok
+        front = real_keyboard().front_window()
+        if front is None or front.title != TITLE:
+            pytest.skip("another window is in front of the test window")
+        self.events.clear()
 
     def _record(self, event: "tkinter.Event[tkinter.Misc]") -> None:
         self.events.append((str(event.type.name), int(event.num)))
@@ -283,7 +297,7 @@ def push_the_mouse() -> None:
 def test_the_user_can_take_the_mouse_back(
     window: Window, act: Callable[[], None], reason: str, within_s: float, kind: str
 ) -> None:
-    window.point_at_left()
+    window.take_the_keys()
     x, y = window.right.x, window.right.y
     actions: dict[str, Action] = {
         "move": MoveAction(x=x, y=y, duration_s=5, hold="left"),
@@ -312,7 +326,10 @@ def test_the_user_can_take_the_mouse_back(
         assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]
 
 
-def test_esc_is_noticed_even_while_nothing_is_looking(mouse: MouseBackend) -> None:
+def test_esc_is_noticed_even_while_nothing_is_looking(
+    mouse: MouseBackend, window: Window
+) -> None:
+    window.take_the_keys()
     at = mouse.position()
     results = perform_all([MoveAction(x=at.x, y=at.y, duration_s=0)] * 2, mouse)
 

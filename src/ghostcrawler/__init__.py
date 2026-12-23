@@ -1,11 +1,19 @@
-from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
+from ghostcrawler.actions import (
+    Action,
+    ActionResult,
+    ClickAction,
+    HoldAction,
+    MoveAction,
+    TypeAction,
+)
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.keyboard import FakeKeyboardBackend, KeyboardBackend, Window
 from ghostcrawler.model import ModelAnswer, ModelError, ModelSettings, NoPositionError, ask
 from ghostcrawler.perform import ActionError, perform, perform_all
 from ghostcrawler.screen import FakeScreen, Screen, ScreenError, Screenshot, capture
-from ghostcrawler.settings import MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_settings
+from ghostcrawler.settings import KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
 from ghostcrawler.stopping import MouseStopped
 
 __all__ = [
@@ -14,9 +22,12 @@ __all__ = [
     "ActionResult",
     "Area",
     "ClickAction",
+    "FakeKeyboardBackend",
     "FakeMouseBackend",
     "FakeScreen",
     "HoldAction",
+    "KeyboardBackend",
+    "KeyboardSettings",
     "ModelAnswer",
     "ModelError",
     "ModelSettings",
@@ -30,8 +41,11 @@ __all__ = [
     "ScreenError",
     "Screenshot",
     "SettingsFileError",
+    "TypeAction",
+    "Window",
     "ask",
     "capture",
+    "load_keyboard_settings",
     "load_settings",
     "perform",
     "perform_all",

@@ -58,9 +58,23 @@ class MOUSEINPUT(ctypes.Structure):
     ]
 
 
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _MouseOrKeyboard(ctypes.Union):
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
+
+
 class INPUT(ctypes.Structure):
-    # Win32 has a union here. MOUSEINPUT is its largest member, so the size is right.
-    _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+    _anonymous_ = ("either",)
+    _fields_ = [("type", wintypes.DWORD), ("either", _MouseOrKeyboard)]
 
 
 MONITORENUMPROC = ctypes.WINFUNCTYPE(
@@ -165,9 +179,10 @@ class _KeyWatch:
                 self._thread.start()
 
     def pressed_since_last_asked(self) -> bool:
-        pressed = self._is_down() or self._pressed.is_set()
-        self._pressed.clear()
-        return pressed
+        if self._pressed.is_set():
+            self._pressed.clear()  # Only now, so that a press at this very moment is kept.
+            return True
+        return self._is_down()
 
     def _is_down(self) -> bool:
         down: bool = user32.GetAsyncKeyState(self._key) < 0  # The top bit makes it negative.

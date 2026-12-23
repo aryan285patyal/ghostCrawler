@@ -36,12 +36,16 @@ _Avoid_: tap
 Keeping a mouse button pressed, either for a set time or for the length of a **Move**. The brief press inside a **Click** is not one.
 _Avoid_: long press, drag
 
+**Type**:
+An **Action** that enters a text into the window in front, one character at a time.
+_Avoid_: write, input
+
 **Figure**:
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture
 
 **Stop**:
-The user taking the mouse back while GhostCrawler is using it, by pressing Esc or moving the mouse by hand. It ends everything that was going to follow, and is not a failure.
+The user taking the mouse back while GhostCrawler is using it or the keyboard, by pressing Esc or moving the mouse by hand. It ends everything that was going to follow, and is not a failure.
 _Avoid_: abort, cancel, kill switch
 
 **Sighting**:
@@ -69,7 +73,7 @@ Handing control back to Claude when a **Procedure** no longer matches the screen
 _Avoid_: fallback, retry
 
 **Bench**:
-A web page that records the pointer's trail and button presses while **Actions** are carried out on it, to confirm that they did what was asked.
+A web page that records the pointer's trail, button presses and typing while **Actions** are carried out on it, to confirm that they did what was asked.
 _Avoid_: test page, harness
 
 ## Relationships

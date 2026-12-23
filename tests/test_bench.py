@@ -1,6 +1,8 @@
 """Runs the whole bench, with a script playing the part of the browser."""
 
+import io
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -10,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from ghostcrawler import Area, FakeMouseBackend, Point
+from ghostcrawler import Area, FakeKeyboardBackend, FakeMouseBackend, Point
 from ghostcrawler.bench import page as bench_page
 from ghostcrawler.bench import run as bench_run
 from ghostcrawler.bench.checks import CHECKS
@@ -28,6 +30,7 @@ SECTIONS = {
     "Right": (400.0, 260.0),
     "Long click": (150.0, 450.0),
     "Tiny": (800.0, 260.0),
+    "Text": (420.0, 90.0),
     "Edge": (0.0, 270.0),
 }
 
@@ -71,6 +74,20 @@ class WatchedMouse(FakeMouseBackend):
                 "section": hit[0] if hit else None,
             }
         )
+
+
+class WatchedKeyboard(FakeKeyboardBackend):
+    """Types into the scripted page's text box."""
+
+    def __init__(self, mouse: WatchedMouse) -> None:
+        super().__init__()
+        self.mouse = mouse
+
+    def type_character(self, character: str) -> None:
+        super().type_character(character)
+        now = (time.perf_counter() + self.mouse.skipped_s) * 1000
+        text = "".join(self.typed)
+        self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
 
 
 class Browser:
@@ -147,7 +164,7 @@ def test_every_check_passes_with_a_good_mouse(
     monkeypatch.setattr("webbrowser.open", browser.open)
     output = tmp_path / "bench.json"
 
-    exit_code = main(["bench", "--output", str(output)], mouse)
+    exit_code = main(["bench", "--output", str(output)], mouse, keyboard=WatchedKeyboard(mouse))
 
     printed = capsys.readouterr().out
     assert "WRONG" not in printed
@@ -157,6 +174,20 @@ def test_every_check_passes_with_a_good_mouse(
     saved = json.loads(output.read_text(encoding="utf-8"))
     assert [check["status"] for check in saved["checks"]] == ["pass"] * len(CHECKS)
     assert len(saved["checks"][1]["trail"]) > 20
+
+
+def test_results_with_an_emoji_can_be_printed_anywhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    mouse = WatchedMouse()
+    monkeypatch.setattr("webbrowser.open", Browser(mouse).open)
+    checks = [check for check in CHECKS if check.name == "Type text"]
+    monkeypatch.setattr(bench_run, "CHECKS", checks)
+    output = io.BytesIO()
+    # What Windows gives a program whose output goes to another program.
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(output, encoding="cp1252"))
+
+    assert main(["bench"], mouse, keyboard=WatchedKeyboard(mouse)) == 0
+    sys.stdout.flush()
+    assert b"1 of 1 checks passed" in output.getvalue()
 
 
 def test_a_mouse_whose_clicks_are_lost_fails(
@@ -273,6 +304,26 @@ def test_closing_the_page_stops_the_run(
     assert main(["bench"], mouse) == 1
     assert "The page stopped answering" in capsys.readouterr().err
     assert mouse.calls == []
+
+
+def test_closing_the_page_part_way_says_when(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class ClosingMouse(WatchedMouse):
+        def press(self, button: Button) -> None:
+            super().press(button)
+            browser.views.append({"ping": 0, "phase": "done"})
+
+    mouse = ClosingMouse()
+    browser = Browser(mouse)
+    monkeypatch.setattr("webbrowser.open", browser.open)
+    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 0.3)
+    checks = [check for check in CHECKS if check.name in ("Go straight there", "Left click")]
+    monkeypatch.setattr(bench_run, "CHECKS", checks)
+
+    assert main(["bench"], mouse) == 1
+    error = capsys.readouterr().err
+    assert '"Left click": The page stopped answering' in error
 
 
 def test_other_web_pages_cannot_start_the_bench() -> None:

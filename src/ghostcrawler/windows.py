@@ -8,6 +8,7 @@ if sys.platform != "win32":
 import atexit
 import ctypes
 import threading
+import time
 from collections.abc import Sequence
 from ctypes import wintypes
 
@@ -28,6 +29,8 @@ CTRL_C_EVENT = 0
 CTRL_CLOSE_EVENT = 2
 
 VK_ESCAPE = 0x1B
+LOOK_EVERY_S = 0.005
+"""A quick tap of a key lasts several times longer than this."""
 
 SM_SWAPBUTTON = 23
 SM_XVIRTUALSCREEN = 76
@@ -141,8 +144,47 @@ class WindowsMouseBackend:
         pause(seconds, check)
 
     def escape_pressed(self) -> bool:
-        # One bit says that the key is down, and another that it went down since the last call.
-        return bool(user32.GetAsyncKeyState(VK_ESCAPE))
+        _escape.watch()
+        return _escape.pressed_since_last_asked()
+
+
+class _KeyWatch:
+    """Remembers whether a key has been down, by looking often in the background.
+
+    GetAsyncKeyState has a flag for "pressed since you last asked", but Windows says not to rely
+    on it, and Windows 11 does not always set it.
+    """
+
+    def __init__(self, key: int) -> None:
+        self._key = key
+        self._pressed = threading.Event()
+        self._starting = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    def watch(self) -> None:
+        """Start looking, if that has not been done already. It goes on until the program ends."""
+        with self._starting:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._look, daemon=True)
+                self._thread.start()
+
+    def pressed_since_last_asked(self) -> bool:
+        pressed = self._is_down() or self._pressed.is_set()
+        self._pressed.clear()
+        return pressed
+
+    def _is_down(self) -> bool:
+        down: bool = user32.GetAsyncKeyState(self._key) < 0  # The top bit makes it negative.
+        return down
+
+    def _look(self) -> None:
+        while True:
+            if self._is_down():
+                self._pressed.set()
+            time.sleep(LOOK_EVERY_S)
+
+
+_escape = _KeyWatch(VK_ESCAPE)
 
 
 def _send(flags: int, dx: int = 0, dy: int = 0) -> None:

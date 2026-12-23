@@ -249,8 +249,9 @@ def test_waits_take_the_requested_time(mouse: MouseBackend, wait_s: float) -> No
 def press_escape() -> None:
     import ctypes
 
-    for flags in (0, 2):  # Down, then up straight away: the quickest tap there is.
+    for flags in (0, 2):  # Down, then up again after 30 ms, which is a very quick tap.
         getattr(ctypes, "windll").user32.keybd_event(0x1B, 0, flags, 0)
+        time.sleep(0.03)
 
 
 def push_the_mouse() -> None:
@@ -297,6 +298,19 @@ def test_the_user_can_take_the_mouse_back(
     assert 0 < stopped - acted[0] < within_s
     if kind in ("move", "hold"):
         assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]
+
+
+def test_esc_is_noticed_even_while_nothing_is_looking(mouse: MouseBackend) -> None:
+    at = mouse.position()
+    results = perform_all([MoveAction(x=at.x, y=at.y, duration_s=0)] * 2, mouse)
+
+    assert next(results).ok
+    press_escape()
+    time.sleep(0.2)
+
+    with pytest.raises(MouseStopped, match="Esc"):
+        next(results)
+    assert perform(MoveAction(x=at.x, y=at.y, duration_s=0), mouse).ok  # Only once.
 
 
 def test_its_own_movement_never_stops_it(mouse: MouseBackend) -> None:

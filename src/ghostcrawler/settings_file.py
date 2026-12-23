@@ -52,7 +52,7 @@ def load_keyboard_settings() -> KeyboardSettings:
     return _read().keyboard
 
 
-def show_settings() -> list[ShownSetting]:
+def list_settings() -> list[ShownSetting]:
     """Every setting. Raises SettingsFileError if the file is damaged."""
     settings = _read()
     return [

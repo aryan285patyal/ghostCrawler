@@ -84,8 +84,7 @@ CLICK = ClickAction(x=450, y=350, duration_s=0)
 
 @pytest.fixture
 def box() -> Iterator[TextBox]:
-    real_keyboard()  # Makes positions physical pixels, before the window is placed.
-    real_mouse()
+    real_mouse()  # Makes positions physical pixels, before the window is placed.
     box = TextBox("GhostCrawler typing test")
     try:
         assert watch(lambda: perform(CLICK)).ok

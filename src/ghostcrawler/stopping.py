@@ -1,4 +1,4 @@
-"""Lets the user take the mouse back while GhostCrawler is using it."""
+"""Lets the user take the mouse back while GhostCrawler is using it or the keyboard."""
 
 import math
 from collections.abc import Sequence

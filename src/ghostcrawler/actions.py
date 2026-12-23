@@ -22,7 +22,12 @@ from ghostcrawler.settings import (
 
 
 # Strict, so that a value of the wrong type is a mistake and not a guess: true is not 1.
-_AS_WRITTEN = ConfigDict(extra="forbid", frozen=True, strict=True)
+_AS_WRITTEN = ConfigDict(
+    extra="forbid",
+    frozen=True,
+    strict=True,
+    hide_input_in_errors=True,  # It may be a password that is to be typed.
+)
 
 
 class _AnyAction(BaseModel):

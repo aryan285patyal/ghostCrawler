@@ -149,14 +149,16 @@ uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
 ```
 
 - **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
-- **`--speed`** is in words per minute, counting five characters as a word. The default is 80.
+- **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
 - **Another window coming to the front stops it,** so that the text cannot go to the wrong place.
 - **Your own typing does not stop it.** Letters you press meanwhile end up among its own. Only Esc and moving the mouse stop it.
+- **A text that starts with a dash** needs `--` just before it, after any options.
 - **Windows running as administrator ignore it,** and GhostCrawler cannot tell that they did.
 
-What was typed never appears in results or errors, only how many characters. The command itself stays in your terminal's history though, so pipe in anything private instead:
+What was typed never appears in results or errors, only how many characters. The command itself stays in your terminal's history though, so pipe in anything private instead. The first line here keeps accents intact in older versions of PowerShell:
 
 ```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new()
 Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --wait-before 3
 ```
 
@@ -167,6 +169,8 @@ actions:
   - {type: click, x: 800, y: 400}
   - {type: type, text: "Hello"}
 ```
+
+Keep the quotes, because YAML gives some characters a meaning of their own. If a click opens something slowly, add `wait_before_s` to the typing, which goes to whichever window is in front when it starts.
 
 ### Save your settings
 
@@ -218,7 +222,7 @@ The page can only tell positions apart to about one of its own pixels, so at 225
 ```powershell
 uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
 uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window
-uv run pytest -m real_keyboard  # Windows only, types into its own window
+uv run pytest -m real_keyboard  # Windows only, types into its own window, and moves the real pointer
 uv run pytest -m real_screen    # Windows only, shows a small test window on each monitor
 uv run mypy
 ```

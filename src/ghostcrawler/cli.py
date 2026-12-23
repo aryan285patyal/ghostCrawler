@@ -25,12 +25,12 @@ from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
 from ghostcrawler.settings_file import (
     SettingsFileError,
+    list_settings,
     load_keyboard_settings,
     load_settings,
     reset_settings,
     save_setting,
     settings_path,
-    show_settings,
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
@@ -59,7 +59,9 @@ def main(
         return _position(mouse)
     try:
         if args.section == "keyboard":
-            text = _piped_text() if args.text == "-" else args.text
+            if len(args.text) > 1:
+                return _fail("Put quotes around the text")
+            text = _piped_text() if args.text == ["-"] else args.text[0]
             typing = TypeAction(text=text, words_per_minute=args.speed, **_wait_fields(args))
             return _perform(typing, mouse, keyboard)
         if args.command == "hold":
@@ -198,7 +200,7 @@ def _settings(args: argparse.Namespace) -> int:
     try:
         if args.command == "set":
             save_setting(args.name, args.value)
-            value = next(shown.value for shown in show_settings() if shown.name == args.name)
+            value = next(shown.value for shown in list_settings() if shown.name == args.name)
             print(f"Saved {args.name} = {value}")
         elif args.command == "reset":
             reset_settings()
@@ -211,7 +213,7 @@ def _settings(args: argparse.Namespace) -> int:
 
 
 def _show_settings() -> None:
-    settings = show_settings()
+    settings = list_settings()
     path = settings_path()
     print(f"{path}{'' if path.exists() else ' (nothing saved yet)'}")
     for name, value, saved in settings:
@@ -287,8 +289,8 @@ def _parser() -> argparse.ArgumentParser:
     sections = parser.add_subparsers(dest="section", required=True)
     bench = sections.add_parser(
         "bench",
-        help="confirm that Moves, Clicks and Holds work, using a web page that watches the mouse",
-        description="Opens a web page and carries out checks on it with the real mouse. "
+        help="confirm that the mouse and keyboard work, using a web page that watches them",
+        description="Opens a web page and carries out checks on it with the real mouse and keyboard. "
         "The exit code is 0 only if every check passes.",
     )
     bench.add_argument(
@@ -427,13 +429,19 @@ def _parser() -> argparse.ArgumentParser:
         help="type text into the window that is in front",
         description="The window in front is usually the terminal this is run from, so use "
         "--wait-before to have time to switch to another. Typing stops if a different window "
-        "comes to the front.",
+        "comes to the front. Put options before a text that starts with a dash, and -- just "
+        "before it.",
         epilog=SAVED_FIRST,
+        add_help=False,  # Its -h would swallow a text such as "-hello".
+        usage="ghostcrawler keyboard type [--speed WPM] [--wait-before SECONDS] "
+        "[--wait-after SECONDS] TEXT",
     )
+    typing.add_argument("--help", action="help", help="show this help message and exit")
     typing.add_argument(
         "text",
+        nargs="+",  # So that missing quotes are explained without repeating the text.
         metavar="TEXT",
-        help="a line break presses Enter; - reads piped text, which keeps it out of the "
+        help="in quotes; a line break presses Enter; - reads piped text, which keeps it out of the "
         "command history",
     )
     typing.add_argument(

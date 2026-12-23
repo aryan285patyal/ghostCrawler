@@ -179,9 +179,10 @@ class _KeyWatch:
                 self._thread.start()
 
     def pressed_since_last_asked(self) -> bool:
-        pressed = self._is_down() or self._pressed.is_set()
-        self._pressed.clear()
-        return pressed
+        if self._pressed.is_set():
+            self._pressed.clear()  # Only now, so that a press at this very moment is kept.
+            return True
+        return self._is_down()
 
     def _is_down(self) -> bool:
         down: bool = user32.GetAsyncKeyState(self._key) < 0  # The top bit makes it negative.

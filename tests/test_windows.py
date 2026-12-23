@@ -139,3 +139,22 @@ def test_characters_become_the_right_key_events(monkeypatch: pytest.MonkeyPatch)
         *[(0x0D, 0x0D + 100, 0), (0x0D, 0x0D + 100, up)],
         *[(0x09, 0x09 + 100, 0), (0x09, 0x09 + 100, up)],
     ]
+
+
+def test_a_long_title_is_not_cut_inside_a_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ghostcrawler import windows_keyboard
+
+    class FakeUser32:
+        def GetForegroundWindow(self) -> int:
+            return 5
+
+        def GetWindowTextW(self, window: int, title: Any, length: int) -> int:
+            title.value = "x\ud83d"  # The first half of an emoji.
+            return 2
+
+    keyboard = windows_keyboard.WindowsKeyboardBackend()
+    monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
+
+    window = keyboard.front_window()
+
+    assert window and window.title == "x\N{REPLACEMENT CHARACTER}"

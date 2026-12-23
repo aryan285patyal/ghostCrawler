@@ -17,14 +17,12 @@ from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
 from ghostcrawler.path import PathError, PointerPath, plan_path
-from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings
+from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
 ARRIVAL_POLL_S = 0.001
-CHARACTERS_PER_WORD = 5
-"""How typing speed is always counted, whatever the words are."""
 
 
 class ActionError(Exception):
@@ -160,7 +158,7 @@ def _type_out(
 ) -> Iterator[int]:
     """Type into the window that is in front now, giving the number of characters so far.
 
-    The mouse is only used to notice a Stop. Raises ActionError if another window comes in front.
+    The mouse never moves: it waits between characters and notices a Stop. Raises ActionError if another window comes in front.
     """
     gap_s = 60 / (settings.words_per_minute * CHARACTERS_PER_WORD)
     window = keyboard.front_window()
@@ -181,13 +179,16 @@ def _type_out(
             reason = f'the window "{front.title}" came to the front' if front else (
                 "no window is in front any more"
             )
-            raise ActionError(f"Stopped after {count} of {len(text)} characters, because {reason}")
+            raise ActionError(f"Typed only {count} of {len(text)} characters, because {reason}")
         keyboard.type_character(character)
         yield count + 1
 
 
 def _carry_out(
-    action: MoveAction | ClickAction | HoldAction, start: Point, mouse: GuardedMouse, settings: MouseSettings
+    action: MoveAction | ClickAction | HoldAction,
+    start: Point,
+    mouse: GuardedMouse,
+    settings: MouseSettings,
 ) -> None:
     """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
     if isinstance(action, HoldAction):

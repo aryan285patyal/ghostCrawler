@@ -14,11 +14,13 @@ from ghostcrawler.actions import (
 )
 from ghostcrawler.bench.judging import Finding, Seen
 from ghostcrawler.geometry import Point
+from ghostcrawler.settings import CHARACTERS_PER_WORD
 
 OFF_EVERY_MONITOR = Point(999_999, 999_999)
 FIGURE_PX = 200
 TYPED = "Héllo, wörld 🙂\nSecond line"
 TYPING_S = 2
+TYPING_SPEED = 60 * (len(TYPED) - 1) / CHARACTERS_PER_WORD / TYPING_S
 
 
 @dataclass(frozen=True)
@@ -205,8 +207,7 @@ CHECKS = [
         "Type text",
         "Two lines with accents and an emoji, in 2 seconds",
         "Text",
-        # Five characters count as a word, and the time is from the first to the last.
-        lambda _: TypeAction(text=TYPED, words_per_minute=(len(TYPED) - 1) / 5 * 60 / TYPING_S),
+        lambda _: TypeAction(text=TYPED, words_per_minute=TYPING_SPEED),
         lambda seen, result: [
             _reported(result),
             *seen.typed(TYPED, TYPING_S),

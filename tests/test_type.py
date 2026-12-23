@@ -1,6 +1,7 @@
 import io
 import json
 import time
+import traceback
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from ghostcrawler import (
     perform,
     perform_all,
 )
+from ghostcrawler.action_file import ActionFileError, read_actions
 from ghostcrawler.backend import StopCheck
 from ghostcrawler.cli import main
 
@@ -131,8 +133,8 @@ def test_the_user_can_stop_typing(event: str, reason: str) -> None:
 @pytest.mark.parametrize(
     ("event", "error"),
     [
-        ("window", 'Stopped after 3 of 6 characters, because the window "Chat" came to the front'),
-        ("nothing", "Stopped after 3 of 6 characters, because no window is in front any more"),
+        ("window", 'Typed only 3 of 6 characters, because the window "Chat" came to the front'),
+        ("nothing", "Typed only 3 of 6 characters, because no window is in front any more"),
     ],
 )
 def test_nothing_is_typed_into_another_window(event: str, error: str) -> None:
@@ -257,6 +259,51 @@ def test_a_mistake_never_shows_the_text(
     assert main(["keyboard", "type", SECRET + "\x1b"], FakeMouseBackend()) == 1
     error = capsys.readouterr().err
     assert "Action 1: text: " in error and SECRET not in error
+
+
+@pytest.mark.parametrize("text", ["*hunter2", "!hunter2 x", "!!hunter2 x"])
+def test_text_without_its_quotes_is_not_shown(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    contents = f"actions:\n  - type: type\n    text: {text}\n"
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(contents.encode())))
+
+    assert main(["run", "-"], FakeMouseBackend()) == 1
+    error = capsys.readouterr().err
+    assert "Line 3" in error and "quotes" in error
+    assert "hunter" not in error
+
+
+def test_a_traceback_never_shows_the_text() -> None:
+    with pytest.raises(ValidationError) as refused:
+        TypeAction(text=SECRET + "\x1b")
+    assert SECRET not in str(refused.value)
+
+    text = json.dumps({"actions": [{"type": "type", "text": SECRET + "\x1b"}]})
+    with pytest.raises(ActionFileError) as mistake:
+        read_actions(text)
+    assert SECRET not in "".join(traceback.format_exception(mistake.value))
+
+    unquoted = "actions: [{type: type, text: *hunter2}]"
+    with pytest.raises(ActionFileError) as mistake:
+        read_actions(unquoted)
+    assert "hunter2" not in "".join(traceback.format_exception(mistake.value))
+
+
+def test_a_text_can_start_with_a_dash() -> None:
+    keyboard = FakeKeyboardBackend()
+
+    assert main(["keyboard", "type", "-hello world"], FakeMouseBackend(), keyboard=keyboard) == 0
+    assert main(["keyboard", "type", "--", "--x"], FakeMouseBackend(), keyboard=keyboard) == 0
+    assert "".join(keyboard.typed) == "-hello world--x"
+
+
+def test_text_of_several_words_needs_quotes(capsys: pytest.CaptureFixture[str]) -> None:
+    keyboard = FakeKeyboardBackend()
+
+    assert main(["keyboard", "type", "hunter1", "hunter2"], FakeMouseBackend(), None, keyboard) == 1
+    assert capsys.readouterr().err == "Error: Put quotes around the text\n"
+    assert keyboard.typed == []
 
 
 def test_a_saved_speed_is_used_until_an_option_beats_it() -> None:

@@ -55,4 +55,6 @@ class WindowsKeyboardBackend:
             return None
         title = ctypes.create_unicode_buffer(200)
         user32.GetWindowTextW(window, title, len(title))
-        return Window(window, title.value)
+        # A long one is cut short, which can leave half a character at the end.
+        whole = title.value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+        return Window(window, whole)

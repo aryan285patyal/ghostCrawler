@@ -110,3 +110,51 @@ def test_a_release_that_fails_does_not_stop_the_others(monkeypatch: pytest.Monke
 
     windows._release_everything()  # The one that failed is tried again.
     assert sent.count(windows.MOUSEEVENTF_LEFTUP) == 2
+
+
+def test_characters_become_the_right_key_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ghostcrawler import windows_keyboard
+
+    sent: list[tuple[int, int, int]] = []
+
+    class FakeUser32:
+        def MapVirtualKeyW(self, key: int, kind: int) -> int:
+            return key + 100
+
+        def SendInput(self, count: int, events: Any, size: int) -> int:
+            sent.extend((event.ki.wVk, event.ki.wScan, event.ki.dwFlags) for event in events)
+            return count
+
+    keyboard = windows_keyboard.WindowsKeyboardBackend()
+    monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
+
+    for character in "é🙂\n\t":
+        keyboard.type_character(character)
+
+    unicode, up = 4, 2
+    assert sent == [
+        *[(0, 0xE9, unicode), (0, 0xE9, unicode | up)],
+        *[(0, 0xD83D, unicode), (0, 0xD83D, unicode | up)],
+        *[(0, 0xDE42, unicode), (0, 0xDE42, unicode | up)],
+        *[(0x0D, 0x0D + 100, 0), (0x0D, 0x0D + 100, up)],
+        *[(0x09, 0x09 + 100, 0), (0x09, 0x09 + 100, up)],
+    ]
+
+
+def test_a_long_title_is_not_cut_inside_a_character(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ghostcrawler import windows_keyboard
+
+    class FakeUser32:
+        def GetForegroundWindow(self) -> int:
+            return 5
+
+        def GetWindowTextW(self, window: int, title: Any, length: int) -> int:
+            title.value = "x\ud83d"  # The first half of an emoji.
+            return 2
+
+    keyboard = windows_keyboard.WindowsKeyboardBackend()
+    monkeypatch.setattr(windows_keyboard, "user32", FakeUser32())
+
+    window = keyboard.front_window()
+
+    assert window and window.title == "x\N{REPLACEMENT CHARACTER}"

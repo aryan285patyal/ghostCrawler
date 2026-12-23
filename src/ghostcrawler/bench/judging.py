@@ -17,18 +17,20 @@ LEAST_CURVE = 0.03
 
 
 class PageEvent(BaseModel):
-    """One thing the page saw the mouse do, in page pixels and milliseconds.
+    """One thing the page saw the mouse or keyboard do, in page pixels and milliseconds.
 
     `Seen` holds copies whose positions have been converted to physical pixels.
     """
 
-    kind: Literal["move", "down", "up"]
+    kind: Literal["move", "down", "up", "text"]
     x: float
     y: float
     t: float
     button: str | None = None
     section: str | None = None
     """The named part of the page it happened in."""
+    text: str | None = None
+    """Everything in the text box, after each change to it."""
 
 
 class Finding(NamedTuple):
@@ -159,14 +161,31 @@ class Seen:
         ]
 
     def _one_press(self) -> tuple[PageEvent, PageEvent] | Finding:
-        presses = [event for event in self.events if event.kind != "move"]
+        presses = self._presses()
         if [event.kind for event in presses] != ["down", "up"]:
             kinds = ", ".join(event.kind for event in presses) or "nothing"
             return Finding(False, f"expected one press and release, saw {kinds}")
         return presses[0], presses[1]
 
+    def _presses(self) -> list[PageEvent]:
+        return [event for event in self.events if event.kind in ("down", "up")]
+
+    def typed(self, text: str, asked_s: float) -> list[Finding]:
+        """Whether a text typed into an empty box arrived whole, one character at a time."""
+        changes = [event for event in self.events if event.kind == "text"]
+        if not changes:
+            return [Finding(False, "the page saw no typing")]
+        seen = (changes[-1].t - changes[0].t) / 1000
+        got = changes[-1].text or ""
+        each = [event.text for event in changes] == [text[:n] for n in range(1, len(text) + 1)]
+        return [
+            Finding(got == text, f"the box has {got!r}"),
+            Finding(each, "one character at a time" if each else "not one character at a time"),
+            Finding(abs(seen - asked_s) <= 0.1, f"typed for {seen:.2f} s of {asked_s:g} s"),
+        ]
+
     def pressed_nothing(self) -> Finding:
-        kinds = ", ".join(event.kind for event in self.events if event.kind != "move")
+        kinds = ", ".join(event.kind for event in self._presses())
         return Finding(not kinds, f"unexpected: {kinds}" if kinds else "no buttons pressed")
 
     @staticmethod

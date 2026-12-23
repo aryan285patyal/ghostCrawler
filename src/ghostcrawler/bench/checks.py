@@ -4,12 +4,23 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
+from ghostcrawler.actions import (
+    Action,
+    ActionResult,
+    ClickAction,
+    HoldAction,
+    MoveAction,
+    TypeAction,
+)
 from ghostcrawler.bench.judging import Finding, Seen
 from ghostcrawler.geometry import Point
+from ghostcrawler.settings import CHARACTERS_PER_WORD
 
 OFF_EVERY_MONITOR = Point(999_999, 999_999)
 FIGURE_PX = 200
+TYPED = "Héllo, wörld 🙂\nSecond line"
+TYPING_S = 2
+TYPING_SPEED = 60 * (len(TYPED) - 1) / CHARACTERS_PER_WORD / TYPING_S
 
 
 @dataclass(frozen=True)
@@ -179,6 +190,29 @@ CHECKS = [
             _reported(result),
             seen.landed(),
             *seen.clicked("left", "Tiny", 0.08),
+        ],
+    ),
+    Check(
+        "Click a text box",
+        "Move there, then click",
+        "Text",
+        _click(click_hold_s=0.08),
+        lambda seen, result: [
+            _reported(result),
+            seen.landed(),
+            *seen.clicked("left", "Text", 0.08),
+        ],
+    ),
+    Check(
+        "Type text",
+        "Two lines with accents and an emoji, in 2 seconds",
+        "Text",
+        lambda _: TypeAction(text=TYPED, words_per_minute=TYPING_SPEED),
+        lambda seen, result: [
+            _reported(result),
+            *seen.typed(TYPED, TYPING_S),
+            seen.stayed_still(),
+            seen.pressed_nothing(),
         ],
     ),
     Check(

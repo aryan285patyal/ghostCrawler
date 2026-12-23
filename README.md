@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, and take a screenshot of a monitor.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, and take a screenshot of a monitor.
 
 ## Install
 
@@ -12,7 +12,7 @@ uv sync
 
 ## Use
 
-Take the mouse back at any time while a command is using it:
+Take the mouse back at any time while a command is using it or the keyboard:
 
 - **Press Esc,** whichever window is in front.
 - **Move the mouse yourself,** by more than a small knock.
@@ -121,6 +121,7 @@ Each Action has a `type` and its own fields, and any that are left out use your 
 - `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
 - `hold` needs `hold_s`, and can have `button`.
+- `type` needs `text`, and can have `words_per_minute`.
 - `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px`, `figure`, `figure_size_px`, `figure_at` and `seed`.
 - All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
 
@@ -139,6 +140,38 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
+### Type text
+
+Type into the window that is in front. That is usually the terminal you run it from, so give yourself time to click where the text should go:
+
+```powershell
+uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
+```
+
+- **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
+- **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
+- **Another window coming to the front stops it,** so that the text does not go to the wrong place. If it appears at the very moment of a key press, that one character can still reach it.
+- **Your own typing does not stop it.** Letters you press meanwhile end up among its own. Only Esc and moving the mouse stop it.
+- **A text that starts with a dash** needs `--` just before it, after any options.
+- **Windows running as administrator ignore it,** and GhostCrawler cannot tell that they did.
+
+What was typed never appears in results or errors, only how many characters. The command itself stays in your terminal's history though, so pipe in anything private instead. The first line here keeps accents intact in older versions of PowerShell:
+
+```powershell
+$OutputEncoding = [System.Text.UTF8Encoding]::new()
+Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --wait-before 3
+```
+
+In an Action file, click the box and then type into it:
+
+```yaml
+actions:
+  - {type: click, x: 800, y: 400}
+  - {type: type, text: "Hello"}
+```
+
+Keep the quotes, because YAML gives some characters a meaning of their own. If a click opens something slowly, add `wait_before_s` to the typing, which goes to whichever window is in front when it starts.
+
 ### Save your settings
 
 Keep the values you prefer, instead of typing them each time:
@@ -149,7 +182,7 @@ uv run ghostcrawler settings show
 uv run ghostcrawler settings reset
 ```
 
-`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them.
+`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` and `keyboard` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them, and `keyboard_settings=load_keyboard_settings()` for typing.
 
 ### Take a screenshot
 
@@ -178,7 +211,7 @@ perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hand off the mouse for about 30 seconds. The page goes full screen and GhostCrawler Moves, Clicks and Holds on it, while the page records the pointer's trail and every button press. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
+This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard for about 40 seconds. The page goes full screen and GhostCrawler Moves, Clicks, Holds and Types on it, while the page records the pointer's trail, every button press and everything typed. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 
@@ -186,9 +219,12 @@ The page can only tell positions apart to about one of its own pixels, so at 225
 
 ## Develop
 
+Programs that share one mouse between computers, such as Deskflow, Synergy or Mouse Without Borders, switch when the pointer reaches the edge of the screen. The tests go to every edge, so pause that sharing first. Otherwise the clicks and keys that follow go to the other computer.
+
 ```powershell
-uv run pytest                  # any OS, uses a fake mouse and screen
-uv run pytest -m real_pointer  # Windows only, moves the real pointer, and clicks in a test window
-uv run pytest -m real_screen   # Windows only, shows a small test window on each monitor
+uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
+uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window
+uv run pytest -m real_keyboard  # Windows only, types into its own window, and moves the real pointer
+uv run pytest -m real_screen    # Windows only, shows a small test window on each monitor
 uv run mypy
 ```

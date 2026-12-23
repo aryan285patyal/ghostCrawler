@@ -18,7 +18,7 @@ class ActionFileError(Exception):
 
 
 class _ActionFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     actions: Annotated[list[Action], Field(min_length=1)]
 
@@ -39,7 +39,11 @@ def _parse(text: str | bytes) -> Any:
         return _load(text)
     except yaml.MarkedYAMLError as failure:
         line = f"Line {failure.problem_mark.line + 1}: " if failure.problem_mark else ""
-        raise ActionFileError(f"{line}{failure.problem or failure}") from failure
+        problem = failure.problem or failure
+        if isinstance(failure, (yaml.composer.ComposerError, yaml.constructor.ConstructorError)):
+            # The problem would repeat the text, which may be a password.
+            problem = "text that starts with *, ! or & must be in quotes"
+        raise ActionFileError(f"{line}{problem}") from None
     except yaml.reader.ReaderError as failure:
         raise ActionFileError(f"The file is not text: {failure}") from failure
     except RecursionError as failure:

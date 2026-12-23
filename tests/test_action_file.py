@@ -50,7 +50,7 @@ def test_files_saved_by_windows_programs_can_be_read(encoding: str) -> None:
         ("{type: move, x: 1, y: up}", "Action 2: y: Input should be a valid integer"),
         ("{type: move, x: 1}", "Action 2: y: Field required"),
         ("{type: move, x: 1, y: 2, spede: natural}", "Action 2: spede: Extra inputs"),
-        ("{type: mvoe, x: 1, y: 2}", "Action 2: type: must be move, click or hold, not mvoe"),
+        ("{type: mvoe, x: 1, y: 2}", "Action 2: type: must be move, click, hold or type, not mvoe"),
         ("{x: 1, y: 2}", "Action 2: type: Field required"),
         ("{type: click, x: 1}", "Action 2: x and y must be given together"),
         ("move", "Action 2: "),

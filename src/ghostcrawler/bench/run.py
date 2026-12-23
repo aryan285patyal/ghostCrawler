@@ -13,6 +13,7 @@ from ghostcrawler.bench.checks import CHECKS, Check
 from ghostcrawler.bench.judging import Finding, PageEvent, Seen
 from ghostcrawler.bench.page import BenchError, Page, PageMessage
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.perform import perform_guarded
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
@@ -46,7 +47,9 @@ class BenchReport(BaseModel):
         return all(check.status == "pass" for check in self.checks)
 
 
-def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
+def run_bench(
+    mouse: MouseBackend | None = None, keyboard: KeyboardBackend | None = None
+) -> BenchReport:
     """Open the page, wait for the user to press Start, and run every check on it.
 
     Raises BenchError if the page cannot be used, OSError if the mouse cannot, and MouseStopped
@@ -58,7 +61,7 @@ def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
         webbrowser.open(page.url)
         page.wait_for_start()
         try:
-            return _run_checks(page, GuardedMouse(mouse))
+            return _run_checks(page, GuardedMouse(mouse), keyboard)
         except (BenchError, MouseStopped, OSError) as failure:
             reason = f"Stopped: {failure}" if isinstance(failure, MouseStopped) else str(failure)
             page.show({"phase": "stopped", "checks": [], "error": reason})
@@ -66,7 +69,9 @@ def run_bench(mouse: MouseBackend | None = None) -> BenchReport:
             raise
 
 
-def _run_checks(page: Page, mouse: GuardedMouse) -> BenchReport:
+def _run_checks(
+    page: Page, mouse: GuardedMouse, keyboard: KeyboardBackend | None
+) -> BenchReport:
     reports = [CheckReport(name=check.name, asks=check.asks) for check in CHECKS]
     page.show({"phase": "running", "checks": reports, "current": None})
     pause(COUNTDOWN_S, mouse.check)
@@ -76,12 +81,15 @@ def _run_checks(page: Page, mouse: GuardedMouse) -> BenchReport:
     for number, check in enumerate(CHECKS):
         reports[number] = reports[number].model_copy(update={"status": "running"})
         page.show({"phase": "running", "checks": reports, "current": number})
-        pause(PAUSE_S, mouse.check)
-        message = page.catch_up()
-        _require_full_screen(message, screen)
-        reports[number] = _run_check(
-            check, reports[number], message, screen, page, mouse
-        )
+        try:
+            pause(PAUSE_S, mouse.check)
+            message = page.catch_up()
+            _require_full_screen(message, screen)
+            reports[number] = _run_check(
+                check, reports[number], message, screen, page, mouse, keyboard
+            )
+        except BenchError as failure:
+            raise BenchError(f'During "{check.name}": {failure}') from failure
 
     page.catch_up({"phase": "done", "checks": reports, "current": None})
     return BenchReport(
@@ -96,6 +104,7 @@ def _run_check(
     screen: Area,
     page: Page,
     mouse: GuardedMouse,
+    keyboard: KeyboardBackend | None,
 ) -> CheckReport:
     scale = message.scale
     x, y = message.sections[check.section]
@@ -104,7 +113,7 @@ def _run_check(
     start = mouse.position()
     already_seen = len(page.events)
 
-    result = perform_guarded(action, mouse)
+    result = perform_guarded(action, mouse, keyboard=keyboard)
 
     page.catch_up()
     trail = page.events[already_seen:]

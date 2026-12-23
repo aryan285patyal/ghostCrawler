@@ -226,7 +226,7 @@ def test_two_copies_saving_at_once_leave_a_whole_file(
     file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     save, replace = settings_file.save_setting, Path.replace
-    interrupted = []
+    interrupted: list[bool] = []
 
     def replace_late(self: Path, target: Path) -> Path:
         if not interrupted:

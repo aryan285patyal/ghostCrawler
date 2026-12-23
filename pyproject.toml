@@ -13,9 +13,15 @@ dependencies = [
 [project.scripts]
 ghostcrawler = "ghostcrawler.cli:main"
 
+[project.optional-dependencies]
+gui = [
+    "pyside6-essentials>=6.12.1",
+]
+
 [dependency-groups]
 dev = [
     "mypy",
+    "pyside6-essentials>=6.12.1",
     "pytest",
     "types-pyyaml>=6.0.12.20261220",
 ]
@@ -37,5 +43,8 @@ markers = [
 [tool.mypy]
 files = ["src", "tests"]
 strict = true
+# So that tests/conftest.py and tests/gui/conftest.py are not both called conftest.
+explicit_package_bases = true
+mypy_path = ["src", "tests"]
 # The Win32 code is only checked when the target platform is Windows.
 platform = "win32"

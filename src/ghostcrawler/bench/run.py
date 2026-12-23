@@ -81,12 +81,15 @@ def _run_checks(
     for number, check in enumerate(CHECKS):
         reports[number] = reports[number].model_copy(update={"status": "running"})
         page.show({"phase": "running", "checks": reports, "current": number})
-        pause(PAUSE_S, mouse.check)
-        message = page.catch_up()
-        _require_full_screen(message, screen)
-        reports[number] = _run_check(
-            check, reports[number], message, screen, page, mouse, keyboard
-        )
+        try:
+            pause(PAUSE_S, mouse.check)
+            message = page.catch_up()
+            _require_full_screen(message, screen)
+            reports[number] = _run_check(
+                check, reports[number], message, screen, page, mouse, keyboard
+            )
+        except BenchError as failure:
+            raise BenchError(f'During "{check.name}": {failure}') from failure
 
     page.catch_up({"phase": "done", "checks": reports, "current": None})
     return BenchReport(

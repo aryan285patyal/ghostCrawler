@@ -290,6 +290,26 @@ def test_closing_the_page_stops_the_run(
     assert mouse.calls == []
 
 
+def test_closing_the_page_part_way_says_when(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class ClosingMouse(WatchedMouse):
+        def press(self, button: Button) -> None:
+            super().press(button)
+            browser.views.append({"ping": 0, "phase": "done"})
+
+    mouse = ClosingMouse()
+    browser = Browser(mouse)
+    monkeypatch.setattr("webbrowser.open", browser.open)
+    monkeypatch.setattr(bench_page, "ANSWER_TIMEOUT_S", 0.3)
+    checks = [check for check in CHECKS if check.name in ("Go straight there", "Left click")]
+    monkeypatch.setattr(bench_run, "CHECKS", checks)
+
+    assert main(["bench"], mouse) == 1
+    error = capsys.readouterr().err
+    assert '"Left click": The page stopped answering' in error
+
+
 def test_other_web_pages_cannot_start_the_bench() -> None:
     with bench_page.Page() as page:
         address = page.url.rsplit("/", 1)[0]

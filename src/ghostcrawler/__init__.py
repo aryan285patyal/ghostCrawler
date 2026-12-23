@@ -1,3 +1,4 @@
+from ghostcrawler.action_file import write_actions
 from ghostcrawler.actions import (
     Action,
     ActionResult,
@@ -53,4 +54,5 @@ __all__ = [
     "perform_all",
     "press",
     "release",
+    "write_actions",
 ]

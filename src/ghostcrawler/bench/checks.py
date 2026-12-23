@@ -9,6 +9,7 @@ from ghostcrawler.bench.judging import Finding, Seen
 from ghostcrawler.geometry import Point
 
 OFF_EVERY_MONITOR = Point(999_999, 999_999)
+FIGURE_PX = 200
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,27 @@ def _move(**options: Any) -> Callable[[Point], Action]:
 
 def _click(**options: Any) -> Callable[[Point], Action]:
     return lambda target: ClickAction(x=target.x, y=target.y, **options)
+
+
+def _trace(figure: str) -> Callable[[Point], Action]:
+    return _move(
+        duration_s=3,
+        curve_std=0,
+        jitter_std_px=0,
+        figure=figure,
+        figure_size_px=FIGURE_PX,
+        figure_at=0.5,
+    )
+
+
+def _traced(figure: str) -> Callable[[Seen, ActionResult], list[Finding]]:
+    return lambda seen, result: [
+        _reported(result),
+        seen.landed(),
+        seen.took(3),
+        seen.traced(figure, FIGURE_PX),
+        seen.pressed_nothing(),
+    ]
 
 
 def _reported(result: ActionResult) -> Finding:
@@ -79,6 +101,20 @@ CHECKS = [
             seen.kept_constant_speed(1),
             seen.pressed_nothing(),
         ],
+    ),
+    Check(
+        "Trace a circle",
+        "3 seconds, with a circle half-way",
+        "Move B",
+        _trace("circle"),
+        _traced("circle"),
+    ),
+    Check(
+        "Trace a triangle",
+        "3 seconds, with a triangle half-way",
+        "Move A",
+        _trace("triangle"),
+        _traced("triangle"),
     ),
     Check(
         "Left click",

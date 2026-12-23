@@ -165,3 +165,23 @@ def test_ctrl_c_stops_a_command_without_a_traceback(capsys: pytest.CaptureFixtur
     assert main(["mouse", "hold", "--for", "2"], mouse) == 1
     assert capsys.readouterr().err == "Error: Stopped\n"
     assert mouse.calls[-1] == ("release", "left")
+
+
+@pytest.mark.parametrize("command", ["move 8 9 --duration 0", "click", "hold --for 3"])
+def test_every_action_command_can_wait(command: str) -> None:
+    mouse = FakeMouseBackend()
+
+    arguments = ["mouse", *command.split(), "--wait-before", "2", "--wait-after", "1"]
+
+    assert main(arguments, mouse) == 0
+    assert mouse.calls[0] == ("wait", 2)
+    assert mouse.calls[-1] == ("wait", 1)
+
+
+def test_a_move_command_traces_a_figure() -> None:
+    mouse = FakeMouseBackend(start=Point(100, 500))
+    options = "--duration 0.3 --curve 0 --jitter 0 --figure circle --figure-size 200 --figure-at 0.5"
+
+    assert main(["mouse", "move", "1100", "500", *options.split()], mouse) == 0
+    assert max(at.y for at in mouse.moves) > 650
+    assert mouse.moves[-1] == Point(1100, 500)

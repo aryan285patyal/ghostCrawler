@@ -149,3 +149,36 @@ def test_a_good_hold_passes_every_finding() -> None:
 )
 def test_faulty_holds_are_caught(seen: Seen, wrong: str) -> None:
     assert wrong in [finding.detail for finding in seen.held_for_the_move("left") if not finding.ok]
+
+
+@pytest.mark.parametrize("asked", ["circle", "triangle"])
+def test_only_the_figure_asked_for_counts(asked: str) -> None:
+    def judged(figure: str, size_px: float = 200, at: float = 0.5, jitter_px: float = 0) -> bool:
+        settings = ROBOTIC.model_copy(
+            update={"figure": figure, "figure_size_px": size_px, "jitter_std_px": jitter_px}
+        )
+        path = plan_path(START, TARGET, settings, seed=1, figure_at=at)
+        events = [
+            PageEvent(kind="move", x=path(i / 100).x, y=path(i / 100).y, t=i * 10)
+            for i in range(101)
+        ]
+        return Seen(events, START, TARGET, tolerance=3).traced(asked, 200).ok
+
+    assert judged(asked)
+    assert not judged("none")
+    assert not judged({"circle": "triangle", "triangle": "circle"}[asked])
+    assert not judged(asked, size_px=150)
+    assert not judged(asked, at=0.3)
+    assert not judged(asked, jitter_px=8)
+    assert not NOTHING.traced(asked, 200).ok
+
+
+def test_a_figure_on_either_side_counts() -> None:
+    settings = ROBOTIC.model_copy(update={"figure": "circle", "figure_size_px": 200})
+    path = plan_path(START, TARGET, settings, figure_at=0.5)
+    events = [
+        PageEvent(kind="move", x=path(i / 100).x, y=2 * START.y - path(i / 100).y, t=i * 10)
+        for i in range(101)
+    ]
+
+    assert Seen(events, START, TARGET, tolerance=3).traced("circle", 200).ok

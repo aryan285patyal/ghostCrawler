@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from ghostcrawler.actions import Action, ActionResult, ClickAction, HoldAction, MoveAction
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
@@ -32,13 +33,17 @@ def main(
         return _position(mouse)
     try:
         if args.command == "hold":
-            return _perform(HoldAction(button=args.button, hold_s=args.hold_s), mouse)
+            hold = HoldAction(button=args.button, hold_s=args.hold_s, **_wait_fields(args))
+            return _perform(hold, mouse)
         if args.command == "click":
             click = ClickAction(
-                button=args.button, click_hold_s=args.click_hold, **_shared_fields(args)
+                button=args.button,
+                click_hold_s=args.click_hold,
+                **_path_fields(args),
+                **_wait_fields(args),
             )
             return _perform(click, mouse)
-        move = MoveAction(hold=args.hold, **_shared_fields(args))
+        move = MoveAction(hold=args.hold, **_path_fields(args), **_wait_fields(args))
     except ValidationError as invalid:
         return _fail(_explain(invalid))
     if args.command == "preview":
@@ -46,8 +51,12 @@ def main(
     return _perform(move, mouse)
 
 
-def _shared_fields(args: argparse.Namespace) -> dict[str, Any]:
-    """The Action fields that every mouse command has options for."""
+def _wait_fields(args: argparse.Namespace) -> dict[str, Any]:
+    return {"wait_before_s": args.wait_before, "wait_after_s": args.wait_after}
+
+
+def _path_fields(args: argparse.Namespace) -> dict[str, Any]:
+    """The fields of every Action that can move the pointer."""
     return {
         "x": args.x,
         "y": args.y,
@@ -56,6 +65,9 @@ def _shared_fields(args: argparse.Namespace) -> dict[str, Any]:
         "curve_std": args.curve,
         "jitter_std_px": args.jitter,
         "jitter_spacing_px": args.jitter_spacing,
+        "figure": args.figure,
+        "figure_size_px": args.figure_size,
+        "figure_at": args.figure_at,
         "seed": args.seed,
     }
 
@@ -288,6 +300,8 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help="how long to keep the button pressed",
     )
+    for command in (move, click, hold):
+        _add_wait_options(command)
     preview = commands.add_parser(
         "preview",
         help="save a picture of sample paths without moving the pointer",
@@ -302,7 +316,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
-    preview.set_defaults(duration=None, hold=None)
+    preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)
     _add_path_options(preview)
     return parser
 
@@ -313,6 +327,22 @@ def _add_button_option(command: argparse.ArgumentParser) -> None:
         choices=get_args(Button),
         default="left",
         help="left is the main button, even if you have swapped them (default: %(default)s)",
+    )
+
+
+def _add_wait_options(command: argparse.ArgumentParser) -> None:
+    defaults = MouseSettings()
+    command.add_argument(
+        "--wait-before",
+        type=float,
+        metavar="SECONDS",
+        help=f"how long to wait before starting (default: {defaults.wait_before_s:g})",
+    )
+    command.add_argument(
+        "--wait-after",
+        type=float,
+        metavar="SECONDS",
+        help=f"how long to wait after finishing (default: {defaults.wait_after_s:g})",
     )
 
 
@@ -354,6 +384,23 @@ def _add_path_options(command: argparse.ArgumentParser) -> None:
         metavar="PIXELS",
         help="distance between random offsets; larger is a gentler wander, smaller is shakier "
         f"(default: {defaults.jitter_spacing_px:g})",
+    )
+    command.add_argument(
+        "--figure",
+        choices=FIGURE_CHOICES,
+        help=f"a shape to trace part-way, before carrying on (default: {defaults.figure})",
+    )
+    command.add_argument(
+        "--figure-size",
+        type=float,
+        metavar="PIXELS",
+        help=f"how wide the Figure is (default: {defaults.figure_size_px:g})",
+    )
+    command.add_argument(
+        "--figure-at",
+        type=float,
+        metavar="FRACTION",
+        help="how far along to trace the Figure, from 0 to 1 (default: random, 0.2 to 0.8)",
     )
     command.add_argument(
         "--seed", type=int, metavar="NUMBER", help="repeat the same random path every time"

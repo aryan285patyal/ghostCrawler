@@ -2,7 +2,9 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from ghostcrawler.figures import FIGURE_CHOICES
 
 Seconds = Annotated[float, Field(ge=0, le=86_400, allow_inf_nan=False)]
 """At most a day, which no Action needs and every clock can wait."""
@@ -12,6 +14,17 @@ Speed = Literal["natural", "constant"]
 CurveStd = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 JitterStd = Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)]
 JitterSpacing = Annotated[float, Field(ge=1, allow_inf_nan=False)]
+
+
+
+def _is_a_figure(name: str) -> str:
+    if name not in FIGURE_CHOICES:
+        raise ValueError(f"must be {', '.join(FIGURE_CHOICES[:-1])} or {FIGURE_CHOICES[-1]}")
+    return name
+
+
+FigureName = Annotated[str, AfterValidator(_is_a_figure)]
+FigureSize = Annotated[float, Field(ge=1, le=10_000, allow_inf_nan=False)]
 
 
 class MouseSettings(BaseModel):
@@ -36,5 +49,17 @@ class MouseSettings(BaseModel):
     jitter_spacing_px: JitterSpacing = 40
     """Distance between random offsets. Larger is a gentler wander, smaller is shakier."""
 
+    figure: FigureName = "none"
+    """The Figure to trace part-way through a Move. `random` picks a different one each time."""
+
+    figure_size_px: FigureSize = 100
+    """How wide a Figure is at its widest."""
+
     click_hold_s: Seconds = 0.08
     """Time between press and release in a click. Some apps ignore a click with none."""
+
+    wait_before_s: Seconds = 0
+    """Wait before an Action starts."""
+
+    wait_after_s: Seconds = 0
+    """Wait after an Action has finished."""

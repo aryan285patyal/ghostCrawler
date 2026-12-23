@@ -37,6 +37,7 @@ class WatchedMouse(FakeMouseBackend):
     def __init__(self, start: Point = Point(-100, 500)) -> None:
         super().__init__(start=start, monitors=(SCREEN, Area(0, 0, 1920, 1080)))
         self.seen: list[dict[str, Any]] = []
+        self.skipped_s = 0.0
 
     def move_to(self, target: Point) -> None:
         super().move_to(target)
@@ -51,7 +52,7 @@ class WatchedMouse(FakeMouseBackend):
         self._show("up", button)
 
     def wait(self, seconds: float) -> None:
-        time.sleep(seconds)
+        self.skipped_s += seconds  # Exact, however busy the computer is.
 
     def _show(self, kind: str, button: Button | None = None) -> None:
         at = self.position()
@@ -64,7 +65,7 @@ class WatchedMouse(FakeMouseBackend):
                 "kind": kind,
                 "x": x,
                 "y": y,
-                "t": time.perf_counter() * 1000,
+                "t": (time.perf_counter() + self.skipped_s) * 1000,
                 "button": button,
                 "section": hit[0] if hit else None,
             }

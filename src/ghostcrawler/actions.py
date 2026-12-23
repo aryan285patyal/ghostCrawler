@@ -8,6 +8,8 @@ from ghostcrawler.geometry import Point
 from ghostcrawler.settings import (
     Button,
     CurveStd,
+    FigureName,
+    FigureSize,
     JitterSpacing,
     JitterStd,
     MouseSettings,
@@ -20,26 +22,37 @@ from ghostcrawler.settings import (
 _AS_WRITTEN = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
-class _MovingAction(BaseModel):
-    """What Actions that can move the pointer have in common.
+class _MouseAction(BaseModel):
+    """What every mouse Action has in common.
 
-    A field that is also a setting, such as duration_s, uses that setting when None.
+    A field that is also a setting, such as wait_before_s, uses that setting when None.
     """
 
     model_config = _AS_WRITTEN
+
+    wait_before_s: Seconds | None = None
+    wait_after_s: Seconds | None = None
+
+    def settings_with(self, defaults: MouseSettings) -> MouseSettings:
+        """The settings for this Action: its own where it has them, otherwise the defaults."""
+        own = self.model_dump(include=set(MouseSettings.model_fields), exclude_none=True)
+        return defaults.model_copy(update=own)
+
+
+class _MovingAction(_MouseAction):
+    """What Actions that can move the pointer have in common."""
 
     duration_s: Seconds | None = None
     speed: Speed | None = None
     curve_std: CurveStd | None = None
     jitter_std_px: JitterStd | None = None
     jitter_spacing_px: JitterSpacing | None = None
+    figure: FigureName | None = None
+    figure_size_px: FigureSize | None = None
+    figure_at: Annotated[float, Field(ge=0, le=1)] | None = None
+    """How far along the Move to trace the Figure, from 0 to 1. None picks 0.2 to 0.8."""
     seed: Annotated[int, Field(ge=0)] | None = None
     """Repeats the same random path. None gives a different one each time."""
-
-    def settings_with(self, defaults: MouseSettings) -> MouseSettings:
-        """The settings for this Action: its own where it has them, otherwise the defaults."""
-        own = self.model_dump(include=set(MouseSettings.model_fields), exclude_none=True)
-        return defaults.model_copy(update=own)
 
 
 class MoveAction(_MovingAction):
@@ -76,10 +89,8 @@ class ClickAction(_MovingAction):
         return None if self.x is None or self.y is None else Point(self.x, self.y)
 
 
-class HoldAction(BaseModel):
+class HoldAction(_MouseAction):
     """Keep a button pressed for a time, where the pointer is."""
-
-    model_config = _AS_WRITTEN
 
     type: Literal["hold"] = "hold"
     button: Button = "left"
@@ -103,4 +114,7 @@ class ActionResult(BaseModel):
     start: Point | None
     end: Point | None
     duration_s: float
+    """Time the Action itself took, without any waiting."""
+    waited_s: float = 0
+    """Time spent in the waits before and after it."""
     error: str | None = None

@@ -111,3 +111,11 @@ def test_preview_that_cannot_be_saved_is_explained(
 ) -> None:
     assert preview(tmp_path / "missing" / "p.png", "0", "0", "500", "0") == 1
     assert "Error:" in capsys.readouterr().err
+
+
+def test_figures_are_previewed() -> None:
+    settings = MouseSettings(curve_std=0, jitter_std_px=0, figure="circle", figure_size_px=200)
+
+    for line in sample_paths(Point(0, 0), Point(800, 0), settings, seed=1):
+        heights = [y for _, y in line]
+        assert max(heights) - min(heights) == 200

@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from ghostcrawler.actions import MoveAction
+from ghostcrawler.figures import FIGURES, perimeter
 from ghostcrawler.geometry import Point
 from ghostcrawler.path import plan_path
 from ghostcrawler.settings import MouseSettings
@@ -18,7 +19,6 @@ MAX_PIXELS = 60_000_000
 MARGIN_PX = 30
 GAP_PX = 30
 CAPTION_PX = 24
-CAPTION_WIDTH_PX = 700
 
 Line = list[tuple[float, float]]
 
@@ -37,17 +37,19 @@ def save_preview(
     Black marks are equal steps of time, so they are further apart where the pointer is faster.
     """
     settings = action.settings_with(settings)
-    samples = sample_paths(start, Point(action.x, action.y), settings, action.seed)
+    samples = sample_paths(start, Point(action.x, action.y), settings, action.seed, action.figure_at)
     caption = (
         f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
         f"Speed {settings.speed}, Curve {settings.curve_std:g}, Jitter {settings.jitter_std_px:g} px, "
         f"spacing {settings.jitter_spacing_px:g} px"
     )
+    if settings.figure != "none":
+        caption += f", Figure {settings.figure} {settings.figure_size_px:g} px"
     _draw(samples, caption).save(output, "PNG")
 
 
 def sample_paths(
-    start: Point, target: Point, settings: MouseSettings, seed: int | None
+    start: Point, target: Point, settings: MouseSettings, seed: int | None, figure_at: float | None = None
 ) -> list[Line]:
     """Points at equal steps of time along each sample, moved apart so they do not overlap."""
     across, down = target.x - start.x, target.y - start.y
@@ -58,12 +60,14 @@ def sample_paths(
     aside = (-down / length, across / length) if length else (0.0, 1.0)
     first_seed = random.randrange(2**32) if seed is None else seed
     # About one point per pixel. They are joined by lines, so it need not be exact.
+    if settings.figure != "none":
+        length += settings.figure_size_px * max(perimeter(shape()) for shape in FIGURES.values())
     steps = TIME_MARKS * math.ceil((length + 1) / TIME_MARKS)
 
     samples = []
     used = 0.0
     for sample in range(SAMPLES):
-        path = plan_path(start, target, settings, first_seed + sample)
+        path = plan_path(start, target, settings, first_seed + sample, figure_at=figure_at)
         points = [path(step / steps) for step in range(steps + 1)]
         reach = [
             (point.x - start.x) * aside[0] + (point.y - start.y) * aside[1] for point in points
@@ -75,10 +79,14 @@ def sample_paths(
     return samples
 
 
+def _text_width(text: str) -> int:
+    return math.ceil(ImageDraw.Draw(Image.new("1", (1, 1))).textlength(text))
+
+
 def _draw(samples: list[Line], caption: str) -> Image.Image:
     xs, ys = zip(*(point for sample in samples for point in sample), strict=True)
     left, top = min(xs) - MARGIN_PX, min(ys) - MARGIN_PX - CAPTION_PX
-    width = max(math.ceil(max(xs) + MARGIN_PX - left), CAPTION_WIDTH_PX)
+    width = max(math.ceil(max(xs) + MARGIN_PX - left), _text_width(caption) + 20)
     height = math.ceil(max(ys) + MARGIN_PX - top)
     if width * height > MAX_PIXELS:
         raise PreviewError("The preview would be too big to draw at actual size")

@@ -4,6 +4,7 @@ from ghostcrawler.geometry import Area, Point
 from ghostcrawler.perform import ActionError, perform, perform_all
 from ghostcrawler.screen import FakeScreen, Screen, ScreenError, Screenshot, capture
 from ghostcrawler.settings import MouseSettings
+from ghostcrawler.settings_file import SettingsFileError, load_settings
 from ghostcrawler.stopping import MouseStopped
 
 __all__ = [
@@ -23,7 +24,9 @@ __all__ = [
     "Screen",
     "ScreenError",
     "Screenshot",
+    "SettingsFileError",
     "capture",
+    "load_settings",
     "perform",
     "perform_all",
     "press",

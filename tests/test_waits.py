@@ -16,14 +16,15 @@ from ghostcrawler import (
     perform,
     perform_all,
 )
+from ghostcrawler.backend import StopCheck
 
 WAITS = {"wait_before_s": 2.0, "wait_after_s": 1.0}
 MOVE = MoveAction(x=8, y=9, duration_s=0)
 
 
 class SleepingMouse(FakeMouseBackend):
-    def wait(self, seconds: float) -> None:
-        super().wait(seconds)
+    def wait(self, seconds: float, check: StopCheck) -> None:
+        super().wait(seconds, check)
         time.sleep(seconds)
 
 
@@ -76,7 +77,7 @@ def test_waiting_time_is_reported_apart_from_the_actions_own() -> None:
 
 def test_a_move_starts_from_where_the_pointer_is_after_the_wait() -> None:
     class NudgedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
+        def wait(self, seconds: float, check: StopCheck) -> None:
             self.move_to(Point(500, 500))  # The user moves the mouse meanwhile.
 
     result = perform(MOVE.model_copy(update={"wait_before_s": 1}), NudgedMouse())
@@ -111,8 +112,8 @@ def test_negative_waits_are_refused(field: str, kind: type[ClickAction | MouseSe
 
 def test_nothing_is_pressed_if_the_monitor_disappears_during_the_wait() -> None:
     class UnpluggedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
-            super().wait(seconds)
+        def wait(self, seconds: float, check: StopCheck) -> None:
+            super().wait(seconds, check)
             self._monitors = (Area(0, 0, 5, 5),)
 
     mouse = UnpluggedMouse()
@@ -124,7 +125,7 @@ def test_nothing_is_pressed_if_the_monitor_disappears_during_the_wait() -> None:
 
 def test_ctrl_c_during_a_wait_presses_nothing() -> None:
     class InterruptedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
+        def wait(self, seconds: float, check: StopCheck) -> None:
             raise KeyboardInterrupt
 
     mouse = InterruptedMouse()

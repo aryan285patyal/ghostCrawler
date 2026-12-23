@@ -10,6 +10,7 @@ from ghostcrawler import (
     perform,
 )
 from ghostcrawler.settings import Button
+from ghostcrawler.backend import StopCheck
 
 
 def test_click_presses_waits_and_releases_where_the_pointer_is() -> None:
@@ -78,7 +79,7 @@ def test_nothing_is_clicked_if_the_pointer_does_not_arrive() -> None:
 @pytest.mark.parametrize("problem", [KeyboardInterrupt(), OSError("lost the desktop")])
 def test_the_button_is_released_if_the_click_is_interrupted(problem: BaseException) -> None:
     class InterruptedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
+        def wait(self, seconds: float, check: StopCheck) -> None:
             raise problem
 
     mouse = InterruptedMouse()

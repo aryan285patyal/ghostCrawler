@@ -15,6 +15,10 @@ from ghostcrawler.geometry import Point
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, MouseSettings, Speed
+from ghostcrawler.stopping import MouseStopped
+
+STOPPED = 3
+"""The exit code when the user takes the mouse back. Failures are 1 and wrong options are 2."""
 
 
 def main(
@@ -77,6 +81,8 @@ def _bench(mouse: MouseBackend | None, output: Path | None) -> int:
 
     try:
         report = run_bench(mouse)
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
     except KeyboardInterrupt:
         return _fail("Stopped")
     except (BenchError, OSError) as failure:
@@ -113,6 +119,8 @@ def _run(file: str, check: bool, as_json: bool, mouse: MouseBackend | None) -> i
                 print(f"{number}. {_describe(actions[number - 1], result)}", flush=True)
             if not result.ok:
                 return _fail(f"Action {number} failed: {result.error}")
+    except MouseStopped as stop:
+        return _stopped(f"Stopped during Action {number + 1}: {stop}")
     except (ActionFileError, ActionError, OSError) as problem:
         return _fail(str(problem))
     except KeyboardInterrupt:
@@ -166,6 +174,8 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
 def _perform(action: Action, mouse: MouseBackend | None) -> int:
     try:
         result = perform(action, mouse)
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
     except KeyboardInterrupt:
         return _fail("Stopped")
     if result.error is not None:
@@ -199,6 +209,11 @@ def _fail(message: str) -> int:
     return 1
 
 
+def _stopped(message: str) -> int:
+    print(message, file=sys.stderr)
+    return STOPPED
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ghostcrawler")
     sections = parser.add_subparsers(dest="section", required=True)
@@ -218,7 +233,7 @@ def _parser() -> argparse.ArgumentParser:
         "run",
         help="carry out the Actions listed in a file, in order",
         description="The whole file is checked before anything moves. "
-        "A failure stops the run there.",
+        "A failure stops the run there, and so does pressing Esc or moving the mouse yourself.",
     )
     run.add_argument(
         "file", metavar="FILE", help="YAML or JSON with a list called actions; - reads piped input"
@@ -251,7 +266,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
-    mouse = sections.add_parser("mouse", help="read and move the mouse pointer")
+    mouse = sections.add_parser(
+        "mouse",
+        help="read and move the mouse pointer",
+        description="Press Esc or move the mouse yourself to stop a command that is using it.",
+    )
     commands = mouse.add_subparsers(dest="command", required=True)
     commands.add_parser("position", help="print the pointer's coordinates")
     move = commands.add_parser(

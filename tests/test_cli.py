@@ -5,6 +5,7 @@ import pytest
 
 from ghostcrawler import Area, ClickAction, FakeMouseBackend, MoveAction, Point, perform
 from ghostcrawler.cli import main
+from ghostcrawler.backend import StopCheck
 
 
 def test_position_prints_the_pointer_coordinates(capsys: pytest.CaptureFixture[str]) -> None:
@@ -157,7 +158,7 @@ def test_move_command_can_hold_a_button(capsys: pytest.CaptureFixture[str]) -> N
 
 def test_ctrl_c_stops_a_command_without_a_traceback(capsys: pytest.CaptureFixture[str]) -> None:
     class InterruptedMouse(FakeMouseBackend):
-        def wait(self, seconds: float) -> None:
+        def wait(self, seconds: float, check: StopCheck) -> None:
             raise KeyboardInterrupt
 
     mouse = InterruptedMouse()

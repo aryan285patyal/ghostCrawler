@@ -40,6 +40,10 @@ _Avoid_: long press, drag
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
 _Avoid_: pattern, gesture
 
+**Stop**:
+The user taking the mouse back while GhostCrawler is using it, by pressing Esc or moving the mouse by hand. It ends everything that was going to follow, and is not a failure.
+_Avoid_: abort, cancel, kill switch
+
 **Sighting**:
 Where a described thing was found in one particular image. It was true when the image was taken, and may not be now.
 _Avoid_: location, detection, coordinates

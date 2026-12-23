@@ -10,7 +10,19 @@ from typing import TYPE_CHECKING, TypeVar
 
 import pytest
 
-from ghostcrawler import ClickAction, HoldAction, MouseBackend, MoveAction, Point, perform, release
+from ghostcrawler import (
+    Action,
+    ClickAction,
+    HoldAction,
+    MouseBackend,
+    MouseSettings,
+    MouseStopped,
+    MoveAction,
+    Point,
+    perform,
+    perform_all,
+    release,
+)
 from ghostcrawler.backend import real_mouse
 from ghostcrawler.settings import Button
 
@@ -92,7 +104,7 @@ def test_a_figure_does_not_change_the_time_or_the_landing(
 class Window:
     """A small window of the test's own, so that nothing else can be pressed."""
 
-    def __init__(self, tk: "tkinter.Tk") -> None:
+    def __init__(self, tk: "tkinter.Toplevel") -> None:
         self._tk = tk
         self.events: list[tuple[str, int]] = []
         self.times: list[float] = []
@@ -130,15 +142,27 @@ class Window:
             return acting.result()
 
 
-@pytest.fixture
-def window(mouse: MouseBackend) -> Iterator[Window]:
+@pytest.fixture(scope="module")
+def toolkit() -> Iterator["tkinter.Tk"]:
+    """Shared, because starting one for each of these tests occasionally failed."""
     import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
 
     tk = tkinter.Tk()
+    tk.withdraw()
+    yield tk
+    tk.destroy()
+
+
+@pytest.fixture
+def window(mouse: MouseBackend, toolkit: "tkinter.Tk") -> Iterator[Window]:
+    import tkinter
+
+    tk = tkinter.Toplevel(toolkit)
     try:
         yield Window(tk)
     finally:
         tk.destroy()
+        toolkit.update()
 
 
 BUTTONS = pytest.mark.parametrize(("button", "number"), [("left", 1), ("right", 3)])
@@ -232,3 +256,79 @@ def test_waits_take_the_requested_time(mouse: MouseBackend, wait_s: float) -> No
     assert result.ok, result.error
     assert time.perf_counter() - began == pytest.approx(2 * wait_s, rel=0.05)
     assert result.waited_s == pytest.approx(2 * wait_s, rel=0.05)
+
+
+def press_escape() -> None:
+    import ctypes
+
+    for flags in (0, 2):  # Down, then up again after 30 ms, which is a very quick tap.
+        getattr(ctypes, "windll").user32.keybd_event(0x1B, 0, flags, 0)
+        time.sleep(0.03)
+
+
+def push_the_mouse() -> None:
+    """Moves relative to where the pointer is, as a real mouse does, about 1000 px a second."""
+    import ctypes
+
+    for _ in range(30):
+        getattr(ctypes, "windll").user32.mouse_event(1, 5, 5, 0, 0)
+        time.sleep(0.007)
+
+
+@pytest.mark.parametrize(
+    ("act", "reason", "within_s"),
+    [(press_escape, "Esc", 0.1), (push_the_mouse, "by hand", 0.3)],
+)
+@pytest.mark.parametrize("kind", ["move", "figure", "hold", "wait"])
+def test_the_user_can_take_the_mouse_back(
+    window: Window, act: Callable[[], None], reason: str, within_s: float, kind: str
+) -> None:
+    window.point_at_left()
+    x, y = window.right.x, window.right.y
+    actions: dict[str, Action] = {
+        "move": MoveAction(x=x, y=y, duration_s=5, hold="left"),
+        "figure": MoveAction(x=x, y=y, duration_s=5, figure="circle", figure_at=0),
+        "hold": HoldAction(hold_s=5),
+        "wait": MoveAction(x=x, y=y, duration_s=0, wait_after_s=5),
+    }
+    acted: list[float] = []
+
+    def act_soon() -> None:
+        time.sleep(0.7)
+        acted.append(time.perf_counter())
+        act()
+
+    def run() -> float:
+        with ThreadPoolExecutor() as user:
+            user.submit(act_soon)
+            with pytest.raises(MouseStopped, match=reason):
+                perform(actions[kind])
+            return time.perf_counter()
+
+    stopped = window.watch(run)
+
+    assert 0 < stopped - acted[0] < within_s
+    if kind in ("move", "hold"):
+        assert window.events == [("ButtonPress", 1), ("ButtonRelease", 1)]
+
+
+def test_esc_is_noticed_even_while_nothing_is_looking(mouse: MouseBackend) -> None:
+    at = mouse.position()
+    results = perform_all([MoveAction(x=at.x, y=at.y, duration_s=0)] * 2, mouse)
+
+    assert next(results).ok
+    press_escape()
+    time.sleep(0.2)
+
+    with pytest.raises(MouseStopped, match="Esc"):
+        next(results)
+    assert perform(MoveAction(x=at.x, y=at.y, duration_s=0), mouse).ok  # Only once.
+
+
+def test_its_own_movement_never_stops_it(mouse: MouseBackend) -> None:
+    settings = MouseSettings(duration_s=0.05, jitter_std_px=60, jitter_spacing_px=5)
+    actions = [MoveAction(x=100 + i % 2 * 600, y=100 + i * 5, seed=i) for i in range(100)]
+
+    results = list(perform_all(actions, mouse, settings))
+
+    assert [result.error for result in results] == [None] * 100

@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from ctypes import wintypes
 from typing import TYPE_CHECKING
 
+from ghostcrawler.backend import StopCheck, pause
 from ghostcrawler.geometry import Area, Point, to_absolute
 from ghostcrawler.screen import crop
 from ghostcrawler.settings import Button
@@ -31,6 +32,10 @@ MOUSEEVENTF_ABSOLUTE = 0x8000
 
 CTRL_C_EVENT = 0
 CTRL_CLOSE_EVENT = 2
+
+VK_ESCAPE = 0x1B
+LOOK_EVERY_S = 0.005
+"""A quick tap of a key lasts several times longer than this."""
 
 SM_SWAPBUTTON = 23
 SM_XVIRTUALSCREEN = 76
@@ -90,6 +95,9 @@ user32.EnumDisplayMonitors.restype = wintypes.BOOL
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+
 
 class WindowsMouseBackend:
     def __init__(self) -> None:
@@ -128,8 +136,51 @@ class WindowsMouseBackend:
             _send(_releases.get(button, up))
             _releases.pop(button, None)
 
-    def wait(self, seconds: float) -> None:
-        time.sleep(seconds)
+    def wait(self, seconds: float, check: StopCheck) -> None:
+        pause(seconds, check)
+
+    def escape_pressed(self) -> bool:
+        _escape.watch()
+        return _escape.pressed_since_last_asked()
+
+
+class _KeyWatch:
+    """Remembers whether a key has been down, by looking often in the background.
+
+    GetAsyncKeyState has a flag for "pressed since you last asked", but Windows says not to rely
+    on it, and Windows 11 does not always set it.
+    """
+
+    def __init__(self, key: int) -> None:
+        self._key = key
+        self._pressed = threading.Event()
+        self._starting = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    def watch(self) -> None:
+        """Start looking, if that has not been done already. It goes on until the program ends."""
+        with self._starting:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._look, daemon=True)
+                self._thread.start()
+
+    def pressed_since_last_asked(self) -> bool:
+        pressed = self._is_down() or self._pressed.is_set()
+        self._pressed.clear()
+        return pressed
+
+    def _is_down(self) -> bool:
+        down: bool = user32.GetAsyncKeyState(self._key) < 0  # The top bit makes it negative.
+        return down
+
+    def _look(self) -> None:
+        while True:
+            if self._is_down():
+                self._pressed.set()
+            time.sleep(LOOK_EVERY_S)
+
+
+_escape = _KeyWatch(VK_ESCAPE)
 
 
 class WindowsScreen:

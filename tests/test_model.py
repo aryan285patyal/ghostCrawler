@@ -119,6 +119,10 @@ def test_the_model_is_sent_the_whole_image_and_the_description(model: FakeModel)
         ("(500, 280, 524, 320)", 512, 300),
         ('```json\n[{"bbox_2d": [500, 280, 524, 320], "label": "Search"}]\n```', 512, 300),
         ("(-3, 1001)", -3, 1001),
+        ('{"x1": 500, "y1": 280, "x2": 524, "y2": 320}', 512, 300),
+        ('{"result": {"x": 512, "y": 300}}', 512, 300),
+        ('{"label": "Not found", "x": 512, "y": 300, "image_size": [1000, 900]}', 512, 300),
+        ('Maybe (9, 9)?</think>{"x": 512, "y": 300}', 512, 300),
         ('<think>Is it (9, 9)? No.</think>\n{"x": 512, "y": 300}', 512, 300),
         ('{"x": 512, "y": 300}\n\nSo it is at (512, 300).', 512, 300),
     ],
@@ -146,6 +150,18 @@ def test_common_reply_shapes_are_understood(
         '{"x": NaN, "y": Infinity}',
         "[1, 2, 3]",
         "[" * 5000,
+        "[" * 5000 + "]" * 5000,
+        "[1" + "0" * 400 + ", 2, 3, 4]",
+        # Holds numbers, but not a position that can be trusted.
+        '{"x": 512, "y": 300, "size": [20, 10],}',
+        "{'x': 512, 'y': 300, 'size': [20, 10]}",
+        '{"x": "512", "y": "300", "size": [20, 10]}',
+        '{"x": [500, 524], "y": 300}',
+        '{"size": [20, 10]}',
+        '{"x": 500, "y": 280, "width": 24, "height": 40}',
+        "The cell (3, 4) is not found",
+        "<think>Maybe (9, 9)",
+        "<think>Maybe (9, 9)? No.</think>not found",
     ],
 )
 def test_a_reply_without_a_position_is_an_error_that_shows_it(
@@ -201,6 +217,8 @@ def test_the_prompt_is_a_setting(model: FakeModel) -> None:
         ("address", "file:///etc/passwd"),
         ("address", "http://"),
         ("address", "http://localhost:port/v1"),
+        ("address", "http://a..b/v1"),
+        ("address", "http://localhost/é"),
     ],
 )
 def test_a_wrong_setting_is_refused(field: str, value: Any) -> None:
@@ -235,6 +253,25 @@ def test_a_server_that_takes_too_long_is_named(model: FakeModel) -> None:
         ask(SCREEN, "the Search button", settings)
 
     assert model.address in str(failed.value)
+
+
+def test_a_server_that_stalls_while_refusing_is_named() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        address = f"http://127.0.0.1:{server.getsockname()[1]}/v1"
+        connections = []
+
+        def refuse_and_stall() -> None:
+            connection, _ = server.accept()
+            connections.append(connection)
+            connection.sendall(b"HTTP/1.1 500 Oops\r\nContent-Length: 100\r\n\r\nhalf")
+
+        threading.Thread(target=refuse_and_stall, daemon=True).start()
+        with pytest.raises(ModelError, match="did not answer within 0.3 seconds") as failed:
+            ask(SCREEN, "Save", ModelSettings(address=address, timeout_s=0.3))
+
+    assert address in str(failed.value)
+    for connection in connections:
+        connection.close()
 
 
 def test_what_the_server_says_is_wrong_is_passed_on(model: FakeModel) -> None:
@@ -281,6 +318,21 @@ def test_screenshots_stay_on_this_pc_unless_allowed(address: str) -> None:
     assert ModelSettings(address=address, allow_remote=True).address == address
 
 
+@pytest.mark.parametrize("name", ["qwen3.5:cloud", "gpt-oss:120b-cloud"])
+def test_ollama_models_that_run_in_the_cloud_count_as_remote(name: str) -> None:
+    with pytest.raises(ValidationError, match="not on this PC"):
+        ModelSettings(name=name)
+
+    assert ModelSettings(name=name, allow_remote=True).name == name
+
+
+def test_changing_checked_settings_does_not_get_around_the_check(model: FakeModel) -> None:
+    changed = model.settings.model_copy(update={"address": "http://192.168.1.20:11434/v1"})
+
+    with pytest.raises(ValidationError, match="not on this PC"):
+        ask(SCREEN, "Save", changed)
+
+
 @pytest.mark.parametrize(
     "address", ["http://localhost:11434/v1", "http://127.0.0.1:8080/v1/", "http://[::1]:8080/v1"]
 )
@@ -324,11 +376,13 @@ def test_the_command_prints_the_models_own_numbers(
     exit_code = main([*command, "--address", model.address, "--model", "fake"])
 
     assert exit_code == 0
-    assert capsys.readouterr().out == "512 300 on a 0-1000 scale, not yet converted to pixels\n"
+    assert capsys.readouterr().out == "512 300 on a scale of 0 to 1000 across the image\n"
     assert "the Search button" in prompt_sent(model)
 
 
-def test_every_option_reaches_the_model(model: FakeModel, picture: Path) -> None:
+def test_every_option_reaches_the_model(
+    model: FakeModel, picture: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     command = ["model", "ask", "Save", "--image", str(picture), "--address", model.address]
     options = ["--model", "other", "--prompt", "{description}: {scale}", "--answer-scale", "pixels"]
 
@@ -337,16 +391,21 @@ def test_every_option_reaches_the_model(model: FakeModel, picture: Path) -> None
     assert model.requests[-1]["model"] == "other"
     assert prompt_sent(model).startswith("Save: ")
     assert "640 by 400 pixels" in prompt_sent(model)
+    assert capsys.readouterr().out == "512 300 in pixels of the image\n"
 
 
 def test_json_can_be_loaded_back(
     model: FakeModel, picture: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    model.reply = '保存: {"x": 512, "y": 300}'
     command = ["model", "ask", "Save", "--image", str(picture), "--address", model.address]
 
     assert main([*command, "--json"]) == 0
 
-    answer = ModelAnswer.model_validate_json(capsys.readouterr().out)
+    output = capsys.readouterr().out
+    assert output.isascii()  # Windows cannot pipe every character to another program.
+    answer = ModelAnswer.model_validate_json(output)
+    assert answer.reply == model.reply
     assert (answer.x, answer.y, answer.image_width) == (512, 300, 640)
 
 

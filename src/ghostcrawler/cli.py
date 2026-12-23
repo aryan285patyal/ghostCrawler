@@ -1,6 +1,7 @@
 """The `ghostcrawler` command: a thin layer over the Python functions."""
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -153,9 +154,14 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
     except (ModelError, ScreenError, OSError) as failure:
         return _fail(str(failure))
     if args.json:
-        print(answer.model_dump_json())
+        # Only plain characters, because Windows cannot pipe every other one.
+        print(json.dumps(answer.model_dump()))
     else:
-        print(f"{answer.x} {answer.y} on a {answer.scale} scale, not yet converted to pixels")
+        meaning = {
+            "0-1000": "on a scale of 0 to 1000 across the image",
+            "pixels": "in pixels of the image",
+        }[answer.scale]
+        print(f"{answer.x} {answer.y} {meaning}")
     return 0
 
 
@@ -382,7 +388,7 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
         "--allow-remote",
         action="store_true",
         default=None,
-        help="allow an address on another computer, which will be sent the image",
+        help="allow a model that is not on this PC, which will be sent the image",
     )
     asking.add_argument(
         "--model",
@@ -407,7 +413,7 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
         dest="timeout_s",
         type=float,
         metavar="SECONDS",
-        help=f"how long to wait for an answer (default: {defaults.timeout_s:g})",
+        help=f"how long the model may take to answer (default: {defaults.timeout_s:g})",
     )
     asking.add_argument(
         "--json", action="store_true", help="print everything about the answer, for programs"

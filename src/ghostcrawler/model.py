@@ -34,7 +34,7 @@ If it is not in the image, reply only: not found"""
 
 
 class ModelError(Exception):
-    """The model could not be asked. The message is shown to the user."""
+    """The model gave no usable answer. The message is shown to the user."""
 
 
 class NoPositionError(ModelError):
@@ -60,7 +60,7 @@ class ModelSettings(BaseModel):
     """Where an OpenAI-compatible server is listening. The default is Ollama's."""
 
     name: Annotated[str, Field(min_length=1)] = "qwen3.5:4b"
-    """The model to use, as the server calls it."""
+    """The model to use, as the server calls it. Ollama's cloud models count as remote."""
 
     prompt: str = PROMPT
     """What the model is asked. {description} becomes the thing to find, and {scale} what the
@@ -69,7 +69,7 @@ class ModelSettings(BaseModel):
     answer_scale: AnswerScale = "0-1000"
 
     timeout_s: Annotated[float, Field(gt=0, le=86_400, allow_inf_nan=False)] = 120
-    """How long to wait for an answer. The first is slow, because the model is loaded then."""
+    """How long the server may stay silent. The first answer is slow, while the model loads."""
 
     allow_remote: bool = False
     """Whether images may be sent to another computer. They can show private things."""
@@ -79,10 +79,11 @@ class ModelSettings(BaseModel):
     def _is_a_web_address(cls, address: str) -> str:
         parts = urlsplit(address)
         try:
+            (parts.hostname or "").encode("idna")  # As it is when connecting to it.
             valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
         except ValueError:
             valid = False
-        if not valid:
+        if not (valid and address.isascii()):
             raise ValueError("must look like http://localhost:11434/v1")
         return address
 
@@ -95,16 +96,24 @@ class ModelSettings(BaseModel):
 
     @model_validator(mode="after")
     def _stays_on_this_pc(self) -> Self:
-        if not (self.allow_remote or _is_this_pc(self.address)):
+        if self.allow_remote:
+            return self
+        where = None
+        if not _is_this_pc(self.address):
+            where = self.address
+        elif self.name.lower().endswith(("-cloud", ":cloud")):
+            # Ollama takes these at its local address, then passes them on to its own servers.
+            where = f"The model {self.name}"
+        if where:
             raise ValueError(
-                f"{self.address} is not on this PC, and images can show private things. "
-                "Allow remote addresses to use it anyway"
+                f"{where} is not on this PC, and images can show private things. "
+                "Allow remote models to use it anyway"
             )
         return self
 
 
 class ModelAnswer(BaseModel):
-    """What a model answered, unconverted."""
+    """What a model answered, unconverted. It is not a Sighting until it is in pixels."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -124,8 +133,10 @@ def ask(
     """Ask the model where the described thing is in image, and give back its own numbers.
 
     Raises NoPositionError if its reply does not hold exactly one position, and ModelError if
-    it could not be asked.
+    it did not reply at all.
     """
+    # Checked again, because model_copy does not, and it decides where the image may go.
+    settings = ModelSettings.model_validate(settings.model_dump())
     if not description.strip():
         raise ModelError("Describe what to find")
     scale = {
@@ -176,12 +187,13 @@ def _send(image: "Image.Image", prompt: str, settings: ModelSettings) -> str:
     )
     server = f"The model server at {settings.address}"
     try:
-        with _opener(settings.address).open(request, timeout=settings.timeout_s) as response:
-            answer = response.read()
-    except urllib.error.HTTPError as refusal:
-        with refusal:
-            said = refusal.read(2000).decode(errors="replace")
-        raise ModelError(f"{server} refused with error {refusal.code}: {said}") from refusal
+        try:
+            with _opener(settings.address).open(request, timeout=settings.timeout_s) as response:
+                answer = response.read()
+        except urllib.error.HTTPError as refusal:
+            with refusal:
+                said = refusal.read(2000).decode(errors="replace")
+            raise ModelError(f"{server} refused with error {refusal.code}: {said}") from refusal
     except (OSError, http.client.HTTPException) as failure:
         reason = failure.reason if isinstance(failure, urllib.error.URLError) else failure
         if isinstance(reason, TimeoutError):

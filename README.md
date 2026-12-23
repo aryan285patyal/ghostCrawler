@@ -153,7 +153,7 @@ perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 
 ### Ask a model where something is
 
-An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. With [Ollama](https://ollama.com/download) installed:
+An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
 
 1. Download a model. This one should fit a graphics card with 8 GB of memory:
 
@@ -179,12 +179,19 @@ This prints the two numbers exactly as the model gave them, and never touches th
 | `--answer-scale` | what the model's numbers mean: `0-1000` or `pixels` | `0-1000` |
 | `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |
 | `--timeout` | how many seconds to wait; the first answer is slow, while the model loads | 120 |
-| `--allow-remote` | allow an address on another computer | off |
+| `--allow-remote` | allow a model that is not on this PC, which will be sent the image | off |
 | `--json` | print everything about the answer, for programs | off |
 
 llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
 
-To use a model on another computer of yours, forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
+To use a model on another computer of yours, raise the context length there too. For Ollama on Linux, run `sudo systemctl edit ollama.service`, add these lines, and then run `sudo systemctl restart ollama`:
+
+```ini
+[Service]
+Environment="OLLAMA_CONTEXT_LENGTH=8192"
+```
+
+Then forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
 
 ```powershell
 ssh -N -L 11435:localhost:11434 user@computer

@@ -91,6 +91,19 @@ def test_windows_gets_time_to_remove_the_window_first(empty_window: MainWindow) 
     assert screen.grabbed_at - began >= 0.4
 
 
+def test_nothing_is_captured_if_the_window_came_back_meanwhile(empty_window: MainWindow) -> None:
+    """As it does at the end of a run, if the user got it back to take a screenshot meanwhile."""
+    screen = WatchingScreen()
+    empty_window.show()
+    QTimer.singleShot(5, empty_window.show)
+
+    with pytest.raises(ScreenError, match="Try again"):
+        hidden_capture(screen, empty_window)(1)
+
+    assert screen.seen == []
+    assert visible_windows() == {empty_window}
+
+
 def test_a_window_that_was_not_showing_stays_away(empty_window: MainWindow) -> None:
     minimised = QWidget()
     minimised.showMinimized()

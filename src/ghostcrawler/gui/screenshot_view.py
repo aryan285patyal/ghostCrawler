@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ghostcrawler.geometry import Area
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.shared import Shared, numbered_monitors
 from ghostcrawler.screen import ScreenError, Screenshot
@@ -28,7 +29,8 @@ class ScreenshotView(QWidget):
         self._shared = shared
         self._screenshot: Screenshot | None = None
         self._monitors = QComboBox()
-        """Each one's data is its number."""
+        """Each one's data is its number in `_areas`."""
+        self._areas: dict[int, Area] = {}
         self._monitors.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         label = QLabel("&Monitor")
         label.setBuddy(self._monitors)
@@ -65,22 +67,27 @@ class ScreenshotView(QWidget):
 
     def _list_monitors(self) -> bool:
         """List them as they are now, with the same one chosen. Gives whether that worked."""
-        chosen = self._monitors.currentText().partition(": ")[2]
+        chosen = self._areas.get(self._monitors.currentData())
         try:
-            monitors = numbered_monitors(self._shared.screen)
+            self._areas = numbered_monitors(self._shared.screen)
         except OSError as failure:
             self._message.setText(str(failure))
             return False
         self._monitors.clear()
-        for number, area in monitors.items():
-            where = f"{area}{', primary' if number == 1 else ''}"
-            self._monitors.addItem(f"{number}: {where}", number)
-            if where == chosen:
+        for number, area in self._areas.items():
+            primary = ", primary" if number == 1 else ""
+            self._monitors.addItem(f"{number}: {area}{primary}", number)
+            if area == chosen:
                 self._monitors.setCurrentIndex(self._monitors.count() - 1)
         return True
 
     def _take(self) -> None:
-        if not self._monitors.count() and not self._list_monitors():
+        chosen = self._areas.get(self._monitors.currentData())
+        # First, because the numbers change when a monitor comes or goes.
+        if not self._list_monitors():
+            return
+        if chosen not in (None, *self._areas.values()):
+            self._message.setText(f"The monitor at {chosen} is gone. Choose another")
             return
         try:
             screenshot = self._shared.capture(self._monitors.currentData())

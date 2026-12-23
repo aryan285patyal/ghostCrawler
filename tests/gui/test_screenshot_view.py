@@ -200,8 +200,32 @@ def test_a_monitor_that_was_unplugged_is_explained_and_no_longer_listed(
 
     button(view, "Take screenshot").click()
 
-    assert "There is no monitor 3" in message(view)
+    assert "(120, 0) to (169, 49) is gone" in message(view)
     assert monitors(view).count() == 2 and monitors(view).currentIndex() == 0
+
+
+def test_the_chosen_monitor_is_captured_though_its_number_has_changed(
+    view: ScreenshotView, screen: ChangingScreen
+) -> None:
+    monitors(view).setCurrentIndex(2)
+    screen.unplug(LEFT)
+
+    button(view, "Take screenshot").click()
+
+    assert "(120, 0) to (169, 49)" in message(view) and "gone" not in message(view)
+    assert monitors(view).currentText() == "2: (120, 0) to (169, 49)"
+
+
+def test_another_monitor_is_never_captured_in_place_of_one_that_is_gone(
+    view: ScreenshotView, screen: ChangingScreen
+) -> None:
+    monitors(view).setCurrentIndex(1)
+    screen.unplug(LEFT)  # The one on the right now has its number.
+
+    button(view, "Take screenshot").click()
+
+    assert "(-60, -20) to (-1, 39) is gone" in message(view)
+    assert not button(view, "Save…").isEnabled()
 
 
 def test_the_monitors_are_read_again_each_time_the_view_is_shown(

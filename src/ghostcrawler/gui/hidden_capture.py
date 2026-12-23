@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from ghostcrawler.backend import pause
 from ghostcrawler.gui.shared import WindowControl
-from ghostcrawler.screen import Screen, Screenshot, capture
+from ghostcrawler.screen import Screen, ScreenError, Screenshot, capture
 
 GONE_AFTER_S = 0.5
 """How long after hiding the GUI to capture the screen.
@@ -38,22 +38,19 @@ class HiddenCapture:
     def __call__(self, monitor: int) -> Screenshot:
         """Raises ScreenError and OSError as `ghostcrawler.capture` does, with the GUI back.
 
+        Also ScreenError if a window of the GUI is shown again before the capture.
+
         Hiding a dialog ends its exec(), so one that calls this must wait in some other way.
         """
         in_front = QApplication.activeWindow()
         # Those that belong to another come after it, so that they are shown in front of it.
-        showing = sorted(
-            (
-                window
-                for window in QApplication.topLevelWidgets()
-                if window.isVisible() and not window.isMinimized()
-            ),
-            key=_owners,
-        )
+        showing = sorted(_on_screen(), key=_owners)
         try:
             for window in reversed(showing):
                 self._hide(window)
             pause(self._wait_s, _let_qt_work)
+            if _on_screen():
+                raise ScreenError("GhostCrawler came back before the screenshot. Try again")
             return capture(monitor, self._screen)
         finally:
             for window in showing:
@@ -75,6 +72,14 @@ class HiddenCapture:
         # Qt takes tooltips and menus away by itself, but not once they are shown again like this.
         elif window.windowType() not in (Qt.WindowType.ToolTip, Qt.WindowType.Popup):
             window.show()
+
+
+def _on_screen() -> list[QWidget]:
+    return [
+        window
+        for window in QApplication.topLevelWidgets()
+        if window.isVisible() and not window.isMinimized()
+    ]
 
 
 def _owners(window: QWidget) -> int:

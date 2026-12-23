@@ -109,8 +109,10 @@ class _Canvas(QAbstractScrollArea):
         """Whether the zoom follows the size of the window, to show the whole image."""
         self._pointer: tuple[int, int] | None = None
         self._told: tuple[int, int] | None = None
+        """What `pointed_at` said last."""
         self._pressed = False
         self._turned = 0
+        """How far the wheel has turned with Ctrl since the last step of the zoom."""
         self._arranging = False
         self.viewport().setMouseTracking(True)
         self.setAccessibleName("Image")

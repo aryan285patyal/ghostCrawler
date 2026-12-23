@@ -53,20 +53,20 @@ class ActionRunner(Runner):
 
     def run(self, actions: Sequence[Action], countdown_s: float) -> None:
         run = _Run(list(actions), _StoppableMouse(self._mouse))
-        self._guard.begin("a run", self._stop)
+        self._guard.begin("a run", run.mouse.ask_to_stop)
         self._current = run
         self.started.emit()
         try:
             run.mouse.forget_escape()
-            refused = _refused_target(run.actions, run.mouse)
-            if not refused:
+            early_end = _refused_target(run.actions, run.mouse)
+            if not early_end:
                 run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
                 self._window.minimise()
                 self._countdown.start(countdown_s, run.mouse.check)
         except Exception as problem:
-            refused = _failure(problem)
-        if refused:
-            self._end(refused)
+            early_end = _failure(problem)
+        if early_end:
+            self._end(early_end)
 
     def _stop(self) -> None:
         if self._current:
@@ -103,7 +103,7 @@ class ActionRunner(Runner):
             for number, result in enumerate(results, start=1):
                 self._hand_over(number, result, run.mouse)
                 if not result.ok:
-                    return RunEnd("failed", result.error or "", number)
+                    return RunEnd("failed", result.error or "No reason was given", number)
                 done = number
         except MouseStopped as stop:
             return RunEnd("stopped", str(stop), done + 1)

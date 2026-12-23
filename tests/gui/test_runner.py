@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton, QSpinBox, QTreeWidget, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QTreeWidget, QWidget
 
 from ghostcrawler import (
     Action,
@@ -452,6 +452,30 @@ def test_asking_the_guard_to_stop_ends_the_countdown(run: Run, mouse: Desk) -> N
     assert mouse.calls == []
 
 
+def test_a_stop_asked_for_as_the_run_begins_is_not_lost(run: Run, mouse: Desk) -> None:
+    run.guard.changed.connect(run.guard.stop)
+
+    run.start(ClickAction())
+
+    assert run.wait_for_end() == RunEnd("cancelled", ASKED)
+    assert mouse.calls == []
+
+
+def test_a_failure_without_any_words_still_has_a_reason(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_: Desk, button: Button) -> None:
+        raise OSError
+
+    monkeypatch.setattr(Desk, "press", fail)
+    monkeypatch.setattr(Desk, "release", FakeMouseBackend.release)
+
+    run.start(ClickAction())
+
+    end = run.wait_for_end()
+    assert (end.how, end.number) == ("failed", 1) and end.reason
+
+
 def test_a_stop_never_waits_for_a_main_thread_that_is_waiting(run: Run, mouse: Desk) -> None:
     """The main thread may be blocked until the worker ends, as it is when Python exits."""
     still_going: list[bool] = []
@@ -560,6 +584,6 @@ def test_a_refused_target_is_named_by_its_number_in_the_whole_list_only(gui: Mai
 
     actions.run("Run selected")
 
-    shown = actions.view._status.text()
+    shown = " ".join(label.text() for label in actions.view.findChildren(QLabel))
     assert "Action 2" in shown and "(5000, 5) is not on any monitor" in shown
     assert "Action 1" not in shown and "Action 1" not in actions.results[1]

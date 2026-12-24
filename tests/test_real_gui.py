@@ -729,25 +729,30 @@ def pick_the_spots(
     return found
 
 
-def take_screenshots(user: User) -> list[dict[str, Any]]:
+def take_screenshots(user: User, backdrops: list[int]) -> list[dict[str, Any]]:
     """With the main window and then the point picker on each monitor, before a backdrop."""
     recording = RECORDING[0]
     found = []
 
     def look(what: str, window: int, area: Area, take: Callable[[], None]) -> None:
-        put_on_top(window)
-        time.sleep(0.4)
-        covered = area_of(window)
-        with_it = recording.grab(area)
-        take()
-        without = recording.pictures[area]
-        assert without is not with_it, "No screenshot was taken"
-        # As this screen shows its colour. The corner has nothing else, unless the GUI is still
-        # there or another program is in front.
-        backdrop = without.convert("RGB").getpixel((2, 2))
-        assert isinstance(backdrop, tuple) and backdrop[1] > 100 and backdrop[0] < 90, (
-            f"The backdrop cannot be seen in the corner of {area}: {backdrop}"
-        )
+        for _ in range(4):
+            # Not to stay on top, because they would then cover a GUI that is not gone yet.
+            for each in (*backdrops, user.window(), window):
+                put_on_top(each)
+            time.sleep(0.4)
+            covered = area_of(window)
+            with_it = recording.grab(area)
+            take()
+            without = recording.pictures[area]
+            assert without is not with_it, "No screenshot was taken"
+            # As this screen shows its colour. The corner never has the GUI, but while that hides,
+            # Windows may bring another program to the front. Then this shows nothing either way.
+            backdrop = without.convert("RGB").getpixel((2, 2))
+            assert isinstance(backdrop, tuple)
+            if backdrop[1] > 100 and backdrop[0] < 90:
+                break
+        else:
+            raise AssertionError(f"Another program keeps covering the backdrop on {area}")
         found.append(
             {
                 "what": f"{what} on {area}",
@@ -1199,7 +1204,10 @@ def test_the_gui_is_not_in_its_own_screenshots(toolkit: "tkinter.Tk") -> None:
     try:
         for area in real_mouse().monitors():
             backdrops.append(coloured_window(toolkit, area, GREEN))
-        looks = keep_drawing(toolkit, lambda: use_in_own_process(take_screenshots))
+        frames = [user32.GetAncestor(each.winfo_id(), ROOT) for each in backdrops]
+        looks = keep_drawing(
+            toolkit, lambda: use_in_own_process(take_screenshots, backdrops=frames)
+        )
     finally:
         for backdrop in backdrops:
             backdrop.destroy()

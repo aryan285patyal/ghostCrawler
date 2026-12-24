@@ -153,7 +153,7 @@ def test_no_thread_goes_on_once_the_gui_has_ended(
             window.showNormal()
             QTest.qWait(50)
         finally:
-            QApplication.quit()
+            QApplication.exit(0)  # Unlike quit(), it does not close the windows first.
 
     QTimer.singleShot(0, use)
 

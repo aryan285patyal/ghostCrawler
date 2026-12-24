@@ -315,9 +315,12 @@ class User:
     # Using the mouse
 
     def go_to(self, to: Point) -> None:
-        result = perform(MoveAction(x=to.x, y=to.y, duration_s=0), self.mouse)
-        assert result.ok, result.error
-        time.sleep(0.1)  # Until Qt has noticed.
+        # In two steps, as a hand never arrives in one jump. Qt can miss a single one onto a window
+        # that has just moved to another monitor, and then shows nothing until the next.
+        for x in (to.x + 1, to.x):
+            result = perform(MoveAction(x=x, y=to.y, duration_s=0), self.mouse)
+            assert result.ok, result.error
+            time.sleep(0.05)  # Until Qt has noticed.
 
     def click_at(self, to: Point) -> None:
         result = perform(ClickAction(x=to.x, y=to.y, duration_s=0), self.mouse)
@@ -679,8 +682,24 @@ def close_during_a_hold(user: User, x: int, y: int) -> dict[str, Any]:
     return {"closed": not user32.IsWindowVisible(window), "pressed": pressed_buttons()}
 
 
-def pick_the_spots(user: User, spots: list[list[int]]) -> list[dict[str, Any]]:
-    """On each monitor: pick what is on it, then move the picker to the next one and pick there."""
+def pick_the_spots(
+    user: User, spots: list[list[int]], windows: list[int]
+) -> list[dict[str, Any]]:
+    """On each monitor: pick what is on it, then move the picker to the next one and pick there.
+
+    windows are those that show the spots.
+    """
+
+    def choose_monitor(area: Area) -> None:
+        # While the GUI hides, Windows may bring any other program to the front, over a spot.
+        for window in windows:
+            user32.SetWindowPos(window, TOPMOST, 0, 0, 0, 0, NO_SIZE | NO_MOVE | NO_ACTIVATE)
+        user.choose_monitor(area)
+        for window in windows:
+            user32.SetWindowPos(window, NOT_TOPMOST, 0, 0, 0, 0, NO_SIZE | NO_MOVE | NO_ACTIVATE)
+        put_on_top(picker)
+        time.sleep(0.2)
+
     points = [Point(x, y) for x, y in spots]
     shown_on = {point: area for point in points for area in user.mouse.monitors() if point in area}
     found = []
@@ -689,7 +708,7 @@ def pick_the_spots(user: User, spots: list[list[int]]) -> list[dict[str, Any]]:
         second = points[(number + 1) % len(points)]
         user.show_in_front(Point(shown_on[first].left + 60, shown_on[first].top + 60))
         picker = user.open_picker()
-        user.choose_monitor(shown_on[first])
+        choose_monitor(shown_on[first])
         for zoom in (1, 8):
             user.zoom_to(zoom)
             found.append(user.look_at_spot(first, shown_on[first], zoom))
@@ -698,13 +717,15 @@ def pick_the_spots(user: User, spots: list[list[int]]) -> list[dict[str, Any]]:
         move_window(picker, Point(shown_on[second].left + 40, shown_on[second].top + 40))
         user32.ShowWindow(picker, MAXIMISE)
         time.sleep(0.7)
-        user.choose_monitor(shown_on[second])
+        choose_monitor(shown_on[second])
         for zoom in (1, 8):
             user.zoom_to(zoom)
             found.append(user.look_at_spot(second, shown_on[second], zoom))
-        user.click_at(user.mouse.position())
-        picked = [f"Click {second}"]
-        user.wait_for(lambda: user.column(1) == picked, f"{second} was picked")
+        clicked = user.mouse.position()
+        user.click_at(clicked)
+        user.wait_for(lambda: not user.window(QDialog), "the point picker closed")
+        # Reported and not checked here, so that a failure also shows what was seen before it.
+        found.append({"clicked": [clicked.x, clicked.y], "picked": user.column(1)})
     return found
 
 
@@ -1136,7 +1157,7 @@ def test_a_picked_point_is_exactly_what_is_seen_there_on_every_monitor(
     import tkinter
 
     half = SQUARE_PX // 2
-    points, windows = [], []
+    points, windows, frames = [], [], []
     try:
         for area in real_mouse().monitors():
             # Odd places, away from the middle, where a wrong scale would show.
@@ -1147,17 +1168,25 @@ def test_a_picked_point_is_exactly_what_is_seen_there_on_every_monitor(
             tkinter.Frame(window, background=MAGENTA).place(x=half, y=half, width=1, height=1)
             window.update()
             points.append([at.x, at.y])
+            frames.append(user32.GetAncestor(window.winfo_id(), ROOT))
 
         looks = keep_drawing(
-            toolkit, lambda: use_in_own_process(pick_the_spots, spots=points)
+            toolkit,
+            lambda: use_in_own_process(pick_the_spots, spots=points, windows=frames),
         )
     finally:
         for window in windows:
             window.destroy()
 
     exact = {"first": [0, 0], "last": [0, 0], "before": [-1, -1], "after": [1, 1]}
+    picks = [look for look in looks if "picked" in look]
+    seen = [look for look in looks if "picked" not in look]
     expected = [{"size": [zoom, zoom], **exact} for _ in points for zoom in (1, 8, 1, 8)]
-    assert looks == expected
+    targets = [Point(x, y) for x, y in points[1:] + points[:1]]
+    assert (seen, [pick["picked"] for pick in picks]) == (
+        expected,
+        [[f"Click {target}"] for target in targets],
+    ), json.dumps(looks, indent=1)
 
 
 @pytest.mark.real_screen

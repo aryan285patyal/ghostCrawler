@@ -2,8 +2,8 @@
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt, Signal
+from PySide6.QtGui import QHideEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -50,7 +50,7 @@ class ScreenshotPointPicker:
             # Not exec(), because each capture hides the window, which would end that. This one
             # also ends when the whole GUI does.
             loop = QEventLoop()
-            window.finished.connect(loop.quit)
+            window.gone.connect(loop.quit)
             window.show()
             loop.exec()
             if window.picked is None:
@@ -63,6 +63,9 @@ class ScreenshotPointPicker:
 
 
 class _PickerWindow(QDialog):
+    gone = Signal()
+    """It went away for good, whatever closed it, and not only for a capture."""
+
     def __init__(
         self, screen: Screen, capture: Callable[[int], Screenshot], parent: QWidget
     ) -> None:
@@ -144,7 +147,6 @@ class _PickerWindow(QDialog):
         self._screenshot = screenshot
         self._display.show_image(screenshot.image)
         self._message.setText(HINT)
-        self._show_point()
 
     def _list_monitors(self) -> None:
         """List them as they are now, with the one that is shown chosen."""
@@ -188,8 +190,13 @@ class _PickerWindow(QDialog):
         # The main window goes away without a capture when the GUI is closed. Windows itself, not
         # GhostCrawler, hides it when it is only minimised, such as to show the desktop.
         if event.type() == QEvent.Type.Hide and not (self._capturing or event.spontaneous()):
-            self.reject()
+            self.hide()
         return super().eventFilter(watched, event)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        super().hideEvent(event)
+        if not (self._capturing or event.spontaneous()):
+            self.gone.emit()
 
 
 class _MonitorChoice(QComboBox):

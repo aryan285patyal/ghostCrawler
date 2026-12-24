@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QLabel,
-    QListWidget,
     QPushButton,
+    QTreeWidget,
     QWidget,
 )
 
@@ -30,6 +30,7 @@ from ghostcrawler.gui.hidden_capture import HiddenCapture
 from ghostcrawler.gui.point_picker import ScreenshotPointPicker
 from ghostcrawler.gui.shared import WindowControl
 from ghostcrawler.gui.window import MainWindow
+from ghostcrawler.screen import crop
 
 PRIMARY, LEFT, RIGHT = Area(0, 0, 250, 200), Area(-230, -90, 0, 80), Area(250, 0, 400, 100)
 DESKTOP = Area(-230, -90, 400, 200)
@@ -64,7 +65,7 @@ class ColouredScreen(FakeScreen):
         if self.failure:
             raise self.failure
         self.grabbed.append(area)
-        return super().grab(area)
+        return crop(self._desktop, DESKTOP, area)  # Also right once a monitor is unplugged.
 
 
 class PickerWindow:
@@ -119,6 +120,7 @@ class PickerWindow:
             self.button(way).click()
 
     def scroll_towards(self, right: bool, bottom: bool) -> None:
+        QApplication.processEvents()  # Until then the window may not have its real size.
         found = self.window.findChildren(QAbstractScrollArea)
         [area] = [each for each in found if each.accessibleName() == "Image"]
         across, down = area.horizontalScrollBar(), area.verticalScrollBar()
@@ -316,12 +318,17 @@ def test_it_tells_that_zooming_in_gives_an_exact_pixel(picker: ScreenshotPointPi
     pick(picker, look)
 
 
+def main_window() -> MainWindow:
+    [window] = [each for each in QApplication.topLevelWidgets() if isinstance(each, MainWindow)]
+    return window
+
+
 CANCELS: dict[str, Callable[[PickerWindow], object]] = {
     "Esc": lambda open: QTest.keyClick(open.window, Qt.Key.Key_Escape),
     "Cancel": lambda open: open.button("Cancel").click(),
     "closing its window": lambda open: open.window.close(),
     "hiding its window": lambda open: open.window.hide(),
-    "closing the GUI": lambda open: open.window.parentWidget().close(),
+    "closing the GUI": lambda open: main_window().close(),
 }
 
 
@@ -516,19 +523,33 @@ def test_choosing_a_monitor_that_is_gone_is_explained_and_never_shows_another(
     assert screen.grabbed == [PRIMARY]
 
 
+def test_the_chosen_monitor_is_shown_though_its_number_has_changed(
+    picker: ScreenshotPointPicker, screen: ColouredScreen
+) -> None:
+    def use(open: PickerWindow) -> None:
+        open.choose("2:")
+        screen.unplug(LEFT)
+        QTest.keyClick(open.monitors, Qt.Key.Key_Down)
+        assert open.monitors.currentText() == "2: (250, 0) to (399, 99)"
+        open.click(*open.find(RIGHT, 30, 40))
+
+    assert pick(picker, use) == Point(280, 40)
+
+
 def test_nothing_can_be_picked_on_a_screenshot_of_a_monitor_that_is_gone(
     picker: ScreenshotPointPicker, screen: ColouredScreen
 ) -> None:
     def use(open: PickerWindow) -> None:
         open.choose("2:")
         x, y = open.find(LEFT, 30, 40)
+        open.move(x, y)
+        assert open.point == "(-200, -50)"
         screen.unplug(LEFT)
-        screen.failure = OSError("This monitor is asleep")
+        screen.unplug(RIGHT)
         QTest.keyClick(open.monitors, Qt.Key.Key_Down)
-        assert open.monitors.currentIndex() == -1
+        assert open.point == "" and open.monitors.currentIndex() == -1
         open.click(x, y)
         assert open.window.isVisible() and open.point == ""
-        screen.failure = None
         open.choose("1:")
         open.click(*open.find(PRIMARY, 30, 40))
 
@@ -565,19 +586,12 @@ def test_nothing_is_written_and_the_mouse_is_never_used(
     [menu] = [each.menu() for each in gui.findChildren(QPushButton) if each.text() == "Add"]
     next(each for each in menu.actions() if each.text() == "Move").trigger()
     [button] = [each for each in gui.findChildren(QPushButton) if each.text() == "Pick..."]
-    shown: list[str] = []
-
-    def use(open: PickerWindow) -> None:
-        picture = open.picture()
-        open.move(picture.width() // 2, picture.height() // 2)
-        shown.append(open.point)
-        open.click(picture.width() // 2, picture.height() // 2)
-
-    use_picker(button.click, use)
+    use_picker(button.click, lambda open: open.click(*open.find(PRIMARY, 100, 80)))
 
     [view] = gui.findChildren(ActionsView)
-    [item] = view.findChildren(QListWidget)
-    assert shown[0] and shown[0] in item.item(0).text()
+    [tree] = view.findChildren(QTreeWidget)
+    item = tree.topLevelItem(0)
+    assert item is not None and item.text(1) == "Move (100, 80)"
     assert mouse.calls == [] and keyboard.typed == []
     assert written == [] and list(tmp_path.iterdir()) == []
 

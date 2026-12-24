@@ -20,7 +20,7 @@ def collected_in_main_thread() -> Iterator[None]:
     on or off.
 
     That leaves last references: a thread that holds a QObject must be waited for, by one that
-    holds it too. At the end no such thread may be left.
+    holds it too. At the end no thread may still be working.
     """
     was_on = gc.isenabled()
     gc.disable()

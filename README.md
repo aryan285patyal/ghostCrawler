@@ -152,7 +152,7 @@ Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `c
 uv run ghostcrawler gui
 ```
 
-This opens a window for everything GhostCrawler does with the mouse, keyboard and screen. The list on the left switches between four Views:
+The list on the left of the window that opens switches between four Views:
 
 - **Actions:** build a list of Actions with a form, open and save it as an Action file, and run it.
 - **Settings:** change your [saved settings](#save-your-settings), beside a live picture of the paths they give.
@@ -331,9 +331,9 @@ Programs that share one mouse between computers, such as Deskflow, Synergy or Mo
 
 ```powershell
 uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
-uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window
-uv run pytest -m real_keyboard  # Windows only, types into its own window, and moves the real pointer
-uv run pytest -m real_screen    # Windows only, shows a small test window on each monitor
+uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window and in the GUI
+uv run pytest -m real_keyboard  # Windows only, types into its own window and into the GUI, and moves the real pointer
+uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
 uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor
 uv run mypy
 ```

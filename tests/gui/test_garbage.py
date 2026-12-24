@@ -159,6 +159,8 @@ def test_no_thread_goes_on_once_the_gui_has_ended(
 
     mouse = SlowMouse()
     main(["gui"], mouse, screen, keyboard)
+    still_going_on = set(going_on)
+    QApplication.processEvents()  # The end of the run is still to be told, which needs the window.
 
-    assert going_on == set()
+    assert still_going_on == set()
     assert mouse.calls == [("press", "left"), ("release", "left")]

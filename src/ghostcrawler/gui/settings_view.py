@@ -251,7 +251,7 @@ class _Picture(QWidget):
                 painter.drawImage(0, 0, self._image)
 
     def _wait_for_drawing(self) -> None:
-        """The GUI is ending, and no thread may go on after it."""
+        """The GUI is ending, and no thread may go on working after it."""
         if self._drawing:
             wait([self._drawing])
 

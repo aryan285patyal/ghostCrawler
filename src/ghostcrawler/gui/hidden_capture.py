@@ -15,9 +15,9 @@ from all windows. If animations are on, a hidden window fades out of it over abo
 second, and Windows does not say when that is over. The windows behind may also have paused
 drawing while they were covered, and need a moment to catch up.
 
-No test without a real screen can show that this is long enough. #66 has to confirm it, with
-animations on: no trace of the GUI in its screenshots, on every monitor, also of the point
-picker's window when another monitor is chosen in it.
+No test without a real screen can show that this is long enough. The one in
+`tests/test_real_gui.py` does, on every monitor and also for the point picker's window. It needs
+Windows' animations to be on.
 """
 
 

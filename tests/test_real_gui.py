@@ -21,7 +21,6 @@ import time
 import traceback
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
-from contextlib import suppress
 from ctypes import wintypes
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -84,7 +83,7 @@ LIMIT_S = 150
 """How long the GUI may take for one test before it is ended."""
 TEXT = "Héllo from the GUI "
 MAGENTA, BLACK, GREEN = "#ff00ff", "#000000", "#00a000"
-MARKER_PX = 61
+SQUARE_PX = 61
 """The width of a black square with a single magenta pixel in its middle."""
 
 if sys.platform == "win32":
@@ -94,6 +93,10 @@ if sys.platform == "win32":
     user32.WindowFromPoint.argtypes = [wintypes.POINT]
     user32.WindowFromPoint.restype = wintypes.HWND
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetAncestor.restype = wintypes.HWND
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.LONG]
     user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.c_void_p]
     user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.c_void_p]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -117,7 +120,8 @@ if sys.platform == "win32":
 NO_SIZE, NO_MOVE, NO_ORDER, NO_ACTIVATE = 0x1, 0x2, 0x4, 0x10
 TOPMOST, NOT_TOPMOST = -1, -2
 MAXIMISE, RESTORE = 3, 9
-WM_CLOSE = 0x10
+WM_CLOSE, WM_COMMAND, IDCANCEL = 0x10, 0x111, 2
+EXTENDED_STYLE, TOOL_WINDOW, ROOT = -20, 0x80, 2
 
 
 def area_of(window: int) -> Area:
@@ -441,11 +445,11 @@ class User:
         there = self.under_the_pointer()
         assert there == target, f"{to} is said to show {there} and not {target}"
 
-    def look_at_marker(self, target: Point, shown: Area, zoom: int) -> dict[str, Any]:
+    def look_at_spot(self, target: Point, shown: Area, zoom: int) -> dict[str, Any]:
         """Compare what the screen really shows with what the picker says is there."""
         self.point_at(target, shown, zoom)
         pointer = self.mouse.position()
-        seen = _magenta_near(pointer, reach=zoom * (MARKER_PX // 2 - 5))
+        seen = _magenta_near(pointer, reach=zoom * (SQUARE_PX // 2 - 5))
         if seen is None:
             return {"size": None}
         said: dict[str, list[int] | None] = {}
@@ -493,6 +497,8 @@ class User:
             user32.GetClassNameW(window, name, len(name))
             if process_of(window) != os.getpid() or name.value != "#32770":
                 break
+            # As if Cancel was pressed, because a question may ignore being closed.
+            user32.PostMessageW(window, WM_COMMAND, IDCANCEL, 0)
             user32.PostMessageW(window, WM_CLOSE, 0, 0)
             time.sleep(0.3)
         # Unlike quit(), it does not close the windows first, which could ask something.
@@ -542,7 +548,7 @@ def _switch_to(view: str) -> None:
 
 
 def _magenta_near(pointer: Point, reach: int) -> Area | None:
-    """Where the marker's pixel is on the real screen, which has no pointer in its pictures."""
+    """Where the spot's pixel is on the real screen, which has no pointer in its pictures."""
     monitors = numbered_monitors(real_screen())
     [number] = [number for number, area in monitors.items() if pointer in area]
     picture = capture(number)
@@ -551,7 +557,7 @@ def _magenta_near(pointer: Point, reach: int) -> Area | None:
     x, y = corner.x - picture.area.left, corner.y - picture.area.top
     part = picture.image.convert("RGB").crop((x, y, x + end.x - corner.x, y + end.y - corner.y))
     # Not compared exactly, because HDR and colour profiles can change colours a little. Nothing
-    # else near the marker is bright.
+    # else near the spot is bright.
     box = part.getchannel("R").point(lambda level: 255 if level > 127 else 0).getbbox()
     if box is None:
         return None
@@ -603,7 +609,8 @@ def count_down(user: User, box: int) -> dict[str, Any]:
     user.load(MoveAction(x=middle.x, y=middle.y, duration_s=0.5))
     user.run(4)
     counting = user.wait_for(lambda: user.window(Countdown), "the countdown showed")
-    took_it_at_first = in_front() == counting
+    main_window = user.window()
+    took_it_at_first = in_front() in (counting, main_window)
     place = area_of(counting)
     # The text box goes behind it, and a click on the countdown should reach the box.
     move_window(box, Point(place.left - 100, place.top - 50))
@@ -612,11 +619,13 @@ def count_down(user: User, box: int) -> dict[str, Any]:
     user.wait_for(lambda: in_front() == box, "the click went through the countdown", 2)
     fronts = {box}
     while user.is_away():
-        fronts.add(in_front())
+        front = in_front()
+        if user.is_away():  # Still, so the main window has no business in front.
+            fronts.add(front)
         time.sleep(0.005)
     end = user.wait_for_end()
     return {
-        "took the focus": took_it_at_first or bool(fronts - {box, user.window(), 0}),
+        "took the focus": took_it_at_first or bool(fronts - {box, 0}),
         "off centre": abs((place.left + place.right) - (primary.left + primary.right)) / 2,
         "from the top": place.top - primary.top,
         "end": end,
@@ -670,9 +679,9 @@ def close_during_a_hold(user: User, x: int, y: int) -> dict[str, Any]:
     return {"closed": not user32.IsWindowVisible(window), "pressed": pressed_buttons()}
 
 
-def pick_the_markers(user: User, markers: list[list[int]]) -> list[dict[str, Any]]:
+def pick_the_spots(user: User, spots: list[list[int]]) -> list[dict[str, Any]]:
     """On each monitor: pick what is on it, then move the picker to the next one and pick there."""
-    points = [Point(x, y) for x, y in markers]
+    points = [Point(x, y) for x, y in spots]
     shown_on = {point: area for point in points for area in user.mouse.monitors() if point in area}
     found = []
     user.add("Click")
@@ -683,7 +692,7 @@ def pick_the_markers(user: User, markers: list[list[int]]) -> list[dict[str, Any
         user.choose_monitor(shown_on[first])
         for zoom in (1, 8):
             user.zoom_to(zoom)
-            found.append(user.look_at_marker(first, shown_on[first], zoom))
+            found.append(user.look_at_spot(first, shown_on[first], zoom))
         # As Windows key, Shift and an arrow do it.
         user32.ShowWindow(picker, RESTORE)
         move_window(picker, Point(shown_on[second].left + 40, shown_on[second].top + 40))
@@ -692,7 +701,7 @@ def pick_the_markers(user: User, markers: list[list[int]]) -> list[dict[str, Any
         user.choose_monitor(shown_on[second])
         for zoom in (1, 8):
             user.zoom_to(zoom)
-            found.append(user.look_at_marker(second, shown_on[second], zoom))
+            found.append(user.look_at_spot(second, shown_on[second], zoom))
         user.click_at(user.mouse.position())
         picked = [f"Click {second}"]
         user.wait_for(lambda: user.column(1) == picked, f"{second} was picked")
@@ -799,8 +808,9 @@ def use_the_choosers(user: User, folder: str) -> dict[str, Any]:
     user.load(MoveAction(x=3, y=4))
     replace("Save as...", yes=False)
     found["after No"] = file.read_text()
+    before = file.stat().st_mtime_ns
     replace("Save as...", yes=True)
-    user.wait_for(lambda: "3" in file.read_text(), "the file was replaced")
+    user.wait_for(lambda: file.stat().st_mtime_ns != before, "the file was replaced")
     found["after Yes"] = file.read_text()
     user.load(ClickAction())
     user.click("Open...")
@@ -844,7 +854,7 @@ SCENARIOS: dict[str, Callable[..., Any]] = {
         count_down,
         stop_in_every_way,
         close_during_a_hold,
-        pick_the_markers,
+        pick_the_spots,
         take_screenshots,
         use_the_choosers,
         cancel_the_bench,
@@ -903,6 +913,7 @@ def use_gui(scenario: str, given: dict[str, Any], tests_process: int) -> dict[st
             found["found"] = SCENARIOS[scenario](user, **given)
         except BaseException:
             found["problem"] = traceback.format_exc()
+            print(found["problem"], flush=True)  # Now, in case the GUI cannot be closed.
         finally:
             user.close_everything()
 
@@ -943,6 +954,9 @@ def use_in_own_process(scenario: Callable[..., Any], **given: Any) -> Any:
     ) as gui:
         try:
             output, _ = gui.communicate(timeout=LIMIT_S)
+        except subprocess.TimeoutExpired:
+            gui.kill()
+            output, _ = gui.communicate()
         finally:
             gui.kill()  # Nothing, if it has ended.
     result = [line for line in output.splitlines() if line.startswith(FOUND)]
@@ -1104,6 +1118,11 @@ def coloured_window(tk: "tkinter.Tk", area: Area, colour: str) -> "tkinter.Tople
     window.overrideredirect(True)
     window.geometry(f"{area.width}x{area.height}+{area.left}+{area.top}")
     window.update()
+    # Not a tool window, as Tk makes it. Windows passes over those when it brings the next window
+    # to the front once the GUI hides, and another program's could then cover this one.
+    frame = user32.GetAncestor(window.winfo_id(), ROOT)
+    style = user32.GetWindowLongW(frame, EXTENDED_STYLE)
+    user32.SetWindowLongW(frame, EXTENDED_STYLE, style & ~TOOL_WINDOW)
     for topmost in (True, False):
         window.attributes("-topmost", topmost)
         window.update()
@@ -1116,7 +1135,7 @@ def test_a_picked_point_is_exactly_what_is_seen_there_on_every_monitor(
 ) -> None:
     import tkinter
 
-    half = MARKER_PX // 2
+    half = SQUARE_PX // 2
     points, windows = [], []
     try:
         for area in real_mouse().monitors():
@@ -1130,7 +1149,7 @@ def test_a_picked_point_is_exactly_what_is_seen_there_on_every_monitor(
             points.append([at.x, at.y])
 
         looks = keep_drawing(
-            toolkit, lambda: use_in_own_process(pick_the_markers, markers=points)
+            toolkit, lambda: use_in_own_process(pick_the_spots, spots=points)
         )
     finally:
         for window in windows:

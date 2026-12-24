@@ -56,7 +56,7 @@ def open_gui(
 def _show_until_closed(
     app: QApplication, mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen
 ) -> int:
-    """On its own, so that the window is garbage once this returns."""
+    """On its own, so that garbage is last collected with no reference left here."""
     window = build_window(mouse, keyboard, screen)
     window.closed.connect(lambda: app.exit(0))
     window.show()

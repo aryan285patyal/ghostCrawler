@@ -189,20 +189,19 @@ class ActionFiles(QWidget):
 
     def _ask(self, question: str, yes: QMessageBox.StandardButton) -> bool:
         cancel = QMessageBox.StandardButton.Cancel
-        return self._message(QMessageBox.Icon.Warning, question, yes | cancel, cancel) == yes
+        return self._message(question, yes | cancel, cancel) == yes
 
     def _tell(self, problem: str) -> None:
         ok = QMessageBox.StandardButton.Ok
-        self._message(QMessageBox.Icon.Warning, problem, ok, ok)
+        self._message(problem, ok, ok)
 
     def _message(
         self,
-        icon: QMessageBox.Icon,
         text: str,
         buttons: QMessageBox.StandardButton,
         default: QMessageBox.StandardButton,
     ) -> int:
-        box = QMessageBox(icon, "Action files", text, buttons, self)
+        box = QMessageBox(QMessageBox.Icon.Warning, "Action files", text, buttons, self)
         box.setTextFormat(Qt.TextFormat.PlainText)  # A file's name may look like formatting.
         box.setDefaultButton(default)
         answer = box.exec()
@@ -302,15 +301,15 @@ def _without_values(mistakes: ActionFileError) -> str:
     message = str(mistakes)
     cause = mistakes.__cause__ or mistakes.__context__
     if isinstance(cause, ValidationError):
-        for problem in cause.errors():
-            if problem["type"] == "union_tag_invalid":
-                # Someone may have put the text where the type belongs.
-                message = message.replace(f", not {problem['ctx']['tag']}", "")
+        # Someone may have put the text where the type belongs.
+        wrong = [p["ctx"]["tag"] for p in cause.errors() if p["type"] == "union_tag_invalid"]
+        for value in sorted(wrong, key=len, reverse=True):  # As one may be the start of another.
+            message = message.replace(f", not {value}", "")
     elif isinstance(cause, yaml.MarkedYAMLError):
         line, _, _ = message.partition(": ")
         if "tag handle" in message:
             message = f"{line}: text that starts with *, ! or & must be in quotes"
-        elif type(cause) is yaml.MarkedYAMLError:  # Only read_actions raises it as it is.
+        elif type(cause) is yaml.MarkedYAMLError:  # Not one of PyYAML's own.
             message = f"{line}: a field is given twice in the same place"
     elif isinstance(cause, (ValueError, LookupError, TypeError, AttributeError)):
         message = "The file has a value that cannot be read"

@@ -292,6 +292,7 @@ def test_unsaved_changes_survive_a_file_that_cannot_be_opened(
         "{type: type, text: {hunter2, hunter2}}",
         "{type: type, text: hunter2, words_per_minute: hunter2}",
         "{type: hunter2}",
+        "{type: hunt}\n- {type: hunter2}",
         '{type: "hunter2\\n, hunter2"}',
         "{type: type, text: hunter2: x}",
     ],
@@ -307,7 +308,7 @@ def test_mistakes_are_explained_without_showing_text_to_type(
 
     [said] = dialogs.said
     assert len(said.splitlines()) >= 2  # What it is about, and the mistake.
-    assert "hunter2" not in said + caplog.text
+    assert "hunter2" not in said + caplog.text and "er2" not in said
 
 
 # Saving over comments

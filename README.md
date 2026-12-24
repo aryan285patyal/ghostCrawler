@@ -10,6 +10,12 @@ You need Windows 10 (version 1703) or later and [uv](https://docs.astral.sh/uv/g
 uv sync
 ```
 
+To use it in a [window](#use-the-window) as well as from the terminal, add the GUI, which is a download of about 80 MB:
+
+```powershell
+uv sync --extra gui
+```
+
 ## Use
 
 Take the mouse back at any time while a command is using it or the keyboard:
@@ -139,6 +145,42 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 ```
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
+
+### Use the window
+
+```powershell
+uv run ghostcrawler gui
+```
+
+This opens a window for everything GhostCrawler does with the mouse, keyboard and screen. The list on the left switches between four Views:
+
+- **Actions:** build a list of Actions with a form, open and save it as an Action file, and run it.
+- **Settings:** change your [saved settings](#save-your-settings), beside a live picture of the paths they give.
+- **Screenshot:** take a screenshot of a monitor, look at it, and save it if you want to keep it.
+- **Bench:** run the [Bench](#confirm-that-it-works) and see which checks passed.
+
+To build a list, press **Add** and fill in the form. A field that you leave blank shows in grey what will be used instead. **Pick...** hides the window, takes a screenshot, and lets you click the point you want on it. Zoom in first for an exact pixel.
+
+**Run all** and **Run selected** minimise the window and count down, 3 seconds unless you change it, so that you can bring the right window to the front. The window comes back when the run ends, and shows how each Action went.
+
+- **During the countdown,** Esc cancels the run. You can still move the mouse.
+- **During the run,** Esc or moving the mouse yourself stops it, as from the terminal. There is no Stop button, because reaching for it would already stop the run.
+- **Closing the window** during a run stops it first, and releases any button it was holding.
+
+Three things to know about saving an Action file:
+
+- **Comments are dropped.** You are asked first if the file you save over has any.
+- **JSON files can be opened, but are saved as YAML,** under a new name. The JSON file stays as it was.
+- **Text to type is saved as plain text,** so anyone who can open the file can read a password in it. The list of Actions shows only how many characters there are, and **Hide** also hides the text in the form.
+
+| Keys | What they do |
+|---|---|
+| Ctrl+N, Ctrl+O | start a new list, or open an Action file |
+| Ctrl+S, Ctrl+Shift+S | save, or save under another name |
+| Delete | remove the selected Action, while you are in the list |
+| Alt+Up, Alt+Down | move the selected Action, while you are in the list |
+| Ctrl+Tab | enter a tab in the text to type; Tab alone goes to the next field |
+| Ctrl and the mouse wheel | zoom a screenshot |
 
 ### Type text
 

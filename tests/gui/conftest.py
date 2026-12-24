@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from ghostcrawler import FakeKeyboardBackend, FakeMouseBackend, FakeScreen, capture
+from ghostcrawler.gui.garbage import collected_in_main_thread
 from ghostcrawler.gui.shared import (
     ActionList,
     FakePointPicker,
@@ -30,6 +31,13 @@ def application() -> QApplication:
     app = QApplication([])
     assert app.platformName() == "offscreen"
     return app
+
+
+@pytest.fixture(scope="package", autouse=True)
+def garbage_in_main_thread(application: QApplication) -> Iterator[None]:
+    """As in the open GUI, because these tests use the same threads."""
+    with collected_in_main_thread():
+        yield
 
 
 @pytest.fixture(autouse=True)

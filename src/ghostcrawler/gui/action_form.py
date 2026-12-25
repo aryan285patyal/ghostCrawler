@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ghostcrawler import actions
 from ghostcrawler.figures import FIGURE_CHOICES
-from ghostcrawler.gui.shared import ListedAction, PointPicker
+from ghostcrawler.gui.shared import ListedAction, PickedPoint, PointPicker
 from ghostcrawler.settings import AppsSettings, Button, FigureName, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
     SettingsFileError,
@@ -37,6 +37,10 @@ from ghostcrawler.validation import plain_message
 
 POINT = ("x", "y")
 """The fields that share one control."""
+DESKTOP = "desktop"
+"""What a point counts from if nothing is chosen."""
+MEASURED_FROM = "from"
+"""The field that says what a point counts from. It is part of the same control."""
 UNITS = ("s", "px")
 """What a field's name may end in."""
 TEXT_HEIGHT = 120
@@ -87,8 +91,15 @@ class ActionForm(QWidget):
     edited = Signal(object)
     """The `ListedAction` to put in place of the one that was given or last reported."""
 
-    def __init__(self, point_picker: PointPicker) -> None:
+    def __init__(
+        self,
+        point_picker: PointPicker,
+        gives_window: Callable[[], ListedAction | None] = lambda: None,
+    ) -> None:
+        """gives_window is asked for the Open or Switch whose window the Action that is shown is
+        carried out in."""
         super().__init__()
+        self._gives_window = gives_window
         self._point_picker = point_picker
         self._item: ListedAction | None = None
         self._settings: tuple[MouseSettings, KeyboardSettings, AppsSettings] | None = (
@@ -206,10 +217,22 @@ class ActionForm(QWidget):
         row.addWidget(pick)
         column.addLayout(row)
         self._add_error(column, POINT)
+        if MEASURED_FROM in fields:
+            measured_from = self._make_control(MEASURED_FROM, fields[MEASURED_FROM])
+            label = QLabel(_label(MEASURED_FROM))
+            label.setBuddy(measured_from)
+            row = QHBoxLayout()
+            row.addWidget(label)
+            row.addWidget(measured_from)
+            row.addStretch()
+            column.addLayout(row)
+            self._add_error(column, [MEASURED_FROM])
         rows.addRow("Point", beside)
 
     def _make_control(self, name: str, info: FieldInfo) -> "_Control":
         control = _control_for(info)
+        if name == MEASURED_FROM and isinstance(control, _Choice):
+            control.name_blank(DESKTOP)
         control.setAccessibleName(_label(name))
         control.setToolTip(f"{name} in an Action file")
         control.entered.connect(lambda value: self._enter(name, value))
@@ -250,16 +273,25 @@ class ActionForm(QWidget):
         controls = self._controls
         self._picking = True
         try:
-            point = self._point_picker.pick()
+            above = self._gives_window()
+            if above:
+                picked = self._point_picker.pick_below(above)
+            else:
+                point = self._point_picker.pick()
+                picked = PickedPoint(point, in_window=False) if point else None
         finally:
             self._picking = False
         # Another Action may be shown by now, whose point this is not.
-        if point is None or controls is not self._controls:
+        if picked is None or controls is not self._controls:
             return
-        picked = {"x": point.x, "y": point.y}
-        self._fill(picked)
+        measured_from = "window" if picked.in_window else None
+        values = {"x": picked.point.x, "y": picked.point.y, MEASURED_FROM: measured_from}
+        self._fill(values)
         assert self._item
-        self._report({**self._item.fields, **picked})
+        fields = {**self._item.fields, **values}
+        if measured_from is None:
+            del fields[MEASURED_FROM]
+        self._report(fields)
 
     def _fill(self, values: Mapping[str, object]) -> None:
         self._filling = True
@@ -324,6 +356,8 @@ class ActionForm(QWidget):
                 grey = self._saved(name, followed)
             elif model is actions.OpenAction and name == "timeout_s":
                 grey = self._saved("open_timeout_s", [AppsSettings])
+            elif name == MEASURED_FROM:
+                grey = DESKTOP
             else:
                 grey = "Not set"
             control.setPlaceholderText(grey)
@@ -367,9 +401,12 @@ class _Choice(QComboBox):
         self._choices = list(choices)
         self.addItems([_shown(choice) for choice in choices])
         # Last, so that the arrow keys reach every choice before it.
-        self.addItem("(leave blank)")
+        self.addItem("(leave blank)")  # `name_blank` can call it something else.
         self.setCurrentIndex(-1)
         self.activated.connect(self._choose)
+
+    def name_blank(self, name: str) -> None:
+        self.setItemText(len(self._choices), name)
 
     def fill(self, value: object) -> None:
         self.setCurrentIndex(self._choices.index(value) if value in self._choices else -1)

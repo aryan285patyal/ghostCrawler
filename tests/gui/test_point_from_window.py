@@ -75,7 +75,7 @@ def test_the_form_calls_the_field_from() -> None:
     form.show()
     [choice] = [each for each in form.findChildren(QComboBox) if each.accessibleName() == "From"]
     assert choice.toolTip() == "from in an Action file"
-    assert choice.placeholderText() == "Not set"
+    assert choice.placeholderText() == "desktop"
 
     choice.setCurrentIndex(0)
     choice.activated.emit(0)

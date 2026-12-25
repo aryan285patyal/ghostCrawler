@@ -1,3 +1,4 @@
+from ghostcrawler.action_file import write_actions
 from ghostcrawler.actions import (
     Action,
     ActionResult,
@@ -21,7 +22,12 @@ from ghostcrawler.screen import (
     capture,
 )
 from ghostcrawler.settings import KeyboardSettings, MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.settings_file import (
+    SettingsFileError,
+    load_keyboard_settings,
+    load_settings,
+    save_settings,
+)
 from ghostcrawler.stopping import MouseStopped
 
 __all__ = [
@@ -66,4 +72,6 @@ __all__ = [
     "perform_all",
     "press",
     "release",
+    "save_settings",
+    "write_actions",
 ]

@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from importlib.util import find_spec
 from io import TextIOWrapper
 from pathlib import Path
 from typing import Any, assert_never, get_args
@@ -56,6 +57,8 @@ def main(
     args = _parser().parse_args(argv)
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)
+    if args.section == "gui":
+        return _gui(mouse, screen, keyboard)
     if args.section == "run":
         return _run(args.file, args.check, args.json, mouse, keyboard)
     if args.section == "settings":
@@ -149,6 +152,19 @@ def _bench(
             return _fail(str(failure))
         print(f"Saved {output.resolve()}")
     return 0 if report.ok else 1
+
+
+def _gui(
+    mouse: MouseBackend | None, screen: Screen | None, keyboard: KeyboardBackend | None
+) -> int:
+    if find_spec("PySide6") is None:
+        return _fail("The GUI is not installed. To install it, run: uv sync --extra gui")
+    from ghostcrawler.gui.window import open_gui
+
+    try:
+        return open_gui(mouse, screen, keyboard)
+    except OSError as failure:
+        return _fail(str(failure))
 
 
 def _run(
@@ -337,6 +353,10 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="also save everything the page recorded as JSON, replacing any file there",
+    )
+    sections.add_parser(
+        "gui",
+        help="open a window for building and running Actions, settings, screenshots and the Bench",
     )
     run = sections.add_parser(
         "run",

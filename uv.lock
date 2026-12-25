@@ -114,7 +114,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pillow", specifier = ">=13.0.0" },
-    { name = "pydantic", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2.11" },
     { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.12.1" },
     { name = "pyyaml", specifier = ">=6.0.5" },
 ]

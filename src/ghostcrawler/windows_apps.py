@@ -16,7 +16,8 @@ from typing import NamedTuple
 from uuid import UUID
 
 from ghostcrawler.apps import App, AppWindow
-from ghostcrawler.windows_list import is_there, ordinary_windows, title_of
+from ghostcrawler.geometry import Area
+from ghostcrawler.windows_list import area_of, is_there, ordinary_windows, title_of
 from ghostcrawler.windows_of_apps import (
     PROPERTYKEY,
     belongs,
@@ -148,6 +149,12 @@ class WindowsAppsBackend:
 
     def is_minimised(self, window: AppWindow) -> bool:
         return is_minimised(window.id)
+
+    def visible_area(self, window: AppWindow) -> Area:
+        area = area_of(window.id)
+        if not area:
+            raise OSError(f'Windows does not say where the window "{window.title}" is')
+        return area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return has_more_rights(window.id)

@@ -5,10 +5,11 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    SwitchAction,
     TypeAction,
 )
 from ghostcrawler.app_names import list_apps
-from ghostcrawler.apps import App, AppsBackend, FakeAppsBackend
+from ghostcrawler.apps import App, AppsBackend, AppWindow, FakeAppsBackend, FakeWindow
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
 from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
 from ghostcrawler.geometry import Area, Point
@@ -38,6 +39,7 @@ __all__ = [
     "ActionError",
     "ActionResult",
     "App",
+    "AppWindow",
     "AppsBackend",
     "Area",
     "ClickAction",
@@ -45,6 +47,7 @@ __all__ = [
     "FakeKeyboardBackend",
     "FakeMouseBackend",
     "FakeScreen",
+    "FakeWindow",
     "FindError",
     "FindSettings",
     "Finder",
@@ -68,6 +71,7 @@ __all__ = [
     "SettingsFileError",
     "ShownWindow",
     "Sighting",
+    "SwitchAction",
     "TypeAction",
     "Window",
     "ask",

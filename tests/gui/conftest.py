@@ -1,4 +1,4 @@
-"""The whole GUI, or one View of it, with a fake mouse, keyboard and screen and no display."""
+"""The whole GUI, or one View of it, with a fake mouse, keyboard, screen and Apps and no display."""
 
 import os
 import sys
@@ -13,7 +13,13 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"  # Read by Qt when the first window 
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
-from ghostcrawler import FakeKeyboardBackend, FakeMouseBackend, FakeScreen, capture
+from ghostcrawler import (
+    FakeAppsBackend,
+    FakeKeyboardBackend,
+    FakeMouseBackend,
+    FakeScreen,
+    capture,
+)
 from ghostcrawler.gui.garbage import collected_in_main_thread
 from ghostcrawler.gui.shared import (
     ActionList,
@@ -82,11 +88,19 @@ def screen() -> FakeScreen:
 
 
 @pytest.fixture
+def apps() -> FakeAppsBackend:
+    return FakeAppsBackend()
+
+
+@pytest.fixture
 def gui(
-    mouse: FakeMouseBackend, keyboard: FakeKeyboardBackend, screen: FakeScreen
+    mouse: FakeMouseBackend,
+    keyboard: FakeKeyboardBackend,
+    screen: FakeScreen,
+    apps: FakeAppsBackend,
 ) -> MainWindow:
     """The whole GUI with its real parts, not shown yet."""
-    return build_window(mouse, keyboard, screen)
+    return build_window(mouse, keyboard, screen, apps)
 
 
 @pytest.fixture
@@ -115,6 +129,7 @@ def shared(
     mouse: FakeMouseBackend,
     keyboard: FakeKeyboardBackend,
     screen: FakeScreen,
+    apps: FakeAppsBackend,
     runner: FakeRunner,
     point_picker: FakePointPicker,
     guard: Guard,
@@ -125,6 +140,7 @@ def shared(
         mouse=mouse,
         keyboard=keyboard,
         screen=screen,
+        apps=apps,
         runner=runner,
         point_picker=point_picker,
         capture=lambda monitor: capture(monitor, screen),

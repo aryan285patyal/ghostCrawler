@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from ghostcrawler.actions import Action, ActionResult
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend
@@ -236,6 +237,7 @@ class Shared:
     mouse: MouseBackend
     keyboard: KeyboardBackend
     screen: Screen
+    apps: AppsBackend
     runner: Runner
     point_picker: PointPicker
     capture: Callable[[int], Screenshot]

@@ -173,7 +173,32 @@ class TypeAction(_AnyAction):
         return None
 
 
-Action = Annotated[MoveAction | ClickAction | HoldAction | TypeAction, Field(discriminator="type")]
+class AppAction(_AnyAction):
+    """What Open, Switch and Close have in common. Only a wait of their own makes them wait."""
+
+    @property
+    def target(self) -> None:
+        return None
+
+
+class SwitchAction(AppAction):
+    """Make a window that is already there the Working window, and bring it to the front."""
+
+    type: Literal["switch"] = "switch"
+    app: Annotated[str, Field(min_length=1)]
+    """An App's name in the Start menu, or its location if several have that name."""
+    title: Annotated[str, Field(min_length=1)] | None = None
+    """Any part of the window's title, to choose between several. Capitals do not matter."""
+
+
+Action = Annotated[
+    MoveAction
+    | ClickAction
+    | HoldAction
+    | TypeAction
+    | SwitchAction,
+    Field(discriminator="type"),
+]
 """Every kind of Action. A kind added here also works in Action files."""
 
 

@@ -5,31 +5,35 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 
+from ghostcrawler.action_error import ActionError as ActionError  # Also used from here.
 from ghostcrawler.actions import (
     Action,
     ActionResult,
+    AppAction,
     ClickAction,
     HoldAction,
     MoveAction,
     TypeAction,
     to_find,
 )
+from ghostcrawler.app_actions import carry_out_app_action
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
+from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import Finder, look_for, target_finder
 from ghostcrawler.path import PathError, PointerPath, plan_path
+from ghostcrawler.press_check import check_press
 from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
+from ghostcrawler.window_point import desktop_action
+from ghostcrawler.working_window import WorkingWindow
 
 # Windows applies injected input asynchronously, so the pointer can arrive a little late.
 ARRIVAL_TIMEOUT_S = 0.1
 ARRIVAL_POLL_S = 0.001
-
-
-class ActionError(Exception):
-    """An Action could not be carried out. The message is shown to the user."""
 
 
 def perform(
@@ -39,8 +43,9 @@ def perform(
     keyboard: KeyboardBackend | None = None,
     keyboard_settings: KeyboardSettings = KeyboardSettings(),
     finder: Finder | None = None,
+    apps: AppsBackend | None = None,
 ) -> ActionResult:
-    """Carry out an Action, on the real mouse and keyboard unless given others.
+    """Carry out an Action, on the real mouse, keyboard and Apps unless given others.
 
     Anything the Action leaves out comes from the settings. What it names instead of a point is
     looked for with finder, or else with a model on this PC.
@@ -54,7 +59,10 @@ def perform(
     except OSError as failure:
         took_s = time.perf_counter() - began
         return ActionResult(ok=False, start=None, end=None, duration_s=took_s, error=str(failure))
-    return perform_guarded(action, guarded, settings, keyboard, keyboard_settings, finder)
+    working = WorkingWindow(apps)
+    return perform_guarded(
+        action, guarded, settings, keyboard, keyboard_settings, finder, working
+    )
 
 
 def perform_guarded(
@@ -64,8 +72,13 @@ def perform_guarded(
     keyboard: KeyboardBackend | None = None,
     keyboard_settings: KeyboardSettings = KeyboardSettings(),
     finder: Finder | None = None,
+    working: WorkingWindow | None = None,
 ) -> ActionResult:
-    """`perform` for a mouse that is used for more than one Action, so that no stop is missed."""
+    """`perform` for a mouse that is used for more than one Action, so that no stop is missed.
+
+    The Working window lasts for as long as the same working is given.
+    """
+    working = working or WorkingWindow()
     began = time.perf_counter()
     waited_s = looked_s = 0.0
     typed = 0
@@ -79,6 +92,8 @@ def perform_guarded(
         if isinstance(action, TypeAction):
             waits = keyboard_settings = action.settings_with(keyboard_settings)
             keyboard = keyboard or real_keyboard()
+        elif isinstance(action, AppAction):
+            waits = action.settings_with(MouseSettings(wait_before_s=0, wait_after_s=0))
         start = mouse.position()
         if action.target:
             # Before waiting, because there is no point in waiting to be refused.
@@ -87,6 +102,8 @@ def perform_guarded(
             waited_s += _wait(waits.wait_before_s, mouse)
             start = mouse.position()
         mouse.use_from(start)
+        if not isinstance(action, AppAction):
+            working.bring_to_front(mouse)
         if wanted := to_find(action):
             looked = time.perf_counter()
             try:
@@ -97,12 +114,17 @@ def perform_guarded(
                 update={"x": found.x, "y": found.y, "find": None, "monitor": None}
             )
             start = mouse.position()
+            working.bring_to_front(mouse)  # Again, because looking can take many seconds.
+        if not isinstance(action, AppAction):
+            action = desktop_action(action, working)
         if isinstance(action, TypeAction):
             assert keyboard
-            for typed in _type_out(action.text, keyboard_settings, keyboard, mouse):
+            for typed in _type_out(action.text, keyboard_settings, keyboard, mouse, working):
                 pass
+        elif isinstance(action, AppAction):
+            carry_out_app_action(action, working, mouse)
         else:
-            _carry_out(action, start, mouse, settings)
+            _carry_out(action, start, mouse, settings, working)
         mouse.check()
         end = action.target or start
         if waits.wait_after_s:
@@ -136,19 +158,26 @@ def perform_all(
     keyboard: KeyboardBackend | None = None,
     keyboard_settings: KeyboardSettings = KeyboardSettings(),
     finder: Finder | None = None,
+    apps: AppsBackend | None = None,
 ) -> Iterator[ActionResult]:
     """Carry out Actions in order, giving each result as it comes and stopping at a failure.
 
     Loop over it: each Action is carried out only when its result is asked for.
-    Every target is checked first, so that one that is on no monitor cannot leave the Actions
-    half done: it raises ActionError before anything moves. Raises OSError without a mouse.
+    Every target and App is checked first, so that one that is on no monitor, or an App that is
+    unknown, cannot leave the Actions half done: it raises ActionError before anything moves.
+    Raises OSError without a mouse. The window of a Switch is the one that the Actions after it
+    are carried out in, and is brought to the front again before each.
     Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been
     used. That counts between Actions too.
     """
     guarded = GuardedMouse(mouse or real_mouse())
     check_targets(actions, guarded)
+    working = WorkingWindow(apps)
+    check_list(actions, working)
     for action in actions:
-        result = perform_guarded(action, guarded, settings, keyboard, keyboard_settings, finder)
+        result = perform_guarded(
+            action, guarded, settings, keyboard, keyboard_settings, finder, working
+        )
         yield result
         if not result.ok:
             return
@@ -180,7 +209,11 @@ def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:
 
 
 def _type_out(
-    text: str, settings: KeyboardSettings, keyboard: KeyboardBackend, mouse: GuardedMouse
+    text: str,
+    settings: KeyboardSettings,
+    keyboard: KeyboardBackend,
+    mouse: GuardedMouse,
+    working: WorkingWindow,
 ) -> Iterator[int]:
     """Type into the window that is in front now, giving the number of characters so far.
 
@@ -190,6 +223,7 @@ def _type_out(
     window = keyboard.front_window()
     if window is None:
         raise ActionError("No window is in front to type into")
+    working.require_in_front()  # Another may have come just before the window was noted.
     late_s = 0.0
     last = time.perf_counter()
     for count, character in enumerate(text):
@@ -215,21 +249,24 @@ def _carry_out(
     start: Point,
     mouse: GuardedMouse,
     settings: MouseSettings,
+    working: WorkingWindow,
 ) -> None:
     """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
     if isinstance(action, HoldAction):
-        _while_pressed(action.button, mouse, lambda: mouse.wait(action.hold_s))
+        _while_pressed(action.button, mouse, working, lambda: mouse.wait(action.hold_s))
         return
     if action.target:
         # Planned before anything is pressed, because the target may be impossible.
         path = _plan(action, action.target, start, mouse, settings)
         move = partial(_move, action.target, path, mouse, settings)
         if isinstance(action, MoveAction) and action.hold:
-            _while_pressed(action.hold, mouse, move)
+            if working.window:
+                check_press(action.target, working.window, working.apps)
+            _while_pressed(action.hold, mouse, working, move)
         else:
             move()
     if isinstance(action, ClickAction):
-        _while_pressed(action.button, mouse, lambda: mouse.wait(settings.click_hold_s))
+        _while_pressed(action.button, mouse, working, lambda: mouse.wait(settings.click_hold_s))
 
 
 def _plan(
@@ -253,9 +290,13 @@ def _move(target: Point, path: PointerPath, mouse: GuardedMouse, settings: Mouse
         _confirm_arrival(target, mouse)
 
 
-def _while_pressed(button: Button, mouse: GuardedMouse, act: Callable[[], None]) -> None:
+def _while_pressed(
+    button: Button, mouse: GuardedMouse, working: WorkingWindow, act: Callable[[], None]
+) -> None:
     """Do something with a button pressed, and release it however that ends."""
     mouse.check()
+    if working.window:
+        check_press(mouse.position(), working.window, working.apps)
     # Windows would keep the button down even after the program ends, so always release it.
     # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:

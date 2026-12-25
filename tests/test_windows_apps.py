@@ -17,7 +17,9 @@ from ghostcrawler.apps import App, AppWindow, real_apps
 from ghostcrawler.backend import real_mouse
 from ghostcrawler import windows_of_apps
 from ghostcrawler.windows import INPUT, INPUT_MOUSE
+from ghostcrawler.geometry import Point
 from ghostcrawler.windows_apps import location
+from ghostcrawler.windows_at_point import name_of
 from ghostcrawler.windows_of_apps import WindowIds, belongs, put_in_front
 
 START_MENU = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json @(Get-StartApps)"
@@ -140,3 +142,32 @@ def test_a_refusal_is_answered_once_with_an_input_that_does_nothing(
     put_in_front(1)
 
     assert windows.asked == asked
+
+
+def test_what_is_at_every_part_of_the_screen_can_be_asked() -> None:
+    mouse, apps = real_mouse(), real_apps()
+
+    unnamed = 0  # Only a number, so that a failure shows no titles.
+    for monitor in mouse.monitors():
+        for x in range(monitor.left, monitor.right, 100):
+            for y in range(monitor.top, monitor.bottom, 100):
+                there = apps.at_point(Point(x, y))
+                unnamed += there is not None and not there.name
+
+    assert unnamed == 0
+    assert apps.at_point(Point(-100_000, -100_000)) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "title", "shown"),
+    [
+        ("Shell_TrayWnd", "", "the taskbar"),
+        ("Shell_SecondaryTrayWnd", "", "the taskbar"),
+        ("Progman", "Program Manager", "the desktop"),
+        ("#32768", "", "a menu"),
+        ("Example", "Shopping list", 'the window "Shopping list"'),
+        ("Example", "", "a window without a title"),
+    ],
+)
+def test_what_is_in_the_way_has_a_name(kind: str, title: str, shown: str) -> None:
+    assert name_of(kind, title) == shown

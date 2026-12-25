@@ -16,8 +16,13 @@ from ghostcrawler.gui.shared import Guard, RunEnd, Runner, WindowControl
 from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.list_check import check_list
 from ghostcrawler.perform import ActionError, check_targets, perform_all
-from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import (
+    SettingsFileError,
+    load_apps_settings,
+    load_keyboard_settings,
+    load_settings,
+)
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.working_window import WorkingWindow
 
@@ -66,6 +71,7 @@ class ActionRunner(Runner):
             if not early_end:
                 check_list(run.actions, WorkingWindow(self._apps))
                 run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
+                run.apps_settings = load_apps_settings()
                 self._window.minimise()
                 self._countdown.start(countdown_s, run.mouse.check)
         except Exception as problem:
@@ -111,6 +117,7 @@ class ActionRunner(Runner):
                 self._keyboard,
                 run.keyboard_settings,
                 apps=self._apps,
+                apps_settings=run.apps_settings,
             )
             for number, result in enumerate(results, start=1):
                 self._hand_over(number, result, run.mouse)
@@ -165,6 +172,7 @@ class _Run:
     mouse: "_StoppableMouse"
     settings: MouseSettings = MouseSettings()
     keyboard_settings: KeyboardSettings = KeyboardSettings()
+    apps_settings: AppsSettings = AppsSettings()
 
 
 class _StoppableMouse:

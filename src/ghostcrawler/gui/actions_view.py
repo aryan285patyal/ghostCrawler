@@ -234,7 +234,8 @@ class ActionsView(QWidget):
         if not self._running:
             return
         if result.ok:
-            shown: _Result = (f"Done in {result.duration_s:.2f} s", DONE)
+            note = f". {result.note}" if result.note else ""
+            shown: _Result = (f"Done in {result.duration_s:.2f} s{note}", DONE)
         else:
             shown = (f"Failed: {result.error}", FAILED)
         self._results[self._running[number - 1]] = shown

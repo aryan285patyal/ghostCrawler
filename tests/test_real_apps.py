@@ -1,13 +1,16 @@
-"""Switches between real windows, each of a program of its own. Run on Windows, with your hands off
-the mouse and keyboard: uv run pytest -m real_apps
+"""Switches between real windows, and opens real Apps. Run on Windows, with your hands off the
+mouse and keyboard: uv run pytest -m real_apps
 
-Only windows that these tests opened are ever used, by a title that no other window has. Each test
-runs this file as a program that opens one.
+Only windows that these tests opened are ever used. Those to switch between have a title that no
+other window has, and are each of a program of their own: this file. The Apps to open come with
+Windows, and a test is skipped if its App is not there or is already open.
 """
 
+import ctypes
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterator, Sequence
 from uuid import uuid4
 
@@ -18,6 +21,7 @@ from ghostcrawler import (
     App,
     AppWindow,
     ClickAction,
+    OpenAction,
     SwitchAction,
     TypeAction,
     perform_all,
@@ -146,6 +150,64 @@ def test_nothing_is_typed_once_the_window_has_gone(
 
     assert "is not there any more" in (failed.error or "")
     assert second.text() == ""
+
+
+CHARACTER_MAP = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe"
+CALCULATOR = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+CLOCK = "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"
+WM_CLOSE = 0x10
+
+
+@pytest.fixture
+def closing() -> Iterator[list[App]]:
+    """Closes every window of the Apps that a test puts in here, none of which was open before."""
+    opened: list[App] = []
+    yield opened
+    if sys.platform == "win32":
+        apps = WindowsAppsBackend()
+        for app in opened:
+            deadline = time.perf_counter() + 5
+            while left := apps.windows(app):
+                for window in left:
+                    ctypes.windll.user32.PostMessageW(window.id, WM_CLOSE, 0, 0)
+                assert time.perf_counter() < deadline, "A window of the test is still open"
+                time.sleep(0.2)
+
+
+def not_open_yet(app_id: str, closing: list[App]) -> App:
+    apps = WindowsAppsBackend()
+    app = next((each for each in apps.apps() if each.id == app_id), None)
+    if app is None:
+        pytest.skip("the App is not on this PC")
+    if apps.windows(app):
+        pytest.skip("the App is already open")
+    closing.append(app)
+    return app
+
+
+@pytest.mark.parametrize("app_id", [CHARACTER_MAP, CALCULATOR])
+def test_an_app_opens_in_a_new_window_each_time(app_id: str, closing: list[App]) -> None:
+    app = not_open_yet(app_id, closing)
+    apps = WindowsAppsBackend()
+    in_front = []
+
+    for result in perform_all([OpenAction(app=app.location)] * 2, apps=apps):
+        assert (result.error, result.note) == (None, None)
+        front = apps.front_window()
+        assert front
+        in_front.append(front.id)
+
+    assert len(set(in_front)) == 2
+    assert {window.id for window in apps.windows(app)} == set(in_front)
+
+
+def test_an_app_that_allows_one_window_gives_it_again(closing: list[App]) -> None:
+    app = not_open_yet(CLOCK, closing)
+
+    first, second = perform_all([OpenAction(app=app.location)] * 2, apps=WindowsAppsBackend())
+
+    assert (first.error, first.note) == (None, None)
+    assert second.ok and second.note
 
 
 def _show_a_window(title: str) -> None:

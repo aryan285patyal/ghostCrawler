@@ -25,13 +25,32 @@ from PySide6.QtWidgets import (
 
 from ghostcrawler import actions
 from ghostcrawler.figures import FIGURE_CHOICES
-from ghostcrawler.gui.shared import ListedAction, PointPicker
-from ghostcrawler.settings import Button, FigureName, KeyboardSettings, MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.gui.app_controls import (
+    SearchLine,
+    SizeControl,
+    choose_file,
+    offer_apps,
+    offer_profiles,
+    size_in_words,
+)
+from ghostcrawler.gui.apps_on_pc import AppsOnPC
+from ghostcrawler.gui.shared import ListedAction, PickedPoint, PointPicker
+from ghostcrawler.open_with import checked, shown
+from ghostcrawler.settings import AppsSettings, Button, FigureName, KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import (
+    SettingsFileError,
+    load_apps_settings,
+    load_keyboard_settings,
+    load_settings,
+)
 from ghostcrawler.validation import plain_message
 
 POINT = ("x", "y")
 """The fields that share one control."""
+DESKTOP = "desktop"
+"""What a point counts from if nothing is chosen."""
+MEASURED_FROM = "from"
+"""The field that says what a point counts from. It is part of the same control."""
 UNITS = ("s", "px")
 """What a field's name may end in."""
 TEXT_HEIGHT = 120
@@ -63,7 +82,11 @@ def summary(item: ListedAction) -> str:
             continue
         label, unit = _name_and_unit(field)
         value = _one_line(item.fields[field]) + (f" {unit}" if unit else "")
-        if not info.repr:
+        if field == "with":
+            others.append(f"with {_opened(item.fields[field])}")
+        elif field == "size":
+            others.append(f"size {_one_line(size_in_words(item.fields[field]))}")
+        elif not info.repr:
             main.append(_length(item.fields[field]))
         elif label == name:  # A Hold's hold_s.
             main.append(value)
@@ -82,18 +105,31 @@ class ActionForm(QWidget):
     edited = Signal(object)
     """The `ListedAction` to put in place of the one that was given or last reported."""
 
-    def __init__(self, point_picker: PointPicker) -> None:
+    def __init__(
+        self,
+        point_picker: PointPicker,
+        gives_window: Callable[[], ListedAction | None] = lambda: None,
+        apps: AppsOnPC | None = None,
+    ) -> None:
+        """gives_window is asked for the Open or Switch whose window the Action that is shown is
+        carried out in. apps has what an Open or Switch can choose from. Nothing if None."""
         super().__init__()
+        self._apps = apps or AppsOnPC()
+        self._apps.changed.connect(self._show_apps)
+        self._gives_window = gives_window
         self._point_picker = point_picker
         self._item: ListedAction | None = None
-        self._settings: tuple[MouseSettings, KeyboardSettings] | None = (
+        self._settings: tuple[MouseSettings, KeyboardSettings, AppsSettings] | None = (
             MouseSettings(),
             KeyboardSettings(),
+            AppsSettings(),
         )
         """The saved ones, read each time the form shows. None if they cannot be read."""
         self._mistakes: Sequence[_Mistake] = ()
         """What is wrong with the Action that is shown."""
         self._controls: dict[str, _Control] = {}
+        self._rows = QFormLayout()
+        """What the controls are in. Another for each Action."""
         self._errors: list[tuple[Sequence[str], QLabel]] = []
         """Where to show the mistakes in which fields."""
         self._filling = False
@@ -131,12 +167,13 @@ class ActionForm(QWidget):
         super().showEvent(event)
         problem = ""
         try:
-            self._settings = load_settings(), load_keyboard_settings()
+            self._settings = load_settings(), load_keyboard_settings(), load_apps_settings()
         except SettingsFileError as failure:
             self._settings = None
             problem = str(failure)
         _say(self._settings_problem, problem)
         self._show_greys()
+        self._read_apps()
 
     def _build(self) -> None:
         old = self._scroll.takeWidget()
@@ -146,7 +183,7 @@ class ActionForm(QWidget):
         self._controls, self._errors = {}, []
         content = QWidget()
         whole = QVBoxLayout(content)
-        rows = QFormLayout()
+        self._rows = rows = QFormLayout()
         whole.addLayout(rows)
         whole.addStretch()
         if self._item is None:
@@ -160,8 +197,8 @@ class ActionForm(QWidget):
                     self._add_field(rows, name, info)
             self._fill(self._item.fields)
             self._show_greys()
-        self._show_mistakes()
         self._scroll.setWidget(content)
+        self._read_apps()
 
     @property
     def _model(self) -> type[BaseModel]:
@@ -175,9 +212,18 @@ class ActionForm(QWidget):
         beside = QWidget()
         column = QVBoxLayout(beside)
         column.setContentsMargins(0, 0, 0, 0)
-        column.addWidget(control)
+        if isinstance(control, SearchLine):
+            control.list_wanted.connect(self._apps.read)
+            row = QHBoxLayout()
+            row.addWidget(control)
+            row.addWidget(control.button)
+            column.addLayout(row)
+        else:
+            column.addWidget(control)
         if not info.repr:
-            self._add_hiding(column, name, control)
+            hide = self._add_hiding(column, name, control)
+            if name == "with":
+                self._add_choosing_file(column, hide)
         self._add_error(column, [name])
         if not info.repr:
             column.addStretch()  # Otherwise Qt spreads the button and the text apart.
@@ -200,22 +246,78 @@ class ActionForm(QWidget):
         row.addWidget(pick)
         column.addLayout(row)
         self._add_error(column, POINT)
+        if MEASURED_FROM in fields:
+            measured_from = self._make_control(MEASURED_FROM, fields[MEASURED_FROM])
+            label = QLabel(_label(MEASURED_FROM))
+            label.setBuddy(measured_from)
+            row = QHBoxLayout()
+            row.addWidget(label)
+            row.addWidget(measured_from)
+            row.addStretch()
+            column.addLayout(row)
+            self._add_error(column, [MEASURED_FROM])
         rows.addRow("Point", beside)
 
     def _make_control(self, name: str, info: FieldInfo) -> "_Control":
-        control = _control_for(info)
+        control = self._app_control(name) or _control_for(info)
+        if name == MEASURED_FROM and isinstance(control, _Choice):
+            control.name_blank(DESKTOP)
         control.setAccessibleName(_label(name))
         control.setToolTip(f"{name} in an Action file")
         control.entered.connect(lambda value: self._enter(name, value))
         self._controls[name] = control
         return control
 
+    def _app_control(self, name: str) -> "_Control | None":
+        """The control of its own that a field of an Open or Switch has, if it has one."""
+        if issubclass(self._model, actions.AppAction):
+            if name in ("app", "profile"):
+                return SearchLine()
+            if name == "size":
+                return SizeControl(_read_whole_number)
+        return None
+
+    def _read_apps(self) -> None:
+        """Have the Apps ready to choose from, and show what is known meanwhile."""
+        if "app" in self._controls:
+            self._apps.read()
+        self._show_apps()
+
+    def _show_apps(self) -> None:
+        """What can be chosen, and which names are wrong."""
+        app, profile = self._controls.get("app"), self._controls.get("profile")
+        if isinstance(app, SearchLine):
+            offer_apps(app, self._apps)
+        if isinstance(profile, SearchLine):
+            assert self._item
+            shown = offer_profiles(profile, self._item.fields.get("app"), self._apps)
+            beside = profile.parentWidget()
+            assert beside
+            self._rows.setRowVisible(beside, shown)
+        self._show_mistakes()
+
+    def _add_choosing_file(self, column: QVBoxLayout, hide: QPushButton) -> None:
+        button = QPushButton("Choose a file...")
+        button.clicked.connect(self._choose_file)
+        row = QHBoxLayout()
+        row.addWidget(button)
+        row.addStretch()
+        column.addLayout(row)
+        button.setVisible(not hide.isChecked())  # Last, or it would be a window of its own.
+        hide.toggled.connect(button.setHidden)
+
+    def _choose_file(self) -> None:
+        controls = self._controls
+        path = choose_file(self)
+        if path and controls is self._controls:  # Otherwise another Action is shown by now.
+            controls["with"].fill(path)
+
     def _add_error(self, column: QVBoxLayout, names: Sequence[str]) -> None:
         error = _message()
         column.addWidget(error)
         self._errors.append((names, error))
 
-    def _add_hiding(self, column: QVBoxLayout, name: str, control: "_Control") -> None:
+    def _add_hiding(self, column: QVBoxLayout, name: str, control: "_Control") -> QPushButton:
         """A button that hides what may be a password from anyone looking on."""
         button = QPushButton()
         button.setCheckable(True)
@@ -237,6 +339,7 @@ class ActionForm(QWidget):
         button.setChecked(self._text_hidden)
         show_or_hide(self._text_hidden)
         button.toggled.connect(show_or_hide)
+        return button
 
     def _pick(self) -> None:
         if self._picking:
@@ -244,16 +347,25 @@ class ActionForm(QWidget):
         controls = self._controls
         self._picking = True
         try:
-            point = self._point_picker.pick()
+            above = self._gives_window()
+            if above:
+                picked = self._point_picker.pick_below(above)
+            else:
+                point = self._point_picker.pick()
+                picked = PickedPoint(point, in_window=False) if point else None
         finally:
             self._picking = False
         # Another Action may be shown by now, whose point this is not.
-        if point is None or controls is not self._controls:
+        if picked is None or controls is not self._controls:
             return
-        picked = {"x": point.x, "y": point.y}
-        self._fill(picked)
+        measured_from = "window" if picked.in_window else None
+        values = {"x": picked.point.x, "y": picked.point.y, MEASURED_FROM: measured_from}
+        self._fill(values)
         assert self._item
-        self._report({**self._item.fields, **picked})
+        fields = {**self._item.fields, **values}
+        if measured_from is None:
+            del fields[MEASURED_FROM]
+        self._report(fields)
 
     def _fill(self, values: Mapping[str, object]) -> None:
         self._filling = True
@@ -276,11 +388,16 @@ class ActionForm(QWidget):
     def _report(self, fields: dict[str, object]) -> None:
         action, self._mistakes = _check(fields)
         self._item = ListedAction(fields, action)
-        self._show_mistakes()
+        self._show_apps()
         self.edited.emit(self._item)
 
     def _show_mistakes(self) -> None:
         mistakes = self._mistakes
+        if self._item and "app" in self._controls:
+            on_this_pc = self._apps.mistakes(self._item.fields)
+            if self._apps.problem:
+                on_this_pc = [("app", self._apps.problem), *on_this_pc]
+            mistakes = [*mistakes, *on_this_pc]
         if self._item and sum(axis in self._item.fields for axis in POINT) == 1:
             # Half a point is a mistake in no one field to Pydantic, but the user can see where.
             mistakes = [
@@ -306,9 +423,9 @@ class ActionForm(QWidget):
         if self._item is None:
             return
         model = self._model
-        followed = _settings_followed(model)
+        fields, followed = _fields(model), _settings_followed(model)
         for name, control in self._controls.items():
-            info = model.model_fields[name]
+            info = fields[name]
             default = info.get_default(call_default_factory=True)
             if info.is_required():
                 grey = ""
@@ -316,6 +433,10 @@ class ActionForm(QWidget):
                 grey = _shown(default)
             elif any(name in section.model_fields for section in followed):
                 grey = self._saved(name, followed)
+            elif model is actions.OpenAction and name == "timeout_s":
+                grey = self._saved("open_timeout_s", [AppsSettings])
+            elif name == MEASURED_FROM:
+                grey = DESKTOP
             else:
                 grey = "Not set"
             control.setPlaceholderText(grey)
@@ -359,9 +480,12 @@ class _Choice(QComboBox):
         self._choices = list(choices)
         self.addItems([_shown(choice) for choice in choices])
         # Last, so that the arrow keys reach every choice before it.
-        self.addItem("(leave blank)")
+        self.addItem("(leave blank)")  # `name_blank` can call it something else.
         self.setCurrentIndex(-1)
         self.activated.connect(self._choose)
+
+    def name_blank(self, name: str) -> None:
+        self.setItemText(len(self._choices), name)
 
     def fill(self, value: object) -> None:
         self.setCurrentIndex(self._choices.index(value) if value in self._choices else -1)
@@ -409,7 +533,7 @@ class _Text(QPlainTextEdit):
         return self.document().toRawText().replace("\u2029", "\n")
 
 
-_Control = _Line | _Choice | _Text
+_Control = _Line | _Choice | _Text | SearchLine | SizeControl
 
 
 def _control_for(info: FieldInfo) -> _Control:
@@ -478,18 +602,23 @@ def _models() -> dict[str, type[BaseModel]]:
 
 
 def _fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
-    """What can be filled in. A kind's own fields say the most, so inherited ones go last."""
+    """What can be filled in, by the names the Action format uses. A kind's own fields say the
+    most, so inherited ones go last."""
     own = model.__annotations__
-    fields = {name: info for name, info in model.model_fields.items() if name != "type"}
-    return dict(sorted(fields.items(), key=lambda field: field[0] not in own))
+    fields = [(name, info) for name, info in model.model_fields.items() if name != "type"]
+    fields.sort(key=lambda field: field[0] not in own)
+    return {info.alias or name: info for name, info in fields}
 
 
 def _settings_followed(model: type[BaseModel]) -> Sequence[type[BaseModel]]:
-    """Which settings a kind uses for its blank fields. Both if that cannot be told.
+    """Which settings a kind uses for its blank fields. Both if that cannot be told, and none
+    if it is about an App.
 
     The models do not say, but a mouse Action nearly always has a point, a button or a setting
     that only the mouse has.
     """
+    if issubclass(model, actions.AppAction):
+        return []
     fields = model.model_fields
     mouse, keyboard = MouseSettings.model_fields.keys(), KeyboardSettings.model_fields.keys()
     if fields.keys() & {*(mouse - keyboard), *POINT} or any(
@@ -534,6 +663,14 @@ def _shown(value: object) -> str:
 
 def _one_line(value: object) -> str:
     return " ".join(_shown(value).split())
+
+
+def _opened(value: object) -> str:
+    """Of what an App is to open, only the site or the file's name."""
+    try:
+        return _one_line(shown(checked(str(value))))
+    except ValueError:
+        return _length(value)
 
 
 def _length(value: object) -> str:

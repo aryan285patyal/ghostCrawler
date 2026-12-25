@@ -24,7 +24,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ghostcrawler import Area, FakeKeyboardBackend, FakeMouseBackend, FakeScreen, Point, capture
+from ghostcrawler import (
+    Area,
+    FakeAppsBackend,
+    FakeKeyboardBackend,
+    FakeMouseBackend,
+    FakeScreen,
+    Point,
+    capture,
+)
 from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.hidden_capture import HiddenCapture
 from ghostcrawler.gui.point_picker import ScreenshotPointPicker
@@ -154,13 +162,20 @@ def pick(picker: ScreenshotPointPicker, use: Callable[[PickerWindow], object]) -
     return points[0]
 
 
-def use_picker(start: Callable[[], object], use: Callable[[PickerWindow], object]) -> None:
-    """Call start, which picks a point, and use the picker's window once it is open."""
+def use_picker(
+    start: Callable[[], object], use: Callable[[PickerWindow], object], showing: str = ""
+) -> None:
+    """Call start, which picks a point, and use the picker's window once it is open.
+
+    That is the first dialog with a label that has the text showing in it.
+    """
     timer = QTimer(interval=1)
 
     def look() -> None:
         dialog = QApplication.activeModalWidget()
         if dialog is None:
+            return
+        if not any(showing in label.text() for label in dialog.findChildren(QLabel)):
             return
         timer.stop()
         try:
@@ -189,7 +204,9 @@ def screen() -> ColouredScreen:
 def picker(screen: ColouredScreen, empty_window: MainWindow) -> ScreenshotPointPicker:
     empty_window.show()
     control = WindowControl(empty_window)
-    return ScreenshotPointPicker(screen, HiddenCapture(screen, control, wait_s=0), control)
+    return ScreenshotPointPicker(
+        screen, HiddenCapture(screen, control, wait_s=0), control, FakeAppsBackend()
+    )
 
 
 def test_a_click_on_the_screenshot_gives_that_point_of_the_desktop(
@@ -295,7 +312,10 @@ def test_the_coordinates_are_right_at_once_when_another_monitor_is_shown(
 ) -> None:
     """Also if the pointer never left the image, as when nothing is hidden for the capture."""
     picker = ScreenshotPointPicker(
-        screen, lambda number: capture(number, screen), WindowControl(empty_window)
+        screen,
+        lambda number: capture(number, screen),
+        WindowControl(empty_window),
+        FakeAppsBackend(),
     )
 
     def look(open: PickerWindow) -> None:

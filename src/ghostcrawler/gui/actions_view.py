@@ -23,12 +23,15 @@ from PySide6.QtWidgets import (
 from ghostcrawler.actions import ActionResult
 from ghostcrawler.gui.action_files import ActionFiles
 from ghostcrawler.gui.action_form import ActionForm, kinds_of_action, new_action, summary
+from ghostcrawler.gui.apps_on_pc import AppsOnPC
 from ghostcrawler.gui.shared import Busy, ListedAction, RunEnd, Shared
+from ghostcrawler.gui.window_of_app import gives_window_to
 
 COUNTDOWN_S = 3
 LONGEST_COUNTDOWN_S = 600
 SUMMARY_WIDTH = 260
 NUMBER, SUMMARY, RESULT = range(3)
+NOT_REACHED = "Not reached"
 
 DONE = QStyle.StandardPixmap.SP_DialogApplyButton
 FAILED = QStyle.StandardPixmap.SP_MessageBoxCritical
@@ -57,7 +60,12 @@ class ActionsView(QWidget):
         self._listed = self._actions.items
         """The items when the list last changed."""
 
-        self._form = ActionForm(shared.point_picker)
+        self._apps = AppsOnPC(shared.apps)
+        self._form = ActionForm(
+            shared.point_picker,
+            lambda: gives_window_to(self._selected, self._actions.items) if self._selected else None,
+            self._apps,
+        )
         self._form.edited.connect(self._replace_selected)
         content = QSplitter()
         content.setChildrenCollapsible(False)
@@ -74,6 +82,7 @@ class ActionsView(QWidget):
         layout.addWidget(self._status)
 
         self._actions.changed.connect(self._list_changed)
+        self._apps.changed.connect(self._show_list)
         self._guard.changed.connect(self._show_what_can_be_done)
         self._runner.started.connect(self._started)
         self._runner.result.connect(self._finished_one)
@@ -234,7 +243,8 @@ class ActionsView(QWidget):
         if not self._running:
             return
         if result.ok:
-            shown: _Result = (f"Done in {result.duration_s:.2f} s", DONE)
+            note = f". {result.note}" if result.note else ""
+            shown: _Result = (f"Done in {result.duration_s:.2f} s{note}", DONE)
         else:
             shown = (f"Failed: {result.error}", FAILED)
         self._results[self._running[number - 1]] = shown
@@ -253,7 +263,7 @@ class ActionsView(QWidget):
             if blamed in self._actions.items:  # It may have been edited since.
                 where = f" in Action {self._actions.items.index(blamed) + 1}"
         for item in ran:
-            self._results.setdefault(item, ("Not reached", None))
+            self._results.setdefault(item, (NOT_REACHED, None))
         self._last_end = f"{how}{where}{reason}"
         self._show_list()
         if self._pressed:
@@ -270,6 +280,8 @@ class ActionsView(QWidget):
             # It may name an Action by a number that is now another's.
             self._last_end = ""
         self._listed = items
+        if self._apps.apps is None and any("app" in item.fields for item in items):
+            self._apps.read()
         self._show_list()
 
     def _show_list(self) -> None:
@@ -295,6 +307,10 @@ class ActionsView(QWidget):
         words, icon = self._results.get(item, ("", None))
         if item.action is None:
             words, icon = "Has a mistake", MISTAKE
+        elif words in ("", NOT_REACHED) and (on_this_pc := self._apps.mistakes(item.fields)):
+            field, problem = on_this_pc[0]
+            what, *names = problem.splitlines()
+            words, icon = " ".join([f"{field}: {what}", ", ".join(names)]).strip(), MISTAKE
         row.setText(SUMMARY, summary(item))
         row.setText(RESULT, words)
         row.setData(

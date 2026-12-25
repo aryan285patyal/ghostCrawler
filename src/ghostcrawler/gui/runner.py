@@ -6,15 +6,23 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QCoreApplication, Qt, Signal
 
+from ghostcrawler.action_error import RefusedAction
 from ghostcrawler.actions import Action, ActionResult
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, StopCheck
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.gui.apps_check import AppsCheck
 from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.shared import Guard, RunEnd, Runner, WindowControl
 from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.perform import ActionError, check_targets, perform_all
-from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import (
+    SettingsFileError,
+    load_apps_settings,
+    load_keyboard_settings,
+    load_settings,
+)
 from ghostcrawler.stopping import MouseStopped
 
 STOP_ASKED_EVERY_S = 0.05
@@ -33,12 +41,16 @@ class ActionRunner(Runner):
         keyboard: KeyboardBackend,
         guard: Guard,
         window: WindowControl,
+        apps: AppsBackend,
     ) -> None:
         super().__init__()
         self._mouse = mouse
         self._keyboard = keyboard
         self._guard = guard
         self._window = window
+        self._apps = apps
+        self._apps_check = AppsCheck(apps)
+        self._apps_check.ended.connect(self._after_check)
         self._countdown = Countdown()
         self._countdown.ended.connect(self._after_countdown)
         self._current: _Run | None = None
@@ -50,7 +62,7 @@ class ActionRunner(Runner):
         app.aboutToQuit.connect(self._stop_at_once)
 
     def run(self, actions: Sequence[Action], countdown_s: float) -> None:
-        run = _Run(list(actions), _StoppableMouse(self._mouse))
+        run = _Run(list(actions), countdown_s, _StoppableMouse(self._mouse))
         self._guard.begin("a run", run.mouse.ask_to_stop)
         self._current = run
         self.started.emit()
@@ -58,13 +70,28 @@ class ActionRunner(Runner):
             run.mouse.forget_escape()
             early_end = _refused_target(run.actions, run.mouse)
             if not early_end:
-                run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
-                self._window.minimise()
-                self._countdown.start(countdown_s, run.mouse.check)
+                self._apps_check.start(
+                    run.actions, run.mouse.check, run.mouse.ask_to_stop, self._window.dialog_parent
+                )
         except Exception as problem:
             early_end = _failure(problem)
         if early_end:
             self._end(early_end)
+
+    def _after_check(self, why: Exception | None) -> None:
+        run = self._current
+        assert run
+        try:
+            if why:
+                raise why
+            run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
+            run.apps_settings = load_apps_settings()
+            self._window.minimise()
+            self._countdown.start(run.countdown_s, run.mouse.check)
+        except MouseStopped as stop:
+            self._end(RunEnd("cancelled", str(stop)))
+        except Exception as problem:
+            self._end(_failure(problem))
 
     def _stop_at_once(self) -> None:
         """The GUI is ending. Python would wait for the worker, which must not go on with the
@@ -98,7 +125,13 @@ class ActionRunner(Runner):
             if refused := _refused_target(run.actions, run.mouse):
                 return refused
             results = perform_all(
-                run.actions, run.mouse, run.settings, self._keyboard, run.keyboard_settings
+                run.actions,
+                run.mouse,
+                run.settings,
+                self._keyboard,
+                run.keyboard_settings,
+                apps=self._apps,
+                apps_settings=run.apps_settings,
             )
             for number, result in enumerate(results, start=1):
                 self._hand_over(number, result, run.mouse)
@@ -150,9 +183,11 @@ class _Run:
     """What is being run. The settings are read once, when it starts."""
 
     actions: list[Action]
+    countdown_s: float
     mouse: "_StoppableMouse"
     settings: MouseSettings = MouseSettings()
     keyboard_settings: KeyboardSettings = KeyboardSettings()
+    apps_settings: AppsSettings = AppsSettings()
 
 
 class _StoppableMouse:
@@ -222,6 +257,8 @@ def _refused_target(actions: Sequence[Action], mouse: MouseBackend) -> RunEnd | 
 
 def _failure(problem: Exception, number: int | None = None) -> RunEnd:
     """number is the Action that was going on, if any."""
+    if isinstance(problem, RefusedAction):
+        return RunEnd("failed", problem.reason, problem.number)
     if isinstance(problem, (ActionError, OSError, SettingsFileError)):
         # Inside an Action these come in its result, so no Action is to blame for this one.
         return RunEnd("failed", _words(problem) or type(problem).__name__)

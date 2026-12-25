@@ -3,13 +3,17 @@ from ghostcrawler.actions import (
     Action,
     ActionResult,
     ClickAction,
+    CloseAction,
     HoldAction,
     MoveAction,
+    OpenAction,
+    SwitchAction,
     TypeAction,
 )
 from ghostcrawler.app_names import list_apps
-from ghostcrawler.apps import App, AppsBackend, FakeAppsBackend
+from ghostcrawler.apps import App, AppsBackend, AppWindow, AtPoint, FakeAppsBackend, FakeWindow, Profile
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
+from ghostcrawler.compare import ModelReport, compare
 from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import FakeKeyboardBackend, KeyboardBackend, Window
@@ -24,27 +28,35 @@ from ghostcrawler.screen import (
     ShownWindow,
     capture,
 )
-from ghostcrawler.settings import KeyboardSettings, MouseSettings
+from ghostcrawler.settings import AppsSettings, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
     SettingsFileError,
+    load_apps_settings,
     load_keyboard_settings,
     load_settings,
     save_settings,
 )
 from ghostcrawler.stopping import MouseStopped
+from ghostcrawler.test_set import TestSetError
+from ghostcrawler.window_size import WindowSize
 
 __all__ = [
     "Action",
     "ActionError",
     "ActionResult",
     "App",
+    "AppWindow",
     "AppsBackend",
+    "AppsSettings",
     "Area",
+    "AtPoint",
     "ClickAction",
+    "CloseAction",
     "FakeAppsBackend",
     "FakeKeyboardBackend",
     "FakeMouseBackend",
     "FakeScreen",
+    "FakeWindow",
     "FindError",
     "FindSettings",
     "Finder",
@@ -54,6 +66,7 @@ __all__ = [
     "KeyboardSettings",
     "ModelAnswer",
     "ModelError",
+    "ModelReport",
     "ModelSettings",
     "MouseBackend",
     "MouseSettings",
@@ -61,19 +74,26 @@ __all__ = [
     "MoveAction",
     "NoPositionError",
     "NotFound",
+    "OpenAction",
     "Point",
+    "Profile",
     "Screen",
     "ScreenError",
     "Screenshot",
     "SettingsFileError",
     "ShownWindow",
     "Sighting",
+    "SwitchAction",
+    "TestSetError",
     "TypeAction",
     "Window",
+    "WindowSize",
     "ask",
     "capture",
+    "compare",
     "find",
     "list_apps",
+    "load_apps_settings",
     "load_keyboard_settings",
     "load_settings",
     "perform",

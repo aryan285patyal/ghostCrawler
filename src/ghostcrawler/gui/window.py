@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ghostcrawler.apps import AppsBackend, real_apps
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.bench_view import BenchView
@@ -22,6 +23,7 @@ from ghostcrawler.gui.runner import ActionRunner
 from ghostcrawler.gui.screenshot_view import ScreenshotView
 from ghostcrawler.gui.settings_view import SettingsView
 from ghostcrawler.gui.shared import ActionList, Guard, Shared, View, WindowControl
+from ghostcrawler.gui.window_fit import open_within_screen
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
 from ghostcrawler.screen import Screen, real_screen
 
@@ -32,38 +34,51 @@ def open_gui(
     mouse: MouseBackend | None = None,
     screen: Screen | None = None,
     keyboard: KeyboardBackend | None = None,
+    apps: AppsBackend | None = None,
 ) -> int:
     """Open the window, on the real PC unless given others, and return once it is closed.
 
     Raises OSError if this PC has no mouse, keyboard or screen that can be used.
     """
     # Before Qt starts, so that they set the DPI awareness that they need. Qt wants the same.
-    mouse, screen, keyboard = (
+    mouse, screen, keyboard, apps = (
         mouse or real_mouse(),
         screen or real_screen(),
         keyboard or real_keyboard(),
+        apps or real_apps(),
     )
+    app = application()
+    # The main window is hidden during a screenshot, and closing another must not end it all.
+    app.setQuitOnLastWindowClosed(False)
+    with collected_in_main_thread():
+        return _show_until_closed(app, mouse, keyboard, screen, apps)
+
+
+def application() -> QApplication:
     app = QApplication.instance() or QApplication([])
     assert isinstance(app, QApplication)
     if app.style().name() == "windowsvista":
         app.setStyle("Fusion")  # What Windows 10 gets by default has no dark mode.
-    # The main window is hidden during a screenshot, and closing another must not end it all.
-    app.setQuitOnLastWindowClosed(False)
-    with collected_in_main_thread():
-        return _show_until_closed(app, mouse, keyboard, screen)
+    return app
 
 
 def _show_until_closed(
-    app: QApplication, mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen
+    app: QApplication,
+    mouse: MouseBackend,
+    keyboard: KeyboardBackend,
+    screen: Screen,
+    apps: AppsBackend,
 ) -> int:
     """On its own, so that garbage is last collected with no reference left here."""
-    window = build_window(mouse, keyboard, screen)
+    window = build_window(mouse, keyboard, screen, apps)
     window.closed.connect(lambda: app.exit(0))
     window.show()
     return app.exec()
 
 
-def build_window(mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen) -> "MainWindow":
+def build_window(
+    mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen, apps: AppsBackend
+) -> "MainWindow":
     """The whole GUI, joined up but not shown yet."""
     guard = Guard()
     window = MainWindow(guard)
@@ -73,8 +88,9 @@ def build_window(mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen)
         mouse=mouse,
         keyboard=keyboard,
         screen=screen,
-        runner=ActionRunner(mouse, keyboard, guard, control),
-        point_picker=ScreenshotPointPicker(screen, capture, control),
+        apps=apps,
+        runner=ActionRunner(mouse, keyboard, guard, control, apps),
+        point_picker=ScreenshotPointPicker(screen, capture, control, apps),
         capture=capture,
         guard=guard,
         actions=ActionList(),
@@ -97,7 +113,7 @@ class MainWindow(QMainWindow):
         """Whether it is only waiting for a run or the Bench to end before it closes."""
         guard.changed.connect(self._carry_on_closing)
         self.setWindowTitle("GhostCrawler")
-        self.resize(1000, 700)
+        open_within_screen(self, 1000, 700)
         self._views: list[View] = []
         self._sidebar = QListWidget()
         self._sidebar.setObjectName("sidebar")

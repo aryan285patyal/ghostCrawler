@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from ghostcrawler.actions import Action, ActionResult
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend
@@ -118,7 +119,8 @@ class RunEnd:
     """How a run ended."""
 
     how: Literal["finished", "failed", "stopped", "cancelled"]
-    """Stopped is by a Stop, or because the guard was asked to. Cancelled is during the countdown."""
+    """Stopped is by a Stop, or because the guard was asked to. Cancelled is the same before
+    the first Action: while the Apps are checked, or during the countdown."""
     reason: str = ""
     """For the user, and never with the text of a Type Action. Empty only if it finished."""
     number: int | None = None
@@ -151,6 +153,13 @@ class Runner(QObject):
         raise NotImplementedError
 
 
+@dataclass(frozen=True)
+class PickedPoint:
+    point: Point
+    in_window: bool
+    """Whether it counts from the window's top-left, and not from the primary monitor's."""
+
+
 class PointPicker(Protocol):
     """Lets the user pick a point on a screenshot."""
 
@@ -159,6 +168,13 @@ class PointPicker(Protocol):
 
         Returns only then, while the GUI stays responsive. If no screenshot can be taken, it
         has told the user why, and gives None.
+        """
+        ...
+
+    def pick_below(self, above: "ListedAction") -> PickedPoint | None:
+        """The same for an Action that is carried out in the window of an Open or Switch.
+
+        Without one such window it tells the user why, and offers a point on the desktop.
         """
         ...
 
@@ -236,6 +252,7 @@ class Shared:
     mouse: MouseBackend
     keyboard: KeyboardBackend
     screen: Screen
+    apps: AppsBackend
     runner: Runner
     point_picker: PointPicker
     capture: Callable[[int], Screenshot]
@@ -279,3 +296,7 @@ class FakePointPicker:
     def pick(self) -> Point | None:
         self.times_asked += 1
         return self.point
+
+    def pick_below(self, above: ListedAction) -> PickedPoint | None:
+        point = self.pick()
+        return PickedPoint(point, in_window=True) if point else None

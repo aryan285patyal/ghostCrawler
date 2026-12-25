@@ -10,6 +10,7 @@ from typing import get_args
 from pydantic import ValidationError
 
 from ghostcrawler.find import FindError, FindResult, FindSettings, find
+from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
 from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.validation import explain
@@ -57,8 +58,8 @@ def add_find_section(sections: "argparse._SubParsersAction[argparse.ArgumentPars
     finding.add_argument("--json", action="store_true", help="print everything, for programs")
 
 
-def add_model_options(command: argparse._ActionsContainer) -> None:
-    """The options that `model_settings` reads."""
+def add_model_options(command: argparse._ActionsContainer, several: bool = False) -> None:
+    """The options that `model_settings` reads. With several, name is a list."""
     defaults = ModelSettings()
     command.add_argument(
         "--address",
@@ -71,12 +72,22 @@ def add_model_options(command: argparse._ActionsContainer) -> None:
         default=None,
         help="allow a model that is not on this PC, which will be sent the image",
     )
-    command.add_argument(
-        "--model",
-        dest="name",
-        metavar="NAME",
-        help=f"which model to use (default: {defaults.name})",
-    )
+    if several:
+        command.add_argument(
+            "--model",
+            dest="name",
+            action="append",
+            metavar="NAME[=SCALE]",
+            help="a model to use, once for each; add =pixels or =0-1000 for one that answers on "
+            f"another scale than the rest (default: {defaults.name})",
+        )
+    else:
+        command.add_argument(
+            "--model",
+            dest="name",
+            metavar="NAME",
+            help=f"which model to use (default: {defaults.name})",
+        )
     command.add_argument(
         "--answer-scale",
         choices=get_args(AnswerScale),
@@ -113,7 +124,7 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
         return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
-    except (FindError, ModelError, ScreenError, OSError) as failure:
+    except (FindError, ImageFileError, ModelError, ScreenError, OSError) as failure:
         return _fail(str(failure))
     if args.json:
         # Only plain characters, because Windows cannot pipe every other one.
@@ -130,13 +141,7 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
 def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> FindResult:
     if args.image is None:
         return find(args.descriptions, monitor=args.monitor, settings=settings, screen=screen)
-    from PIL import Image  # Loaded only when needed, because it is slow.
-
-    try:
-        with Image.open(args.image) as file:
-            image = file.convert("RGB")
-    except (SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as broken:
-        raise FindError(f"Could not read the image {args.image}: {broken}") from broken
+    image = open_image(args.image)
     return find(
         args.descriptions,
         monitor=args.monitor,

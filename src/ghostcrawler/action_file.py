@@ -11,7 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
-from ghostcrawler.actions import Action, to_find
+from ghostcrawler.actions import Action, point_in_window, to_find
 from ghostcrawler.validation import plain_message
 
 
@@ -31,14 +31,19 @@ def read_actions(text: str | bytes) -> list[Action]:
     if not isinstance(contents, dict):
         raise ActionFileError("The file must have a list called actions")
     try:
-        actions = _ActionFile.model_validate(contents).actions
+        # Not by the names that Python uses, such as from_.
+        actions = _ActionFile.model_validate(contents, by_alias=True, by_name=False).actions
     except ValidationError as invalid:
-        raise ActionFileError("\n".join(map(_explain, invalid.errors()))) from invalid
+        problems = invalid.errors()
+        # The cause has the names of the fields in it.
+        cause = None if any(map(_may_be_rest_of_text, problems)) else invalid
+        raise ActionFileError("\n".join(map(_explain, problems))) from cause
     # Left blank, a Click would be wherever the pointer is, which is not what was meant.
     blank = [
         f"Action {number}: find: say what to find"
         for number, action in enumerate(actions, start=1)
-        if "find" in action.model_fields_set and action.target is None and not to_find(action)
+        if "find" in action.model_fields_set
+        and not (action.target or to_find(action) or point_in_window(action))
     ]
     if blank:
         raise ActionFileError("\n".join(blank))
@@ -71,7 +76,8 @@ def _write_comment(comment: str) -> str:
 
 
 def _write_action(action: Action) -> str:
-    own = type(action).__annotations__
+    model = type(action)
+    own = {model.model_fields[name].alias or name for name in model.__annotations__}
     fields = action.model_dump(mode="json", exclude_unset=True)
     # The type may not have been set, and says the most. Inherited fields go last.
     ordered = {"type": action.type} | dict(sorted(fields.items(), key=lambda f: f[0] not in own))
@@ -112,7 +118,7 @@ def _without_repeats(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
     fields: dict[str, Any] = {}
     for name, value in pairs:
         if name in fields:
-            raise ActionFileError(f"{name} is given twice in the same place")
+            raise ActionFileError(_twice(name))
         fields[name] = value
     return fields
 
@@ -133,7 +139,7 @@ class _Loader(yaml.SafeLoader):
                 continue  # Not a name at all, which is reported later.
             if name.value in seen:
                 raise yaml.MarkedYAMLError(
-                    problem=f"{name.value} is given twice in the same place",
+                    problem=_twice(name.value),
                     problem_mark=name.start_mark,
                 )
             seen.add(name.value)
@@ -165,6 +171,23 @@ def _represent_text(dumper: _Dumper, text: str) -> yaml.ScalarNode:
 _Dumper.add_representer(str, _represent_text)
 
 
+def _may_be_rest_of_text(problem: ErrorDetails) -> bool:
+    """Whether a field is most likely the end of a text with a comma in it, which may be secret."""
+    if problem["type"] != "extra_forbidden":
+        return False
+    return problem["input"] is None or not _is_like_a_field(problem["loc"][-1])
+
+
+def _is_like_a_field(name: object) -> bool:
+    return re.fullmatch("[a-z_]+", str(name)) is not None
+
+
+def _twice(name: str) -> str:
+    # Otherwise it is most likely the end of a text with a comma, as above.
+    shown = name if _is_like_a_field(name) else "Something that should be in quotes"
+    return f"{shown} is given twice in the same place"
+
+
 def _explain(problem: ErrorDetails) -> str:
     """Say where a mistake is in the user's terms: the Action's number, then the field."""
     message = plain_message(problem)
@@ -173,7 +196,10 @@ def _explain(problem: ErrorDetails) -> str:
         case ("actions", int(index), *rest):
             # What follows the number is the Action's type, which is not a field.
             place = [f"Action {index + 1}", *map(str, rest[1:])]
-    if problem["type"] == "union_tag_not_found":
+    if _may_be_rest_of_text(problem):
+        place.pop()
+        message = "has a field that does not exist. Put text with a comma in quotes"
+    elif problem["type"] == "union_tag_not_found":
         place.append("type")
         message = "Field required"
     elif problem["type"] == "union_tag_invalid":

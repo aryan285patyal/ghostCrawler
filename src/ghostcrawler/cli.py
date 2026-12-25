@@ -15,26 +15,33 @@ from ghostcrawler.actions import (
     Action,
     ActionResult,
     ClickAction,
+    CloseAction,
     HoldAction,
     MoveAction,
+    OpenAction,
+    SwitchAction,
     TypeAction,
     to_find,
 )
 from ghostcrawler.app_names import list_apps
 from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.cli_compare import add_compare_commands, run_compare, run_mark
 from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
+from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
+from ghostcrawler.open_with import shown
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
-from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
+from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings, Speed
 from ghostcrawler.settings_file import (
     SettingsFileError,
     list_settings,
+    load_apps_settings,
     load_keyboard_settings,
     load_settings,
     reset_settings,
@@ -43,6 +50,8 @@ from ghostcrawler.settings_file import (
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
+from ghostcrawler.window_size import Size, read_size
+from ghostcrawler.working_window import WorkingWindow
 
 SAVED_FIRST = "Settings that you have saved replace the defaults shown here."
 STOPPED = 3
@@ -59,14 +68,20 @@ def main(
     if isinstance(sys.stdout, TextIOWrapper):
         # Show what the terminal has no character for as a code, instead of failing.
         sys.stdout.reconfigure(errors="backslashreplace")
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        # An address without quotes can end up here, and may have a sign-in code in it.
+        if args.section == "app":
+            parser.error("There is more than was expected. Put quotes around each value")
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)
     if args.section == "gui":
-        return _gui(mouse, screen, keyboard)
+        return _gui(mouse, screen, keyboard, apps)
     if args.section == "run":
-        return _run(args, mouse, keyboard, screen)
-    if args.section == "app":
+        return _run(args, mouse, keyboard, screen, apps)
+    if args.section == "app" and args.command == "list":
         return _list_apps(args.search, apps)
     if args.section == "settings":
         return _settings(args)
@@ -75,10 +90,28 @@ def main(
     if args.section == "find":
         return run_find(args, screen)
     if args.section == "model":
+        if args.command == "mark":
+            return run_mark(args.folder)
+        if args.command == "compare":
+            return run_compare(args)
         return _ask(args, screen)
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.section == "app" and args.command == "open":
+            opening = OpenAction(
+                app=args.app,
+                profile=args.profile,
+                with_=args.with_,
+                size=args.size,
+                timeout_s=args.timeout,
+            )
+            return _perform(opening, mouse, apps=apps)
+        if args.section == "app" and args.command == "close":
+            return _close(SwitchAction(app=args.app, title=args.title), mouse, apps)
+        if args.section == "app":
+            switching = SwitchAction(app=args.app, title=args.title, size=args.size)
+            return _perform(switching, mouse, apps=apps)
         if args.section == "keyboard":
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
@@ -162,14 +195,17 @@ def _bench(
 
 
 def _gui(
-    mouse: MouseBackend | None, screen: Screen | None, keyboard: KeyboardBackend | None
+    mouse: MouseBackend | None,
+    screen: Screen | None,
+    keyboard: KeyboardBackend | None,
+    apps: AppsBackend | None,
 ) -> int:
     if find_spec("PySide6") is None:
         return _fail("The GUI is not installed. To install it, run: uv sync --extra gui")
     from ghostcrawler.gui.window import open_gui
 
     try:
-        return open_gui(mouse, screen, keyboard)
+        return open_gui(mouse, screen, keyboard, apps)
     except OSError as failure:
         return _fail(str(failure))
 
@@ -179,6 +215,7 @@ def _run(
     mouse: MouseBackend | None,
     keyboard: KeyboardBackend | None,
     screen: Screen | None,
+    apps: AppsBackend | None,
 ) -> int:
     from ghostcrawler.action_file import ActionFileError, read_actions
 
@@ -188,11 +225,14 @@ def _run(
         piped = args.file == "-"
         actions = read_actions(sys.stdin.buffer.read() if piped else Path(args.file).read_bytes())
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
+        apps_settings = load_apps_settings()
         finder = target_finder(model_settings(args), screen)
         if args.check:
-            return _check(actions, mouse)
+            return _check(actions, mouse, apps)
         started = True
-        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings, finder)
+        results = perform_all(
+            actions, mouse, settings, keyboard, keyboard_settings, finder, apps, apps_settings
+        )
         for number, result in enumerate(results, start=1):
             if args.json:
                 print(result.model_dump_json(ensure_ascii=True), flush=True)
@@ -262,13 +302,19 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
     return 0
 
 
-def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
+def _check(
+    actions: Sequence[Action], mouse: MouseBackend | None, apps: AppsBackend | None
+) -> int:
     try:
         mouse = mouse or real_mouse()
     except OSError as failure:
         print(f"Could not check that the targets are on a monitor: {failure}", file=sys.stderr)
     else:
         check_targets(actions, mouse)
+    try:
+        check_list(actions, WorkingWindow(apps))
+    except OSError as failure:
+        print(f"Could not check the Apps: {failure}", file=sys.stderr)
     for number, action in enumerate(actions, start=1):
         if wanted := to_find(action):
             description, monitor = wanted
@@ -324,10 +370,22 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
 
 
 def _perform(
-    action: Action, mouse: MouseBackend | None, keyboard: KeyboardBackend | None = None
+    action: Action,
+    mouse: MouseBackend | None,
+    keyboard: KeyboardBackend | None = None,
+    apps: AppsBackend | None = None,
 ) -> int:
     try:
-        result = perform(action, mouse, load_settings(), keyboard, load_keyboard_settings())
+        settings, keyboard_settings = load_settings(), load_keyboard_settings()
+        result = perform(
+            action,
+            mouse,
+            settings,
+            keyboard,
+            keyboard_settings,
+            apps=apps,
+            apps_settings=load_apps_settings(),
+        )
     except SettingsFileError as problem:
         return _fail(str(problem))
     except MouseStopped as stop:
@@ -337,6 +395,23 @@ def _perform(
     if result.error is not None:
         return _fail(result.error)
     print(_describe(action, result))
+    return 0
+
+
+def _close(switch: SwitchAction, mouse: MouseBackend | None, apps: AppsBackend | None) -> int:
+    """Close the window that a Switch goes to."""
+    try:
+        for result in perform_all([switch, CloseAction()], mouse, apps=apps):
+            if result.error is not None:
+                return _fail(result.error)
+    except (ActionError, OSError) as problem:
+        # The cause is the reason without "Action 1", which nobody typed.
+        return _fail(str(problem.__cause__ or problem))
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
+    except KeyboardInterrupt:
+        return _fail("Stopped")
+    print(f"Closed the window of {switch.app}")
     return 0
 
 
@@ -352,6 +427,13 @@ def _describe(action: Action, result: ActionResult) -> str:
         case TypeAction():
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
+        case OpenAction():
+            given = "" if action.with_ is None else f" with {shown(action.with_)}"
+            return f"Opened {action.app}{given}{f'. {result.note}' if result.note else ''}"
+        case SwitchAction():
+            return f"Switched to {action.app}"
+        case CloseAction():
+            return "Closed the window"
         case _:
             assert_never(action)
 
@@ -408,7 +490,7 @@ def _parser() -> argparse.ArgumentParser:
     add_model_options(
         run.add_argument_group("the AI model, for Actions that say what to find instead of x and y")
     )
-    app = sections.add_parser("app", help="see which Apps are on this PC")
+    app = sections.add_parser("app", help="see which Apps are on this PC, and use their windows")
     app_commands = app.add_subparsers(dest="command", required=True)
     listing = app_commands.add_parser("list", help="print the names of the Apps in the Start menu")
     listing.add_argument(
@@ -418,6 +500,58 @@ def _parser() -> argparse.ArgumentParser:
         default="",
         help="only list names that contain this; capitals do not matter",
     )
+    opening = app_commands.add_parser(
+        "open",
+        help="start an App in a new window, and wait until it can be used",
+        description="In a file for `run`, the Actions after an Open are carried out in its window. "
+        "An App that allows only one window gives that one.",
+        epilog=SAVED_FIRST,
+    )
+    opening.add_argument(
+        "app",
+        metavar="APP",
+        help="its name in the Start menu, or its location if several Apps have that name",
+    )
+    opening.add_argument(
+        "--profile", metavar="NAME", help="for Chrome and Edge: a profile, as the browser shows it"
+    )
+    opening.add_argument(
+        "--with",
+        dest="with_",
+        metavar="VALUE",
+        help="what to open in it: a web address, or the full path of a file; in quotes",
+    )
+    opening.add_argument(
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        help="how long to wait for the window before giving up "
+        f"(default: {AppsSettings().open_timeout_s:g})",
+    )
+    _add_size_option(opening)
+    switching = app_commands.add_parser(
+        "switch",
+        help="bring a window that is already open to the front",
+        description="In a file for `run`, the Actions after a Switch are carried out in its window.",
+    )
+    closing = app_commands.add_parser(
+        "close",
+        help="close a window that is open, as its X button does",
+        description="Only that window closes, and never by force. If the App asks something, such "
+        "as whether to save changes, the question is left for you.",
+    )
+    for command in (switching, closing):
+        command.add_argument(
+            "app",
+            metavar="APP",
+            help="its name in the Start menu, or its location if several Apps have that name",
+        )
+        command.add_argument(
+            "--title",
+            metavar="TEXT",
+            help="part of the window's title, to choose between several; capitals do not matter",
+        )
+    _add_size_option(switching)
     settings = sections.add_parser(
         "settings", help="keep your own settings, so that they need not be typed each time"
     )
@@ -566,7 +700,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     model = sections.add_parser("model", help="try the AI model that looks at the screen")
-    asking = model.add_subparsers(dest="command", required=True).add_parser(
+    commands = model.add_subparsers(dest="command", required=True)
+    asking = commands.add_parser(
         "ask",
         help="ask the model where something is, and print the numbers it answers",
         description="Prints the model's own numbers, which are not a position for the mouse yet. "
@@ -589,6 +724,24 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
     add_model_options(asking)
     asking.add_argument(
         "--json", action="store_true", help="print everything about the answer, for programs"
+    )
+    add_compare_commands(commands)
+
+
+def _size(text: str) -> Size:
+    try:
+        return read_size(text)
+    except ValueError as problem:
+        raise argparse.ArgumentTypeError(str(problem)) from None
+
+
+def _add_size_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--size",
+        type=_size,
+        metavar="SIZE",
+        help="maximised, or a width and height in physical pixels, such as 1280x800; without it "
+        "the window stays as it is",
     )
 
 

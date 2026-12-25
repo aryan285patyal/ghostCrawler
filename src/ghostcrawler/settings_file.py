@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from ghostcrawler.settings import KeyboardSettings, MouseSettings
+from ghostcrawler.settings import AppsSettings, KeyboardSettings, MouseSettings
 from ghostcrawler.validation import explain, plain_message
 
 
@@ -31,6 +31,7 @@ class SettingsFile(BaseModel):
 
     mouse: MouseSettings = MouseSettings()
     keyboard: KeyboardSettings = KeyboardSettings()
+    apps: AppsSettings = AppsSettings()
 
 
 def settings_path() -> Path:
@@ -58,6 +59,11 @@ def load_settings() -> MouseSettings:
 def load_keyboard_settings() -> KeyboardSettings:
     """`load_settings` for the keyboard."""
     return read_settings().keyboard
+
+
+def load_apps_settings() -> AppsSettings:
+    """`load_settings` for Apps."""
+    return read_settings().apps
 
 
 def list_settings(settings: SettingsFile | None = None) -> list[ShownSetting]:

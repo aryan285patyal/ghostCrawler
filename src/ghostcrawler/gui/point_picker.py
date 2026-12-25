@@ -15,9 +15,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ghostcrawler.action_error import ActionError
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.gui.image_display import ImageDisplay
-from ghostcrawler.gui.shared import WindowControl, numbered_monitors
+from ghostcrawler.gui.shared import ListedAction, PickedPoint, WindowControl, numbered_monitors
+from ghostcrawler.gui.window_fit import open_within_screen
+from ghostcrawler.gui.window_of_app import MeasuredWindow, look_for_window
 from ghostcrawler.screen import Screen, ScreenError, Screenshot
 
 HINT = "Click the point you want. For an exact pixel, zoom in first, also with Ctrl and the wheel"
@@ -30,16 +34,40 @@ class ScreenshotPointPicker:
     """
 
     def __init__(
-        self, screen: Screen, capture: Callable[[int], Screenshot], window: WindowControl
+        self,
+        screen: Screen,
+        capture: Callable[[int], Screenshot],
+        window: WindowControl,
+        apps: AppsBackend,
     ) -> None:
         self._screen = screen
+        self._apps = apps
         self._capture = capture
         self._window = window
         self._last: Area | None = None
 
     def pick(self) -> Point | None:
+        return self._pick(None)
+
+    def pick_below(self, above: ListedAction) -> PickedPoint | None:
         parent = self._window.dialog_parent
-        window = _PickerWindow(self._screen, self._capture, parent)
+        try:
+            measured = look_for_window(above, self._apps, parent)
+            point = self._pick(measured) if measured else None
+        except ActionError as problem:
+            if not _wants_desktop(parent, str(problem)):
+                return None
+            point = self._pick(None)
+            return PickedPoint(point, in_window=False) if point else None
+        return PickedPoint(point, in_window=True) if point else None
+
+    def _pick(self, measured: MeasuredWindow | None) -> Point | None:
+        """Counted from the measured window if there is one.
+
+        Raises ActionError if that is not to be seen when the first screenshot is taken.
+        """
+        parent = self._window.dialog_parent
+        window = _PickerWindow(self._screen, self._capture, parent, measured)
         try:
             try:
                 window.open_on(self._last)
@@ -67,11 +95,19 @@ class _PickerWindow(QDialog):
     """It went away for good, whatever closed it, and not only for a capture."""
 
     def __init__(
-        self, screen: Screen, capture: Callable[[int], Screenshot], parent: QWidget
+        self,
+        screen: Screen,
+        capture: Callable[[int], Screenshot],
+        parent: QWidget,
+        measured: MeasuredWindow | None,
     ) -> None:
         super().__init__(parent)
         self.picked: tuple[Area, Point] | None = None
-        """The point the user picked, and the monitor it is on."""
+        """The monitor the user picked a point on, and that point."""
+        self._measured = measured
+        """The window to count points from. None counts them from the primary monitor."""
+        self._measured_area: Area | None = None
+        """Where that window is on the screenshot that is shown."""
         self._screen = screen
         self._capture = capture
         self._capturing = False
@@ -109,25 +145,31 @@ class _PickerWindow(QDialog):
         cancel.setFocus()  # Not the monitors, where an arrow key takes a screenshot.
         # As large as it can be at first, because the image is then shrunk the least.
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
-        self.resize(1000, 700)
+        open_within_screen(self, 1000, 700)
         self.setWindowState(Qt.WindowState.WindowMaximized)
         parent.installEventFilter(self)
 
     def open_on(self, area: Area | None) -> None:
         """Take the first screenshot, of the primary monitor if there is none at area now.
 
-        Raises ScreenError and OSError.
+        For a window to measure from, it is the monitor with the largest part of it.
+        Raises ScreenError and OSError, and ActionError if that window is not to be seen.
         """
         areas = numbered_monitors(self._screen)
         if not areas:
             raise ScreenError("There is no monitor")
+        if self._measured:
+            window = self._measured.area()
+            area = max(areas.values(), key=lambda each: _shared_pixels(each, window))
+            if not _shared_pixels(area, window):
+                raise ActionError(f'The window "{self._measured.title}" is on no monitor')
         self._take(area if area is not None and area in areas.values() else areas[1])
         self._list_monitors()
 
     def _change_monitor(self) -> None:
         try:
             self._take(self._areas[self._monitors.currentData()])
-        except (ScreenError, OSError) as failure:
+        except (ScreenError, OSError, ActionError) as failure:
             self._message.setText(str(failure))
         self._list_monitors()
 
@@ -144,9 +186,18 @@ class _PickerWindow(QDialog):
             self._capturing = False
         if area != screenshot.area:
             raise ScreenError("The monitors changed during the screenshot. Try again")
+        hint = HINT
+        if self._measured:
+            # Now, because it may have moved since the last time.
+            window = self._measured_area = self._measured.area()
+            hint = (
+                f'The point counts from the window "{self._measured.title}", which is outlined. '
+                "If another window covers it, cancel and bring it to the front first. " + HINT
+            )
+            self._display.show_boxes([_seen_from(area, window)])
         self._screenshot = screenshot
         self._display.show_image(screenshot.image)
-        self._message.setText(HINT)
+        self._message.setText(hint)
 
     def _list_monitors(self) -> None:
         """List them as they are now, with the one that is shown chosen."""
@@ -178,13 +229,28 @@ class _PickerWindow(QDialog):
 
     def _show_point(self) -> None:
         point = self._on_desktop(self._pixel) if self._pixel else None
-        self._point.setText(f"Under the pointer: {point or 'nothing'}")
+        where = str(point or "nothing")
+        if point and self._measured_area:
+            if point in self._measured_area:
+                where = f"{_counted_from(self._measured_area, point)} in the window"
+            else:
+                where = "outside the window"
+        self._point.setText(f"Under the pointer: {where}")
 
     def _pick(self, pixel: tuple[int, int]) -> None:
         point = self._on_desktop(pixel)
-        if point is not None and self._screenshot is not None:
-            self.picked = self._screenshot.area, point
-            self.accept()
+        if point is None or self._screenshot is None:
+            return
+        if self._measured and self._measured_area:
+            if point not in self._measured_area:
+                self._message.setText(
+                    f'{point} is outside the window "{self._measured.title}", which is at '
+                    f"{self._measured_area}. Click inside its outline"
+                )
+                return
+            point = _counted_from(self._measured_area, point)
+        self.picked = self._screenshot.area, point
+        self.accept()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         # The main window goes away without a capture when the GUI is closed. Windows itself, not
@@ -204,11 +270,49 @@ class _MonitorChoice(QComboBox):
         event.ignore()  # It is meant for the image, and each step would take a screenshot.
 
 
+def _counted_from(area: Area, point: Point) -> Point:
+    return Point(point.x - area.left, point.y - area.top)
+
+
+def _seen_from(monitor: Area, window: Area) -> Area:
+    """Where a window is on a monitor's image. Parts can be outside it."""
+    return Area(
+        window.left - monitor.left,
+        window.top - monitor.top,
+        window.right - monitor.left,
+        window.bottom - monitor.top,
+    )
+
+
+def _shared_pixels(one: Area, other: Area) -> int:
+    width = min(one.right, other.right) - max(one.left, other.left)
+    height = min(one.bottom, other.bottom) - max(one.top, other.top)
+    return max(width, 0) * max(height, 0)
+
+
 def _plain_label(name: str) -> QLabel:
     label = QLabel()
     label.setObjectName(name)
     label.setTextFormat(Qt.TextFormat.PlainText)
     return label
+
+
+def _wants_desktop(parent: QWidget, problem: str) -> bool:
+    """Tell why no point can be measured from a window, and ask what to do."""
+    box = QMessageBox(
+        QMessageBox.Icon.Question,
+        "Pick a point",
+        f"No point can be measured from the window. {problem}\n\n"
+        "Pick a point on the desktop instead?",
+        QMessageBox.StandardButton.Cancel,
+        parent,
+    )
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    desktop = box.addButton("Pick on the desktop", QMessageBox.ButtonRole.AcceptRole)
+    box.exec()
+    chosen = box.clickedButton() is desktop
+    box.deleteLater()
+    return chosen
 
 
 def _explain(parent: QWidget, failure: str) -> None:

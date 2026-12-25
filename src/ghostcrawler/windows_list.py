@@ -1,4 +1,4 @@
-"""The windows that are showing, through Win32."""
+"""The windows on this PC, through Win32."""
 
 import sys
 
@@ -14,6 +14,8 @@ from ghostcrawler.screen import ShownWindow
 
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
+WS_EX_TOOLWINDOW = 0x00000080
+GW_OWNER = 4
 DWMWA_EXTENDED_FRAME_BOUNDS = 9
 DWMWA_CLOAKED = 14
 
@@ -27,6 +29,8 @@ user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.IsWindowVisible.restype = wintypes.BOOL
 user32.IsIconic.argtypes = [wintypes.HWND]
 user32.IsIconic.restype = wintypes.BOOL
+user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetWindow.restype = wintypes.HWND
 user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetWindowLongW.restype = wintypes.LONG
 user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -45,11 +49,29 @@ dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
 
 def shown_windows() -> Sequence[ShownWindow]:
     """From the front to the back. The process must already use physical pixels."""
-    found: list[ShownWindow] = []
+    return [
+        ShownWindow(title_of(window), area)
+        for window in _all_windows()
+        if _is_showing(window) and (area := area_of(window))
+    ]
+
+
+def ordinary_windows() -> Sequence[int]:
+    """What a person would call windows, also minimised ones, from the front to the back."""
+    return [
+        window
+        for window in _all_windows()
+        if is_there(window)
+        and not user32.GetWindow(window, GW_OWNER)  # Which a dialog has.
+        and not user32.GetWindowLongW(window, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)
+    ]
+
+
+def _all_windows() -> Sequence[int]:
+    found: list[int] = []
 
     def record(window: int, _: int) -> bool:
-        if _is_showing(window) and (area := _area(window)):
-            found.append(ShownWindow(_title(window), area))
+        found.append(window)
         return True
 
     if not user32.EnumWindows(WNDENUMPROC(record), 0):
@@ -58,10 +80,15 @@ def shown_windows() -> Sequence[ShownWindow]:
 
 
 def _is_showing(window: int) -> bool:
-    if not user32.IsWindowVisible(window) or user32.IsIconic(window):
+    if not is_there(window) or user32.IsIconic(window):
         return False
     # Clicks go straight through these. They are overlays, such as a recorder's frame.
-    if user32.GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT:
+    return not user32.GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT
+
+
+def is_there(window: int) -> bool:
+    """Whether the user can see it or, if it is minimised, bring it back."""
+    if not user32.IsWindowVisible(window):
         return False
     # Windows counts apps that wait in the background or on another virtual desktop as visible.
     cloaked = wintypes.DWORD()
@@ -71,7 +98,7 @@ def _is_showing(window: int) -> bool:
     return not cloaked.value
 
 
-def _area(window: int) -> Area | None:
+def area_of(window: int) -> Area | None:
     """Where the window is, without the invisible border that Windows puts around it."""
     rect = wintypes.RECT()
     failed = dwmapi.DwmGetWindowAttribute(
@@ -82,7 +109,7 @@ def _area(window: int) -> Area | None:
     return Area(rect.left, rect.top, rect.right, rect.bottom)
 
 
-def _title(window: int) -> str:
+def title_of(window: int) -> str:
     title = ctypes.create_unicode_buffer(user32.GetWindowTextLengthW(window) + 1)
     user32.GetWindowTextW(window, title, len(title))
     # A title can hold half a character, which is not valid text.

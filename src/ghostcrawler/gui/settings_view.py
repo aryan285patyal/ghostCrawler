@@ -192,7 +192,7 @@ class SettingsView(QWidget):
             self._read(keep_changes=False)
 
     def _reset(self) -> None:
-        sections = " and ".join(section for section, _ in self._settings)
+        sections = ", ".join(section for section, _ in self._settings)
         question = f"This forgets every saved setting in every section: {sections}."
         if self._changes():
             question += " The changes that are not saved yet are lost as well."

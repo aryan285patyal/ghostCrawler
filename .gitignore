@@ -6,3 +6,5 @@ dist/
 .mypy_cache/
 preview.png
 screenshot.png
+# A test set for "ghostcrawler model compare", which can show private things.
+vision-tests/

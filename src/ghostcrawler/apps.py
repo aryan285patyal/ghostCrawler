@@ -118,9 +118,14 @@ class AppsBackend(Protocol):
         stays as it is."""
         ...
 
-    def resize(self, window: AppWindow, width: int, height: int) -> None:
-        """Ask for this size as it is seen, in physical pixels, with its top-left corner where it
-        is. That takes a moment, and its App may choose another size. Not for a maximised one."""
+    def room(self, window: AppWindow) -> Area:
+        """The part of its monitor that the taskbar leaves free. That is the monitor with most of
+        it, or the nearest one."""
+        ...
+
+    def place(self, window: AppWindow, area: Area) -> None:
+        """Ask for it to be seen here. That takes a moment, and its App may choose another size.
+        Not for a maximised one."""
         ...
 
     def has_more_rights(self, window: AppWindow) -> bool:
@@ -207,6 +212,8 @@ class FakeAppsBackend:
         self._closing: dict[FakeWindow, int] = {}
         self._before_maximised: dict[FakeWindow, Area] = {}
         self._sizing: dict[FakeWindow, tuple[int, Area]] = {}
+        self.monitor_room: Area = Area(-1920, 0, 1920, 1040)
+        """What the taskbar leaves free for every window."""
 
     def apps(self) -> Sequence[App]:
         return self._apps
@@ -306,12 +313,15 @@ class FakeAppsBackend:
             self._before_maximised[asked] = asked.area
             asked.maximised, asked.area = True, Area(0, 0, 1920, 1040)
 
-    def resize(self, window: AppWindow, width: int, height: int) -> None:
+    def room(self, window: AppWindow) -> Area:
+        return self.monitor_room
+
+    def place(self, window: AppWindow, area: Area) -> None:
         asked = self._at(window)
         assert not asked.maximised, "Windows would then take it for maximised at any size"
-        width, height = max(width, asked.smallest[0]), max(height, asked.smallest[1])
-        left, top = asked.area.left, asked.area.top
-        self._sizing[asked] = asked.sized_after, Area(left, top, left + width, top + height)
+        width, height = max(area.width, asked.smallest[0]), max(area.height, asked.smallest[1])
+        area = Area(area.left, area.top, area.left + width, area.top + height)
+        self._sizing[asked] = asked.sized_after, area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return self._at(window).administrator

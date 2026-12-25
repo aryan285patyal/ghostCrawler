@@ -271,7 +271,7 @@ def _carry_out(
         move = partial(_move, action.target, path, mouse, settings)
         if isinstance(action, MoveAction) and action.hold:
             if working.window:
-                check_press(action.target, working.window, working.apps)
+                check_press(action.target, working.window, working.apps, mouse)
             _while_pressed(action.hold, mouse, working, move)
         else:
             move()
@@ -306,7 +306,7 @@ def _while_pressed(
     """Do something with a button pressed, and release it however that ends."""
     mouse.check()
     if working.window:
-        check_press(mouse.position(), working.window, working.apps)
+        check_press(mouse.position(), working.window, working.apps, mouse)
     # Windows would keep the button down even after the program ends, so always release it.
     # Pressing is inside the try because Ctrl+C can arrive just after the press.
     try:

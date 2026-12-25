@@ -185,6 +185,23 @@ def test_nothing_is_pressed_if_windows_does_not_say_what_is_there(
     assert not desk.pressed
 
 
+@pytest.mark.parametrize("action", [CLICK, DRAG])
+def test_windows_may_need_a_moment_to_say_what_is_there(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, action: Action
+) -> None:
+    # As on a real PC, just after a window has come to the front.
+    behind = AtPoint('the window "Example page"')
+    late: list[AtPoint | None] = [behind, None, behind]
+    at_point = desk.apps.at_point
+    monkeypatch.setattr(
+        desk.apps, "at_point", lambda point: late.pop() if late else at_point(point)
+    )
+
+    _, result = desk.run(SWITCH, action)
+
+    assert result.error is None and desk.pressed and not late
+
+
 def test_a_move_that_presses_nothing_is_not_checked(desk: Desk) -> None:
     assert all(result.ok for result in desk.run(SWITCH, MoveAction(x=50, y=50, duration_s=0)))
 

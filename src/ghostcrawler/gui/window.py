@@ -23,6 +23,7 @@ from ghostcrawler.gui.runner import ActionRunner
 from ghostcrawler.gui.screenshot_view import ScreenshotView
 from ghostcrawler.gui.settings_view import SettingsView
 from ghostcrawler.gui.shared import ActionList, Guard, Shared, View, WindowControl
+from ghostcrawler.gui.window_fit import open_within_screen
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
 from ghostcrawler.screen import Screen, real_screen
 
@@ -112,7 +113,7 @@ class MainWindow(QMainWindow):
         """Whether it is only waiting for a run or the Bench to end before it closes."""
         guard.changed.connect(self._carry_on_closing)
         self.setWindowTitle("GhostCrawler")
-        self.resize(1000, 700)
+        open_within_screen(self, 1000, 700)
         self._views: list[View] = []
         self._sidebar = QListWidget()
         self._sidebar.setObjectName("sidebar")

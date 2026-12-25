@@ -20,6 +20,7 @@ from ghostcrawler.apps import AppsBackend
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.shared import ListedAction, PickedPoint, WindowControl, numbered_monitors
+from ghostcrawler.gui.window_fit import open_within_screen
 from ghostcrawler.gui.window_of_app import MeasuredWindow, look_for_window
 from ghostcrawler.screen import Screen, ScreenError, Screenshot
 
@@ -144,7 +145,7 @@ class _PickerWindow(QDialog):
         cancel.setFocus()  # Not the monitors, where an arrow key takes a screenshot.
         # As large as it can be at first, because the image is then shrunk the least.
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
-        self.resize(1000, 700)
+        open_within_screen(self, 1000, 700)
         self.setWindowState(Qt.WindowState.WindowMaximized)
         parent.installEventFilter(self)
 

@@ -30,7 +30,7 @@ class OneWindow:
         return 1
 
     def SetWindowPos(self, window: int, after: None, *place: int) -> int:
-        self.asked.append(place[2:4])
+        self.asked.append(place[:4])
         return 1
 
     def ShowWindowAsync(self, window: int, how: int) -> int:
@@ -45,12 +45,12 @@ def stand_in(monkeypatch: pytest.MonkeyPatch, style: int) -> OneWindow:
     return windows
 
 
-def test_the_invisible_border_is_added_to_the_size(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_invisible_border_is_added_around_the_place(monkeypatch: pytest.MonkeyPatch) -> None:
     windows = stand_in(monkeypatch, windows_sizing.WS_THICKFRAME)
 
-    windows_sizing.resize(1, 1280, 800)
+    windows_sizing.place(1, Area(50, 60, 1330, 860))
 
-    assert windows.asked == [(1304, 812)]
+    assert windows.asked == [(38, 60, 1304, 812)]
 
 
 def test_a_window_is_maximised(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,6 +67,6 @@ def test_a_window_that_the_user_could_not_size_is_left_alone(
     windows = stand_in(monkeypatch, 0)
 
     windows_sizing.maximise(1)
-    windows_sizing.resize(1, 1280, 800)
+    windows_sizing.place(1, Area(50, 60, 1330, 860))
 
     assert windows.asked == []

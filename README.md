@@ -47,6 +47,7 @@ flowchart LR
 | **Click and hold** | Left or right, in place, at a point, or held down for a whole Move to drag |
 | **Type** | Any text, emoji included, at a chosen speed. Stops if another window comes to the front |
 | **Take back control** | Press Esc or move the mouse, and everything stops and lets go |
+| **Work in one App** | Opens an App, or goes to a window that is already there, keeps to that window, and closes it |
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
@@ -58,7 +59,6 @@ flowchart LR
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
 - **Vision:** write [an Action file from what was found](https://github.com/aryan285patyal/ghostCrawler/issues/36), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
-- **Apps:** Actions that open, switch to and close an App are in, but still have to be [confirmed on real windows](https://github.com/aryan285patyal/ghostCrawler/issues/91).
 
 ### Still to come
 
@@ -91,6 +91,20 @@ The Settings view draws five sample paths, which change as you edit.
 <img src="docs/assets/gui-settings.png" width="100%" alt="The Settings view: mouse and keyboard settings on the left, five sample paths on the right.">
 
 </details>
+
+### It keeps to one window
+
+Say which App to work in, and GhostCrawler opens it, brings it back to the front before each Action, and closes it at the end:
+
+```yaml
+actions:
+  - {type: open, app: Notepad, size: {width: 1200, height: 800}}
+  - {type: click, from: window, x: 600, y: 400}
+  - {type: type, text: "Milk, eggs"}
+  - {type: close}
+```
+
+`from: window` measures the point from the window, so it still fits after the window has moved. If something else is in the way, nothing is pressed. Closing never throws away your work: here Notepad may ask whether to save, and that question is left for you. See [the guide](docs/guide.md#work-in-one-app).
 
 ### It proves what it did
 

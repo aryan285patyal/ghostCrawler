@@ -40,6 +40,13 @@ class Area:
             min(max(point.y, self.top), self.bottom - 1),
         )
 
+    def moved_into(self, room: "Area") -> "Area":
+        """This area, moved no further than it takes to be inside room. One that is too large for
+        that starts at room's top-left."""
+        left = max(room.left, min(self.left, room.right - self.width))
+        top = max(room.top, min(self.top, room.bottom - self.height))
+        return Area(left, top, left + self.width, top + self.height)
+
     def __str__(self) -> str:
         return f"{Point(self.left, self.top)} to {Point(self.right - 1, self.bottom - 1)}"
 

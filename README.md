@@ -1,6 +1,6 @@
 # GhostCrawler
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, take a screenshot of a monitor, and ask an AI model on your PC where something is in it.
+GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, take a screenshot of a monitor, and find things on it that you describe, using an AI model on your PC.
 
 ## Install
 
@@ -203,6 +203,41 @@ from ghostcrawler import MoveAction, capture, perform
 screenshot = capture(monitor=2)
 x, y = 120, 45  # a pixel of screenshot.image
 perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
+```
+
+### Find things on the screen
+
+Describe what to find, and get its position in desktop pixels, as the mouse uses them. This needs a model on your PC, as set up in the next section. Nothing is moved or clicked:
+
+```powershell
+uv run ghostcrawler find "the Search button" "the Sign in link"
+uv run ghostcrawler find "the Search button" --monitor 2
+```
+
+It takes one screenshot and looks for everything in it. For each answer, the model is then asked two more questions about a close-up: is this the right thing, and is the position really on it? An answer it does not confirm counts as not found, so it is more likely to miss something than to point at the wrong thing. It can still be wrong.
+
+Things that were not found are named, with what the model said, and the exit code is then 1.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--monitor` | which monitor to look at | 1, the primary one |
+| `--image` | look in an image file instead. Positions are then in pixels of the image, unless `--monitor` says which whole monitor it shows | |
+| `--full-size` | send the model the whole image instead of half the size, which is slower | off |
+| `--no-check` | skip the two extra questions, which is faster but lets mistakes through | off |
+| `--json` | print everything, for programs: also the time, the window at each position and the model's own answer | off |
+
+The options for choosing the model are the same as in the next section, from `--model` to `--allow-remote`.
+
+From Python, `find` returns the same as validated data:
+
+```python
+from ghostcrawler import find
+
+finding = find(["the Search button", "the Sign in link"])
+for sighting in finding.sightings:
+    print(sighting.description, sighting.desktop_position)
+for missing in finding.not_found:
+    print(missing.description, missing.reason)
 ```
 
 ### Ask a model where something is

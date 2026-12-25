@@ -1,0 +1,219 @@
+"""Finds described things in a screenshot or an image. It never touches the mouse."""
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict
+
+from ghostcrawler.geometry import Area, Point
+from ghostcrawler.model import ModelAnswer, ModelSettings, NoPositionError, ask, reply_to
+from ghostcrawler.reply import says_yes
+from ghostcrawler.screen import Screen, ShownWindow, area_of, capture, real_screen
+
+if TYPE_CHECKING:
+    # Not imported when running: loading Pillow would slow down every other command.
+    from PIL import Image
+
+CLOSE_UP = (600, 300)
+"""The size in pixels of the part of the image that an answer is checked on."""
+
+MIDDLE_QUESTION = (
+    "Is the thing at the very center of this image {description}? "
+    "Look only at what is at the center. Reply with only yes or no."
+)
+"""Notices the wrong thing, but not a near miss."""
+
+DOT_QUESTION = (
+    "Is the yellow dot with a black outline inside {description}? Answer yes only if the dot is "
+    "on the thing itself, not beside it. Reply with only yes or no."
+)
+"""Notices a near miss, but not always the wrong thing."""
+
+
+class FindError(Exception):
+    """Things could not be looked for as asked. The message is shown to the user."""
+
+
+class FindSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model: ModelSettings = ModelSettings()
+
+    full_size: bool = False
+    """Whether to send the model the whole image. Half the size is about three times faster."""
+
+    check: bool = True
+    """Whether to ask the model to confirm each answer, with two questions about a close-up."""
+
+
+class Sighting(BaseModel):
+    """Where a described thing was found in one image. It may not be there any more."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    description: str
+    image_position: Point
+    """The pixel of the image, counted from its top-left corner."""
+    desktop_position: Point | None
+    """The pixel of the desktop, which the mouse can use. None if the image's place is not known."""
+    monitor: Area | None
+    """The monitor that the image shows, if known."""
+    window: ShownWindow | None
+    """The front window at that position when the screenshot was taken. None for an image file."""
+    image_width: int
+    image_height: int
+    taken_at: AwareDatetime | None
+    """When the image was taken, if known."""
+    answer: ModelAnswer
+    """What the model answered, unconverted."""
+    checked: bool
+    """Whether the model confirmed its answer on a close-up."""
+
+
+class NotFound(BaseModel):
+    """A described thing that was looked for and not found."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    description: str
+    reason: str
+    reply: str
+    """What the model said that led to this."""
+
+
+class Finding(BaseModel):
+    """What came of one request. Both parts are in the order asked."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    sightings: tuple[Sighting, ...]
+    not_found: tuple[NotFound, ...]
+
+
+def find(
+    descriptions: Sequence[str],
+    *,
+    monitor: int | None = None,
+    image: "Image.Image | None" = None,
+    taken_at: datetime | None = None,
+    settings: FindSettings = FindSettings(),
+    screen: Screen | None = None,
+) -> Finding:
+    """Look for each described thing in one new screenshot, or in image.
+
+    The screenshot is of the primary monitor unless monitor is given. With an image, monitor says
+    which whole monitor it shows, and taken_at when that was.
+    Raises FindError if the request makes no sense, ModelError if the model does not reply, and
+    ScreenError or OSError as `capture` does.
+    """
+    if not descriptions or not all(description.strip() for description in descriptions):
+        raise FindError("Describe what to find")
+    area: Area | None = None
+    windows: Sequence[ShownWindow] = ()
+    if image is None:
+        screen = screen or real_screen()
+        screenshot = capture(1 if monitor is None else monitor, screen)
+        # Listed now, because finding takes long enough for them to change.
+        windows = screen.windows()
+        image, area, taken_at = screenshot.image, screenshot.area, datetime.now(UTC)
+    elif monitor is not None:
+        area = area_of(monitor, screen or real_screen())
+        if image.size != (area.width, area.height):
+            raise FindError(
+                f"The image is {image.width} by {image.height} pixels, but monitor {monitor} is "
+                f"{area.width} by {area.height}"
+            )
+    image = image.convert("RGB")
+    sent = image if settings.full_size else _half_size(image)
+    sightings: list[Sighting] = []
+    not_found: list[NotFound] = []
+
+    def give_up(description: str, reason: str, reply: str) -> None:
+        not_found.append(NotFound(description=description, reason=reason, reply=reply))
+
+    for description in descriptions:
+        try:
+            answer = ask(sent, description, settings.model)
+        except NoPositionError as nothing:
+            give_up(description, "The model gave no position", nothing.reply)
+            continue
+        place = _pixel(answer, image)
+        if place is None:
+            give_up(description, "The model pointed outside the image", answer.reply)
+            continue
+        doubt = _doubt(image, place, description, settings.model) if settings.check else None
+        if doubt is not None:
+            give_up(description, f"A closer look at {place} did not confirm it", doubt)
+            continue
+        on_desktop = Point(area.left + place.x, area.top + place.y) if area else None
+        sightings.append(
+            Sighting(
+                description=description,
+                image_position=place,
+                desktop_position=on_desktop,
+                monitor=area,
+                window=next((w for w in windows if on_desktop and on_desktop in w.area), None),
+                image_width=image.width,
+                image_height=image.height,
+                taken_at=taken_at,
+                answer=answer,
+                checked=settings.check,
+            )
+        )
+    return Finding(sightings=tuple(sightings), not_found=tuple(not_found))
+
+
+def _half_size(image: "Image.Image") -> "Image.Image":
+    from PIL import Image
+
+    size = (max(1, image.width // 2), max(1, image.height // 2))
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def _pixel(answer: ModelAnswer, image: "Image.Image") -> Point | None:
+    """The pixel of image that the model meant, though it may have been sent a smaller one."""
+    if answer.scale == "0-1000":
+        width, height = 1000, 1000
+    else:
+        width, height = answer.image_width, answer.image_height
+    if not (0 <= answer.x <= width and 0 <= answer.y <= height):
+        return None
+    # The far edge belongs to the last pixel.
+    return Point(
+        min(int(answer.x * image.width / width), image.width - 1),
+        min(int(answer.y * image.height / height), image.height - 1),
+    )
+
+
+def _doubt(
+    image: "Image.Image", place: Point, description: str, settings: ModelSettings
+) -> str | None:
+    """What the model said if it does not confirm that the described thing is at place."""
+    close_up = _close_up(image, place)
+    for question, picture in (MIDDLE_QUESTION, close_up), (DOT_QUESTION, _with_dot(close_up)):
+        reply = reply_to(picture, question.replace("{description}", description), settings)
+        if not says_yes(reply):
+            return reply
+    return None
+
+
+def _close_up(image: "Image.Image", place: Point) -> "Image.Image":
+    """The part of image with place exactly in its middle, and gray beyond the edges of image."""
+    from PIL import Image
+
+    width, height = CLOSE_UP
+    close_up = Image.new("RGB", CLOSE_UP, "gray")
+    close_up.paste(image, (width // 2 - place.x, height // 2 - place.y))
+    return close_up
+
+
+def _with_dot(close_up: "Image.Image") -> "Image.Image":
+    from PIL import ImageDraw
+
+    dotted = close_up.copy()
+    x, y = close_up.width // 2, close_up.height // 2
+    ImageDraw.Draw(dotted).ellipse(
+        (x - 8, y - 8, x + 8, y + 8), fill="#ffeb00", outline="black", width=3
+    )
+    return dotted

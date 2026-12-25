@@ -25,6 +25,14 @@ class Screenshot:
     """Where the image was on the desktop when it was taken."""
 
 
+@dataclass(frozen=True)
+class ShownWindow:
+    """A window that was showing on the desktop. Others may have covered part of it."""
+
+    title: str
+    area: Area
+
+
 class Screen(Protocol):
     """The monitors and what they show. Any method may raise OSError."""
 
@@ -34,12 +42,22 @@ class Screen(Protocol):
         """An image of exactly the pixels in area."""
         ...
 
+    def windows(self) -> Sequence[ShownWindow]:
+        """The windows that are showing, from the front to the back."""
+        ...
+
 
 class FakeScreen:
     """A desktop that always looks like the given image. Without monitors, it is all one."""
 
-    def __init__(self, desktop: "Image.Image", monitors: Sequence[Area] = ()) -> None:
+    def __init__(
+        self,
+        desktop: "Image.Image",
+        monitors: Sequence[Area] = (),
+        windows: Sequence[ShownWindow] = (),
+    ) -> None:
         self._desktop = desktop
+        self._windows = windows
         self._monitors = monitors or [Area(0, 0, desktop.width, desktop.height)]
 
     def monitors(self) -> Sequence[Area]:
@@ -47,6 +65,9 @@ class FakeScreen:
 
     def grab(self, area: Area) -> "Image.Image":
         return crop(self._desktop, surrounding(self._monitors), area)
+
+    def windows(self) -> Sequence[ShownWindow]:
+        return self._windows
 
 
 def capture(monitor: int = 1, screen: Screen | None = None) -> Screenshot:
@@ -56,6 +77,15 @@ def capture(monitor: int = 1, screen: Screen | None = None) -> Screenshot:
     Raises ScreenError if there is no such monitor or it changes meanwhile, and OSError if Windows refuses.
     """
     screen = screen or real_screen()
+    area = area_of(monitor, screen)
+    image = screen.grab(area)
+    if area not in screen.monitors():
+        raise ScreenError(f"Monitor {monitor} changed during the screenshot. Try again")
+    return Screenshot(image, area)
+
+
+def area_of(monitor: int, screen: Screen) -> Area:
+    """Where a monitor is on the desktop. Raises ScreenError if there is no such monitor."""
     monitors = dict(enumerate(_numbered(screen.monitors()), start=1))
     if monitor not in monitors:
         choices = (
@@ -63,11 +93,7 @@ def capture(monitor: int = 1, screen: Screen | None = None) -> Screenshot:
             for number, area in monitors.items()
         )
         raise ScreenError("\n".join([f"There is no monitor {monitor}. Choose from:", *choices]))
-    area = monitors[monitor]
-    image = screen.grab(area)
-    if area not in screen.monitors():
-        raise ScreenError(f"Monitor {monitor} changed during the screenshot. Try again")
-    return Screenshot(image, area)
+    return monitors[monitor]
 
 
 def real_screen() -> Screen:

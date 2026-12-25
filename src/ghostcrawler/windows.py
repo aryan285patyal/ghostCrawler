@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING
 
 from ghostcrawler.backend import StopCheck, pause
 from ghostcrawler.geometry import Area, Point, to_absolute
-from ghostcrawler.screen import crop
+from ghostcrawler.screen import ShownWindow, crop
 from ghostcrawler.settings import Button
+from ghostcrawler.windows_list import shown_windows
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -219,6 +220,9 @@ class WindowsScreen:
                 f"of {desktop.width} by {desktop.height}"
             )
         return crop(image, desktop, area)
+
+    def windows(self) -> Sequence[ShownWindow]:
+        return shown_windows()
 
 
 def _monitors() -> Sequence[Area]:

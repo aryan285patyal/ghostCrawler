@@ -311,7 +311,7 @@ uv run ghostcrawler model ask "the Search button" --image screenshot.png
 
 This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
 
-On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
+On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole 2560 by 1440 screenshot, nearly all of it reading the image. `find` sends half the size and took about 12 seconds for each thing, with its two extra questions. On battery it was about three times slower.
 
 | Option | Meaning | Default |
 |---|---|---|

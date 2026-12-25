@@ -36,7 +36,7 @@ class FakeModel:
     def __init__(self) -> None:
         self.positions: dict[str, str] = {}
         """What it replies when asked where each described thing is."""
-        self.checks: dict[str, str] = {"center": "yes", "dot": "yes"}
+        self.checks: dict[str, str] = {"very center": "yes", "dot": "yes"}
         """What it replies to a question with this word in it."""
         self.asked: list[tuple[str, Image.Image]] = []
         """Each question, with the image that came with it."""
@@ -106,7 +106,7 @@ def test_the_model_is_sent_half_the_size_unless_told_otherwise(
     find(["the Search button"], settings=model.settings, screen=screen)
     find(["the Search button"], settings=full_size, screen=screen)
 
-    sizes = [image.size for question, image in model.asked if "Find" in question]
+    sizes = [image.size for question, image in model.asked if "Output the center point" in question]
     assert sizes == [(500, 250), (1000, 500)]
 
 
@@ -181,7 +181,7 @@ def test_every_description_is_about_the_same_screenshot(model: FakeModel) -> Non
 
     find(list(model.positions), settings=model.settings, screen=changing)
 
-    sent = [image.getpixel((0, 0)) for question, image in model.asked if "Find" in question]
+    sent = [image.getpixel((0, 0)) for question, image in model.asked if "Output the center point" in question]
     assert sent == [(1, 0, 0), (1, 0, 0)]
 
 
@@ -233,7 +233,7 @@ def test_the_answer_is_in_the_middle_of_its_close_up_even_in_a_corner(model: Fak
     assert plain.getpixel((299, 149)) == (0, 0, 128)
 
 
-@pytest.mark.parametrize("check", ["center", "dot"])
+@pytest.mark.parametrize("check", ["very center", "dot"])
 @pytest.mark.parametrize("reply", [
         "no",
         "No, it is a yes-shaped logo",
@@ -262,7 +262,7 @@ def test_a_check_can_say_yes_in_different_ways(
     model: FakeModel, screen: FakeScreen, reply: str
 ) -> None:
     model.positions["the Search button"] = "[500, 500]"
-    model.checks = {"center": reply, "dot": reply}
+    model.checks = {"very center": reply, "dot": reply}
 
     assert find(["the Search button"], settings=model.settings, screen=screen).sightings
 

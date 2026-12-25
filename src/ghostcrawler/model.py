@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 AnswerScale = Literal["0-1000", "pixels"]
 """What a model's numbers mean: 0 to 1000 across the image, or pixels of the image it was sent."""
 
-PROMPT = """Find this in the image: {description}
-Reply with only the position of its middle as JSON, like {"x": number, "y": number}, where {scale}.
+# Qwen models were trained to answer like this. Asked for JSON, qwen3.5:9b missed more.
+PROMPT = """Output the center point of {description} as [x, y], where {scale}. \
 If it is not in the image, reply only: not found"""
 
 

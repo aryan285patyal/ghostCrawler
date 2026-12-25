@@ -9,6 +9,7 @@ from ghostcrawler import (
     ActionResult,
     App,
     Area,
+    AtPoint,
     ClickAction,
     FakeAppsBackend,
     FakeMouseBackend,
@@ -19,7 +20,6 @@ from ghostcrawler import (
     SwitchAction,
     perform_all,
 )
-from ghostcrawler.apps import AtPoint
 
 NOTES = App("Notes", id="notes", location=r"C:\Tools\notes.exe")
 BROWSER = App("Browser", id="browser", location=r"C:\Tools\browser.exe")
@@ -137,7 +137,7 @@ def test_a_dialog_of_another_window_of_the_same_app_cannot_be_pressed(desk: Desk
     assert not desk.pressed
 
 
-def when_moved(desk: Desk, happen: Callable[[], None]) -> FakeMouseBackend:
+def when_moved(happen: Callable[[], None]) -> FakeMouseBackend:
     class Watched(FakeMouseBackend):
         def move_to(self, target: Point) -> None:
             super().move_to(target)
@@ -148,7 +148,7 @@ def when_moved(desk: Desk, happen: Callable[[], None]) -> FakeMouseBackend:
 
 def test_a_window_that_comes_in_the_way_during_the_move_is_noticed(desk: Desk) -> None:
     covering = FakeWindow(BROWSER, "Message", area=COVERED, on_top=True)
-    desk.mouse = when_moved(desk, lambda: desk.apps.open.append(covering))
+    desk.mouse = when_moved(lambda: desk.apps.open.append(covering))
 
     _, click = desk.run(SWITCH, CLICK)
 
@@ -158,7 +158,7 @@ def test_a_window_that_comes_in_the_way_during_the_move_is_noticed(desk: Desk) -
 
 
 def test_a_window_that_is_gone_after_the_move_is_noticed(desk: Desk) -> None:
-    desk.mouse = when_moved(desk, lambda: setattr(desk.notes, "showing", False))
+    desk.mouse = when_moved(lambda: setattr(desk.notes, "showing", False))
 
     _, click = desk.run(SWITCH, CLICK)
 

@@ -180,7 +180,7 @@ def test_nothing_is_pressed_on_another_app_in_the_way(
     assert f'is the window "{second.title}"' in (results[1].error or "")
 
 
-def test_another_window_of_the_same_program_is_not_pressed(
+def test_another_window_of_the_same_app_is_not_pressed(
     windows: tuple[OwnWindow, OwnWindow],
 ) -> None:
     first, _ = windows

@@ -9,7 +9,7 @@ import ctypes
 from ctypes import wintypes
 
 from ghostcrawler.apps import AppWindow, AtPoint
-from ghostcrawler.geometry import Point
+from ghostcrawler.geometry import Area, Point
 from ghostcrawler.windows_list import GWL_EXSTYLE, WS_EX_TRANSPARENT, area_of, is_there, title_of
 from ghostcrawler.windows_of_apps import GA_ROOTOWNER, front_window
 
@@ -107,15 +107,15 @@ def _disabled_above(window: int, point: Point) -> int | None:
     passed = {window}  # The order can change meanwhile, and then this could go round for ever.
     above: int | None = user32.GetWindow(window, GW_HWNDPREV)
     while above and above not in passed:
-        if _is_disabled(above) and _covers(above, point):
+        if _swallows_presses(above) and _covers(above, point):
             return above
         passed.add(above)
         above = user32.GetWindow(above, GW_HWNDPREV)
     return None
 
 
-def _is_disabled(window: int) -> bool:
-    """Whether it can be seen, and takes presses but does nothing with them."""
+def _swallows_presses(window: int) -> bool:
+    """Whether it is a disabled window that takes presses, and does nothing with them."""
     if user32.IsWindowEnabled(window) or user32.IsIconic(window) or not is_there(window):
         return False
     style = user32.GetWindowLongW(window, GWL_EXSTYLE)
@@ -127,7 +127,7 @@ def _covers(window: int, point: Point) -> bool:
     rect = wintypes.RECT()
     if not user32.GetWindowRect(window, ctypes.byref(rect)):
         return False  # It has just closed.
-    return bool(rect.left <= point.x < rect.right and rect.top <= point.y < rect.bottom)
+    return point in Area(rect.left, rect.top, rect.right, rect.bottom)
 
 
 def _owner_of_menu(menu: int) -> int | None:

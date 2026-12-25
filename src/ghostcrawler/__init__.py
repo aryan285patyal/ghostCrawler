@@ -9,7 +9,7 @@ from ghostcrawler.actions import (
     TypeAction,
 )
 from ghostcrawler.app_names import list_apps
-from ghostcrawler.apps import App, AppsBackend, AppWindow, FakeAppsBackend, FakeWindow
+from ghostcrawler.apps import App, AppsBackend, AppWindow, AtPoint, FakeAppsBackend, FakeWindow
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
 from ghostcrawler.compare import ModelReport, compare
 from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
@@ -44,6 +44,7 @@ __all__ = [
     "AppWindow",
     "AppsBackend",
     "Area",
+    "AtPoint",
     "ClickAction",
     "FakeAppsBackend",
     "FakeKeyboardBackend",

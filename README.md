@@ -1,339 +1,179 @@
-# GhostCrawler
+<p align="center">
+  <img src="docs/assets/hero.svg" width="100%" alt="GhostCrawler: an AI that will use your Windows PC the way you do, by looking and clicking. A small ghost follows a curved path to a Search button and clicks it.">
+</p>
 
-GhostCrawler takes plain-English instructions and carries them out on a Windows PC by seeing the screen and driving the real mouse and keyboard. It is being built one section at a time. So far it can read and move the mouse pointer, click, hold a button, type text, take a screenshot of a monitor, and ask an AI model on your PC where something is in it.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-4a66d8" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Python-3.12-4a66d8" alt="Python 3.12">
+  <a href="https://github.com/aryan285patyal/ghostCrawler/issues/9"><img src="https://img.shields.io/badge/status-in%20development-e0a526" alt="Status: in development"></a>
+  <a href="https://github.com/aryan285patyal/ghostCrawler/issues?q=is%3Aissue+is%3Aclosed"><img src="https://img.shields.io/github/issues-closed/aryan285patyal/ghostCrawler?color=18794e" alt="Closed issues"></a>
+</p>
 
-## Install
+<p align="center">
+  <a href="#the-goal">The goal</a> ·
+  <a href="#progress">Progress</a> ·
+  <a href="#see-it-work">See it work</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/guide.md">Full guide</a>
+</p>
 
-You need Windows 10 (version 1703) or later and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches the right Python for you. In a clone of this repository:
+GhostCrawler is being built to take an instruction in plain English and carry it out on a Windows PC, by seeing the screen and driving the real mouse and keyboard. **Today it is the hands and the start of the eyes:** it moves, clicks, types, takes screenshots, and can ask an AI model on your own PC where something is. It can't follow a plain-English instruction yet.
 
-```powershell
-uv sync
+## The goal
+
+> "Open Chrome in my ASU profile, open my Workday, and give me the latest 10 jobs listed there."
+
+You say that once. Claude looks at the screen, works out the steps, carries them out, and hands back the ten jobs. The steps that worked are saved, so next time they replay with little or no AI. Claude is only called back when something on the screen has changed.
+
+## Progress
+
+```mermaid
+flowchart LR
+    A["Mouse"]:::done --> B["Keyboard"]:::doing --> C["Vision"]:::doing --> D["Checking"]:::todo --> E["Record and<br/>replay"]:::todo --> F["Claude<br/>connection"]:::todo
+    G["Window (GUI)"]:::done
+    classDef done fill:#18794e,stroke:#18794e,color:#fff
+    classDef doing fill:#e0a526,stroke:#e0a526,color:#1b2330
+    classDef todo fill:#5d6878,stroke:#5d6878,color:#fff
 ```
 
-To use it in a [window](#use-the-window) as well as from the terminal, add the GUI, which is a download of about 80 MB:
+<p align="center">🟢 built &nbsp;&nbsp; 🟡 partly built &nbsp;&nbsp; ⚪ not started</p>
+
+### Works now
+
+| | |
+|---|---|
+| **Move** | To any pixel on any monitor, over a time you choose, along a slightly curved and uneven path |
+| **Click and hold** | Left or right, in place, at a point, or held down for a whole Move to drag |
+| **Type** | Any text, emoji included, at a chosen speed. Stops if another window comes to the front |
+| **Take back control** | Press Esc or move the mouse, and everything stops and lets go |
+| **Action files** | List several Actions in YAML or JSON, and run them in order |
+| **Window** | Build, run and save lists of Actions without the command line |
+| **Screenshot** | Any monitor, at full resolution |
+| **Ask a model** | A vision model on your PC says where a described thing is. It is sometimes wrong, and doesn't move the mouse |
+| **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
+
+### Being built
+
+- **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
+- **Vision:** [find described things](https://github.com/aryan285patyal/ghostCrawler/issues/35) and turn them into [clicks](https://github.com/aryan285patyal/ghostCrawler/issues/36), [compare models](https://github.com/aryan285patyal/ghostCrawler/issues/38), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
+
+### Still to come
+
+- **Checking** that each Action did what was intended.
+- **Record and replay** of steps that worked.
+- **Claude connection:** an MCP server through which Claude uses all of the above. This is what makes plain-English instructions possible.
+
+The [Roadmap](https://github.com/aryan285patyal/ghostCrawler/issues/9) has the full list, in build order.
+
+## See it work
+
+### It moves like a hand, not a teleport
+
+The same Move four ways, in real time. The dots are equal steps of time, so they bunch up where the pointer is slow. All of them land on the exact pixel.
+
+<img src="docs/assets/moves.gif" width="100%" alt="Four pointers cross the screen together: one straight at constant speed, one that speeds up and slows down, one that also curves and wanders, and one that traces a circle on the way.">
+
+### Build a list and run it, without code
+
+Add Actions, fill in only what you care about, and press **Run all**. Fields left blank show in grey what will be used.
+
+<img src="docs/assets/gui.gif" width="100%" alt="The GhostCrawler window. A click, a typed text and a Move are added to a list, then run, and each is marked as done with the time it took.">
+
+<details>
+<summary><b>Tune the movement by eye</b></summary>
+<br>
+
+The Settings view draws five sample paths, which change as you edit.
+
+<img src="docs/assets/gui-settings.png" width="100%" alt="The Settings view: mouse and keyboard settings on the left, five sample paths on the right.">
+
+</details>
+
+### It proves what it did
+
+`ghostcrawler bench` opens a web page and works on it, while the page records what really arrived. This is a replay of a recorded run on a real PC, with the pauses shortened. The Bench has since gained checks for typing.
+
+<img src="docs/assets/bench.gif" width="100%" alt="A replay of a Bench run. The pointer moves between boxes, clicks and holds, and all ten checks pass.">
+
+### It is learning to see
+
+Four questions about the window above, asked once each of `qwen3.5:9b` running on the PC itself. Three answers were right. The fourth landed one row too high, on **Duplicate** instead of **Run all**.
+
+<img src="docs/assets/vision.png" width="100%" alt="The GhostCrawler window with four marked answers: Settings, Save as and Pick were hit, and Run all was missed by one row.">
+
+That miss is why finding, measuring and checking come before anything clicks by itself.
+
+## Try it
+
+You need Windows 10 (version 1703) or later, [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/), which fetches the right Python for you.
 
 ```powershell
+git clone https://github.com/aryan285patyal/ghostCrawler.git
+cd ghostCrawler
 uv sync --extra gui
 ```
 
-## Use
-
-Take the mouse back at any time while a command is using it or the keyboard:
-
-- **Press Esc,** whichever window is in front.
-- **Move the mouse yourself,** by more than a small knock.
-
-Either one stops it at once, releases any button it was holding, and ends a whole Action file, not just the current Action. The command says what stopped it, and its exit code is 3. If the program in front runs as administrator, Windows may hide Esc, so move the mouse instead.
-
-Moving the mouse only counts once the command has started to use it, so you can still move it during a `--wait-before`. In an Action file that is only before the first Action, but Esc always works. From Python, a Stop raises `MouseStopped`.
-
-Print where the pointer is now, as `X Y`. Hover over something first to find the coordinates to use for it:
+Watch the pointer trace a circle on its way across the screen:
 
 ```powershell
-uv run ghostcrawler mouse position
+uv run ghostcrawler mouse move 800 400 --figure circle --duration 3
 ```
 
-Move the pointer to a coordinate, along a slightly curved, slightly wandering path:
-
-```powershell
-uv run ghostcrawler mouse move 800 400
-```
-
-A Move takes 0.5 seconds unless you say otherwise. You can [save](#save-your-settings) another value for this and the other defaults below. `--duration 0` goes straight there:
-
-```powershell
-uv run ghostcrawler mouse move 800 400 --duration 1.5
-```
-
-The pointer speeds up from rest and slows down into the target, as a hand does. `--speed constant` keeps one speed throughout. Either way the Move takes the same time.
-
-Each Move follows a Curve that bows gently to one side, and Jitter makes it wander a little to either side of that Curve. Neither changes where the Move ends or how long it takes:
-
-| Option | Meaning | Default |
-|---|---|---|
-| `--curve` | how far the path typically bows to one side, as a fraction of its length; 0 turns it off | 0.03 |
-| `--jitter` | how far the path typically wanders, in pixels; 0 turns it off | 2 |
-| `--jitter-spacing` | distance between random offsets, in pixels; larger is a gentler wander, smaller is shakier | 40 |
-| `--seed` | any whole number from 0 up; the same one repeats the same path | different every time |
-
-To tune these by eye, save a picture of five sample paths, with a mark at every 5% of the time: the further apart the marks, the faster the pointer. The pointer doesn't move, and the picture is `preview.png` unless you choose another with `--output`. It doesn't know where your screen ends, so near an edge it can show wander that a real Move would keep on the screen, or a Figure on the side with no room:
-
-```powershell
-uv run ghostcrawler mouse preview 200 200 1200 600 --jitter 5 --jitter-spacing 80
-```
-
-A Move can trace a Figure part-way, then carry on to the target:
-
-```powershell
-uv run ghostcrawler mouse move 1200 500 --figure circle --duration 3
-```
-
-| Option | Meaning | Default |
-|---|---|---|
-| `--figure` | `circle`, `triangle`, `none`, or `random` for a different one each time | none |
-| `--figure-size` | how wide it is, in pixels | 100 |
-| `--figure-at` | how far along to trace it, from 0 to 1 | random, 0.2 to 0.8 |
-
-The Move still takes the same time, so the pointer moves faster to fit the Figure in. Give it a second or more to look right: a very quick Move cuts corners, and `--duration 0` skips the Figure. If there is no room for the Figure on one side of the path, it goes on the other. If there is none on either, a random place moves to where there is room, and otherwise the Move is refused and the pointer stays where it is. `mouse preview` shows Figures too, and with `--hold left` a drawing app draws them.
-
-Click where the pointer is, or move somewhere and click there:
-
-```powershell
-uv run ghostcrawler mouse click
-uv run ghostcrawler mouse click 800 400 --button right
-```
-
-`mouse click X Y` takes the same options as `mouse move`, and clicks only once the pointer has arrived. The button is `left` unless you choose `right`. `left` always means the main button, even if you have swapped them in Windows settings. The button stays down for 0.08 seconds, which `--click-hold` changes. From Python, use `ClickAction`.
-
-Keep a button pressed for a time, or for a whole Move to drag something or select text:
-
-```powershell
-uv run ghostcrawler mouse hold --button left --for 2
-uv run ghostcrawler mouse move 800 400 --hold left
-```
-
-The button is released when the time is up or the pointer has arrived, and also after an error, Esc, Ctrl+C, Ctrl+Break or closing the terminal. Only ending the program from Task Manager can leave it pressed; clicking that button yourself releases it. From Python, use `HoldAction` and `MoveAction(hold=...)`, or `press` and `release` on their own.
-
-`mouse move`, `mouse click` and `mouse hold` can also wait, for example to give you time to switch windows:
-
-```powershell
-uv run ghostcrawler mouse move 800 400 --wait-before 2 --wait-after 1
-```
-
-Waiting never lengthens the Move, Click or Hold itself, and nothing is pressed meanwhile.
-
-Windows blocks simulated input to programs running as administrator and doesn't report it: the command says it clicked, but nothing happens in that program. To control such a program, run the terminal as administrator too.
-
-Carry out several Actions in order from a file:
-
-```powershell
-uv run ghostcrawler run examples/moves.yaml
-```
-
-```yaml
-actions:
-  - type: move
-    x: 800
-    y: 400
-    duration_s: 1.5
-  - type: click
-    button: right
-  - type: hold
-    hold_s: 2
-```
-
-Each Action has a `type` and its own fields, and any that are left out use your saved settings, or the defaults:
-
-- `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
-- `click` can have `x` and `y`, `button` and `click_hold_s`.
-- `hold` needs `hold_s`, and can have `button`.
-- `type` needs `text`, and can have `words_per_minute`.
-- `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px`, `figure`, `figure_size_px`, `figure_at` and `seed`.
-- All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
-
-The whole file is checked before anything moves, and every mistake is listed with its Action's number and field. Only whether a Figure fits is left until its Move, because that depends on where the pointer is. If an Action fails while running, the ones after it are not carried out and the command exits with a non-zero code. `--check` only looks for mistakes. The file can also be JSON, `run -` reads it from another program, and `--json` prints each result as a line of JSON. From Python, use `for result in perform_all(actions):`, which carries out each Action as the loop reaches it.
-
-Coordinates are physical pixels, whatever the display scaling. `(0, 0)` is the top-left of the primary monitor, so monitors to its left or above have negative coordinates, such as `mouse move -100 200`. A point that is on no monitor is refused and the pointer stays where it is. A failed command prints the reason and exits with a non-zero code.
-
-The same Move from Python:
-
-```python
-from ghostcrawler import MoveAction, perform
-
-result = perform(MoveAction(x=800, y=400, duration_s=1.5))
-print(result.ok, result.start, result.end, result.duration_s, result.error)
-```
-
-Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
-
-### Use the window
+Then open the window, or let it test itself:
 
 ```powershell
 uv run ghostcrawler gui
+uv run ghostcrawler bench
 ```
 
-The list on the left of the window that opens switches between four Views:
+> [!IMPORTANT]
+> This drives your real mouse and keyboard. **Press Esc or move the mouse to stop it** at any time.
 
-- **Actions:** build a list of Actions with a form, open and save it as an Action file, and run it.
-- **Settings:** change your [saved settings](#save-your-settings), beside a live picture of the paths they give.
-- **Screenshot:** take a screenshot of a monitor, look at it, and save it if you want to keep it.
-- **Bench:** run the [Bench](#confirm-that-it-works) and see which checks passed.
+The [guide](docs/guide.md) covers every command and option, and [setting up a vision model](docs/guide.md#ask-a-model-where-something-is).
 
-To build a list, press **Add** and fill in the form. A field that you leave blank shows in grey what will be used instead. **Pick...** hides the window, takes a screenshot, and lets you click the point you want on it. Zoom in first for an exact pixel.
+## How it works
 
-**Run all** and **Run selected** minimise the window and count down, 3 seconds unless you change it, so that you can bring the right window to the front. The window comes back when the run ends, and shows how each Action went.
+Everything goes through one door. Whatever asks for an **Action**, it is checked the same way, carried out by the same function, and gives back a result.
 
-- **During the countdown,** Esc cancels the run. You can still move the mouse.
-- **During the run,** Esc or moving the mouse yourself stops it, as from the terminal. There is no Stop button, because reaching for it would already stop the run.
-- **Closing the window** during a run stops it first, and releases any button it was holding.
-
-Three things to know about saving an Action file:
-
-- **Comments are dropped.** You are asked first if the file you save over has any.
-- **JSON files can be opened, but are saved as YAML,** under a new name. The JSON file stays as it was.
-- **Text to type is saved as plain text,** so anyone who can open the file can read a password in it. The list of Actions shows only how many characters there are, and **Hide** also hides the text in the form.
-
-| Keys | What they do |
-|---|---|
-| Ctrl+N, Ctrl+O | start a new list, or open an Action file |
-| Ctrl+S, Ctrl+Shift+S | save, or save under another name |
-| Delete | remove the selected Action, while you are in the list |
-| Alt+Up, Alt+Down | move the selected Action, while you are in the list |
-| Ctrl+Tab | enter a tab in the text to type; Tab alone goes to the next field |
-| Ctrl and the mouse wheel | zoom a screenshot |
-
-### Type text
-
-Type into the window that is in front. That is usually the terminal you run it from, so give yourself time to click where the text should go:
-
-```powershell
-uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
+```mermaid
+flowchart LR
+    CLI["Command line"] --> P
+    GUI["Window"] --> P
+    File["Action file"] --> P
+    Py["Python"] --> P
+    AI["Claude and<br/>saved steps"] -. later .-> P
+    P["perform(action)"] --> M["Mouse"] --> W["Windows input"]
+    P --> K["Keyboard"] --> W
+    P --> R["ActionResult"]
 ```
 
-- **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
-- **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
-- **Another window coming to the front stops it,** so that the text does not go to the wrong place. If it appears at the very moment of a key press, that one character can still reach it.
-- **Your own typing does not stop it.** Letters you press meanwhile end up among its own. Only Esc and moving the mouse stop it.
-- **A text that starts with a dash** needs `--` just before it, after any options.
-- **Windows running as administrator ignore it,** and GhostCrawler cannot tell that they did.
-
-What was typed never appears in results or errors, only how many characters. The command itself stays in your terminal's history though, so pipe in anything private instead. The first line here keeps accents intact in older versions of PowerShell:
-
-```powershell
-$OutputEncoding = [System.Text.UTF8Encoding]::new()
-Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --wait-before 3
-```
-
-In an Action file, click the box and then type into it:
+So an Action file, for example, is just a list of the same Actions:
 
 ```yaml
 actions:
   - {type: click, x: 800, y: 400}
   - {type: type, text: "Hello"}
+  - {type: move, x: 1200, y: 300, duration_s: 1.5}
 ```
 
-Keep the quotes, because YAML gives some characters a meaning of their own. If a click opens something slowly, add `wait_before_s` to the typing, which goes to whichever window is in front when it starts.
-
-### Save your settings
-
-Keep the values you prefer, instead of typing them each time:
-
-```powershell
-uv run ghostcrawler settings set mouse.duration_s 0.8
-uv run ghostcrawler settings show
-uv run ghostcrawler settings reset
-```
-
-`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` and `keyboard` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them, and `keyboard_settings=load_keyboard_settings()` for typing.
-
-### Take a screenshot
-
-Save a picture of one whole monitor, with one pixel for each physical pixel of the screen:
-
-```powershell
-uv run ghostcrawler screen capture
-uv run ghostcrawler screen capture --monitor 2 --output left.png
-```
-
-Monitor 1 is the primary one, and the others follow from left to right. These can differ from the numbers in Windows settings; asking for a monitor that doesn't exist lists them. The picture is a PNG named `screenshot.png` unless you choose another file with `--output`, and it replaces any file already there. Screenshots can show private things, so be careful where you save and share them.
-
-From Python, `capture` also gives the `Area` of the desktop that the image covers, so a position in the image can be turned into one for the mouse:
+and from Python it is one call:
 
 ```python
-from ghostcrawler import MoveAction, capture, perform
+from ghostcrawler import MoveAction, perform
 
-screenshot = capture(monitor=2)
-x, y = 120, 45  # a pixel of screenshot.image
-perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
+result = perform(MoveAction(x=800, y=400, duration_s=1.5))
 ```
 
-### Ask a model where something is
+- **Real input.** It uses the same Windows input system as a physical mouse and keyboard, so programs need no plug-in or special support. Programs running as administrator ignore it unless GhostCrawler does too.
+- **Private by default.** The vision model runs on your PC, and a remote one is refused unless you allow it. Typed text never appears in results or errors.
+- **Safe to test.** Path planning is separate from Windows, and there is a fake mouse, keyboard and screen, so most tests touch nothing real.
 
-An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
+## Learn more
 
-1. Download a model. This one takes 5.6 GB, so it fits a graphics card with 8 GB of memory, such as a laptop RTX 4060. For a smaller card, use `qwen3.5:4b` and add `--model qwen3.5:4b` to each command:
-
-   ```powershell
-   ollama pull qwen3.5:9b
-   ```
-
-2. In the Ollama app's settings, raise the context length to at least 8k. The usual 4k is slightly too small for a screenshot of 2560 by 1600 pixels.
-
-3. Optionally, keep the model loaded, so that no answer waits about 15 seconds for it to load. Ollama otherwise unloads it after 5 minutes unused. It then holds its graphics card memory until Ollama quits, which matters if you also play games on that card. Run this, then quit Ollama from its tray icon and start it again:
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('OLLAMA_KEEP_ALIVE', '-1', 'User')
-   ```
-
-   `ollama ps` then shows `Forever` under `UNTIL`. To undo it, run the same with `$null` in place of `'-1'`.
-
-Then ask. Without `--image`, it takes a screenshot of the primary monitor, or of the one chosen with `--monitor`:
-
-```powershell
-uv run ghostcrawler model ask "the Search button"
-uv run ghostcrawler model ask "the Search button" --image screenshot.png
-```
-
-This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
-
-On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
-
-| Option | Meaning | Default |
-|---|---|---|
-| `--model` | which model to use | `qwen3.5:9b` |
-| `--address` | where the model server is listening; any OpenAI-compatible one works | `http://localhost:11434/v1` (Ollama) |
-| `--answer-scale` | what the model's numbers mean: `0-1000` or `pixels` | `0-1000` |
-| `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |
-| `--timeout` | how many seconds to wait; the first answer is slow, while the model loads | 120 |
-| `--allow-remote` | allow a model that is not on this PC, which will be sent the image | off |
-| `--json` | print everything about the answer, for programs | off |
-
-llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
-
-To use a model on another computer of yours, raise the context length there too. For Ollama on Linux, run `sudo systemctl edit ollama.service`, add these lines, and then run `sudo systemctl restart ollama`:
-
-```ini
-[Service]
-Environment="OLLAMA_CONTEXT_LENGTH=8192"
-```
-
-Then forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
-
-```powershell
-ssh -N -L 11435:localhost:11434 user@computer
-```
-
-Then, in another terminal:
-
-```powershell
-uv run ghostcrawler model ask "the Search button" --address http://localhost:11435/v1 --model qwen3.5:9b
-```
-
-Without a tunnel, an address on another computer is refused unless you add `--allow-remote`, because the image is sent there, and over plain `http` anyone on the network could see it.
-
-From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raises `NoPositionError`, which holds the model's reply, when the reply doesn't give exactly one position, and `ModelError` for any other problem.
-
-## Confirm that it works
-
-```powershell
-uv run ghostcrawler bench
-```
-
-This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard for about 40 seconds. The page goes full screen and GhostCrawler Moves, Clicks, Holds and Types on it, while the page records the pointer's trail, every button press and everything typed. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
-
-The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
-
-The page can only tell positions apart to about one of its own pixels, so at 225% scaling it confirms a landing to about 3 physical pixels. GhostCrawler itself checks for the exact pixel. The bench tests the monitor that the page is on.
-
-## Develop
-
-Programs that share one mouse between computers, such as Deskflow, Synergy or Mouse Without Borders, switch when the pointer reaches the edge of the screen. The tests go to every edge, so pause that sharing first. Otherwise the clicks and keys that follow go to the other computer.
-
-```powershell
-uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
-uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window and in the GUI
-uv run pytest -m real_keyboard  # Windows only, types into its own window and into the GUI, and moves the real pointer
-uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
-uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor
-uv run mypy
-```
+| | |
+|---|---|
+| [Guide](docs/guide.md) | Every command, option and setting |
+| [Vocabulary](CONTEXT.md) | What Action, Move, Sighting, Procedure and the rest mean here |
+| [Roadmap](https://github.com/aryan285patyal/ghostCrawler/issues/9) | What is next, and what is still undecided |
+| [Development](docs/guide.md#develop) | How to run the tests |

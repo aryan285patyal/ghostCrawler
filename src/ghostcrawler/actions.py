@@ -215,7 +215,7 @@ class OpenAction(AppAction):
     app: Annotated[str, Field(min_length=1)]
     """An App's name in the Start menu, or its location if several have that name."""
     size: Size | None = None
-    """"maximised", or a WindowSize. None leaves the window as it is."""
+    """The word maximised, or a WindowSize. None leaves the window as it is."""
     timeout_s: OpenTimeout | None = None
     """How long to wait for the window. None uses the setting open_timeout_s."""
 
@@ -229,7 +229,7 @@ class SwitchAction(AppAction):
     title: Annotated[str, Field(min_length=1)] | None = None
     """Any part of the window's title, to choose between several. Capitals do not matter."""
     size: Size | None = None
-    """"maximised", or a WindowSize. None leaves the window as it is."""
+    """The word maximised, or a WindowSize. None leaves the window as it is."""
 
 
 class CloseAction(AppAction):

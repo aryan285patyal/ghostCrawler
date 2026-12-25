@@ -6,7 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WrapValidator
 
-Pixels = Annotated[int, Field(ge=1, le=32767)]  # Windows has no larger windows.
+LARGEST = 32767
+"""Windows has no windows with more pixels across or down."""
+Pixels = Annotated[int, Field(ge=1, le=LARGEST)]
 
 
 class WindowSize(BaseModel):
@@ -25,7 +27,7 @@ def _in_one_message(value: object, check: Callable[[object], object]) -> object:
     except ValidationError:
         raise ValueError(
             "must be maximised, or a width and a height, each a whole number of pixels "
-            "from 1 to 32767"
+            f"from 1 to {LARGEST}"
         ) from None
 
 
@@ -46,5 +48,5 @@ def read_size(text: str) -> Size:
         except ValidationError:
             pass
     raise ValueError(
-        "must be maximised, or a width and height in pixels from 1 to 32767, such as 1280x800"
+        f"must be maximised, or a width and height in pixels from 1 to {LARGEST}, such as 1280x800"
     )

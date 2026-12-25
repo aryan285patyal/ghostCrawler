@@ -110,8 +110,8 @@ def test_a_size_that_is_not_reached_fails_with_the_real_one(desk: Desk) -> None:
     [result] = results  # The Click is not carried out.
     assert not result.ok
     assert result.error == (
-        'The window "Shopping list" did not become 300 by 800 pixels. It is 640 by 800 pixels, '
-        "and its App may not allow another size"
+        'The window "Shopping list" did not become 300 by 800 pixels. It is 640 by 800 pixels. '
+        "Its App or the scaling of the screen may not allow the size asked for"
     )
 
 

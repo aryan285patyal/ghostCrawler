@@ -193,7 +193,7 @@ def _send(image: "Image.Image", prompt: str, settings: ModelSettings) -> str:
     server = f"The model server at {settings.address}"
     try:
         try:
-            with _opener(settings.address).open(request, timeout=settings.timeout_s) as response:
+            with opener_for(settings.address).open(request, timeout=settings.timeout_s) as response:
                 answer = response.read()
         except urllib.error.HTTPError as refusal:
             with refusal:
@@ -235,7 +235,7 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _opener(address: str) -> urllib.request.OpenerDirector:
+def opener_for(address: str) -> urllib.request.OpenerDirector:
     handlers: list[urllib.request.BaseHandler] = [_NoRedirects()]
     if _is_this_pc(address):
         handlers.append(urllib.request.ProxyHandler({}))  # A proxy can be another computer.

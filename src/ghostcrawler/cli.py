@@ -23,6 +23,7 @@ from ghostcrawler.actions import (
 from ghostcrawler.app_names import list_apps
 from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.cli_compare import add_compare_commands, run_compare, run_mark
 from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
@@ -75,6 +76,10 @@ def main(
     if args.section == "find":
         return run_find(args, screen)
     if args.section == "model":
+        if args.command == "mark":
+            return run_mark(args.folder)
+        if args.command == "compare":
+            return run_compare(args)
         return _ask(args, screen)
     if args.command == "position":
         return _position(mouse)
@@ -566,7 +571,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     model = sections.add_parser("model", help="try the AI model that looks at the screen")
-    asking = model.add_subparsers(dest="command", required=True).add_parser(
+    commands = model.add_subparsers(dest="command", required=True)
+    asking = commands.add_parser(
         "ask",
         help="ask the model where something is, and print the numbers it answers",
         description="Prints the model's own numbers, which are not a position for the mouse yet. "
@@ -590,6 +596,7 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
     asking.add_argument(
         "--json", action="store_true", help="print everything about the answer, for programs"
     )
+    add_compare_commands(commands)
 
 
 def _add_button_option(command: argparse.ArgumentParser) -> None:

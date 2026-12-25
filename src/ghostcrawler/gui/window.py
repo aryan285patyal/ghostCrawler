@@ -43,14 +43,19 @@ def open_gui(
         screen or real_screen(),
         keyboard or real_keyboard(),
     )
-    app = QApplication.instance() or QApplication([])
-    assert isinstance(app, QApplication)
-    if app.style().name() == "windowsvista":
-        app.setStyle("Fusion")  # What Windows 10 gets by default has no dark mode.
+    app = application()
     # The main window is hidden during a screenshot, and closing another must not end it all.
     app.setQuitOnLastWindowClosed(False)
     with collected_in_main_thread():
         return _show_until_closed(app, mouse, keyboard, screen)
+
+
+def application() -> QApplication:
+    app = QApplication.instance() or QApplication([])
+    assert isinstance(app, QApplication)
+    if app.style().name() == "windowsvista":
+        app.setStyle("Fusion")  # What Windows 10 gets by default has no dark mode.
+    return app
 
 
 def _show_until_closed(

@@ -14,11 +14,13 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
-from ghostcrawler.apps import App, AppWindow, real_apps
+from ghostcrawler.apps import App, AppWindow, AtPoint, real_apps
 from ghostcrawler.backend import real_mouse
 from ghostcrawler import windows_of_apps, windows_opening
 from ghostcrawler.windows import INPUT, INPUT_MOUSE
+from ghostcrawler.geometry import Point
 from ghostcrawler.windows_apps import _com, location
+from ghostcrawler.windows_at_point import covered, name_of
 from ghostcrawler.windows_of_apps import WindowIds, belongs, put_in_front
 from ghostcrawler.windows_opening import SHELLEXECUTEINFOW, StartMenuItem, is_responding
 
@@ -98,12 +100,17 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
 
     # None is changed, and no title is shown if this fails.
     front = apps.front_window()
-    asked = [apps.is_minimised, apps.has_more_rights, apps.is_responding]
+    asked = [apps.is_minimised, apps.has_more_rights, apps.is_blocked, apps.is_responding]
     answers = [ask(front) for ask in asked] if front else []
     assert all(isinstance(each, bool) for each in answers)
+    if front and not apps.is_minimised(front):
+        area = apps.visible_area(front)
+        assert area.width > 0 and area.height > 0
     gone = AppWindow(id=0, title="None")
     assert not apps.is_showing(gone) and apps.has_more_rights(gone)
     assert not apps.is_minimised(gone) and not apps.is_responding(gone)
+    with pytest.raises(OSError, match="does not say where"):
+        apps.visible_area(gone)
     apps.windows(apps.apps()[0])
 
 
@@ -213,3 +220,56 @@ def test_a_window_that_is_busy_does_not_respond() -> None:
             assert answer.result()
     finally:
         user32.DestroyWindow(window)
+
+
+def test_what_is_at_every_part_of_the_screen_can_be_asked() -> None:
+    mouse, apps = real_mouse(), real_apps()
+
+    unnamed = 0  # Only a number, so that a failure shows no titles.
+    for monitor in mouse.monitors():
+        for x in range(monitor.left, monitor.right, 100):
+            for y in range(monitor.top, monitor.bottom, 100):
+                there = apps.at_point(Point(x, y))
+                unnamed += there is not None and not there.name
+
+    assert unnamed == 0
+    assert apps.at_point(Point(-100_000, -100_000)) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "title", "shown"),
+    [
+        ("Shell_TrayWnd", "", "the taskbar"),
+        ("Shell_SecondaryTrayWnd", "", "the taskbar"),
+        ("Progman", "Program Manager", "the desktop"),
+        ("#32768", "", "a menu"),
+        ("Example", "Shopping list", 'the window "Shopping list"'),
+        ("Example", "", "a window without a title"),
+    ],
+)
+def test_what_is_in_the_way_has_a_name(kind: str, title: str, shown: str) -> None:
+    assert name_of(kind, title) == shown
+
+
+MINE = AtPoint('the window "Mine"', AppWindow(1, "Mine"))
+MY_DIALOG = AtPoint('the window "Find"', AppWindow(1, "Mine"))
+OTHER = AtPoint('the window "Other"', AppWindow(2, "Other"))
+DESKTOP = AtPoint("the desktop")
+
+
+@pytest.mark.parametrize("disabled", [[], [MINE], [MINE, MY_DIALOG]])
+def test_a_disabled_window_above_its_own_dialog_changes_nothing(disabled: list[AtPoint]) -> None:
+    assert covered(MY_DIALOG, disabled) == MY_DIALOG
+
+
+@pytest.mark.parametrize(
+    ("there", "disabled"),
+    [(MINE, [OTHER]), (OTHER, [MINE]), (MINE, [MINE, OTHER]), (DESKTOP, [MINE]), (MINE, [DESKTOP])],
+)
+def test_a_disabled_window_above_another_one_belongs_to_neither(
+    there: AtPoint, disabled: list[AtPoint]
+) -> None:
+    found = covered(there, disabled)
+
+    assert found.window is None
+    assert disabled[-1].name in found.name and there.name in found.name

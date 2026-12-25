@@ -76,13 +76,13 @@ def bring_to_front(window: AppWindow, apps: AppsBackend, mouse: GuardedMouse) ->
         return
     if apps.is_minimised(window):
         apps.restore(window)
-        _wait_until(lambda: not apps.is_minimised(window), RESTORE_TIMEOUT_S, mouse)
+        wait_until(lambda: not apps.is_minimised(window), RESTORE_TIMEOUT_S, mouse)
     apps.bring_to_front(window)
-    if not _wait_until(lambda: is_in_front(window, apps), FRONT_TIMEOUT_S, mouse):
+    if not wait_until(lambda: is_in_front(window, apps), FRONT_TIMEOUT_S, mouse):
         raise ActionError(f'Windows did not bring the window "{window.title}" to the front')
 
 
-def _wait_until(happened: Callable[[], bool], timeout_s: float, mouse: GuardedMouse) -> bool:
+def wait_until(happened: Callable[[], bool], timeout_s: float, mouse: GuardedMouse) -> bool:
     """Whether it happened in time. A Stop ends the wait."""
     for _ in range(math.ceil(timeout_s / POLL_S)):
         if happened():

@@ -312,9 +312,9 @@ class ActionForm(QWidget):
         if self._item is None:
             return
         model = self._model
-        followed = _settings_followed(model)
+        fields, followed = _fields(model), _settings_followed(model)
         for name, control in self._controls.items():
-            info = model.model_fields[name]
+            info = fields[name]
             default = info.get_default(call_default_factory=True)
             if info.is_required():
                 grey = ""
@@ -486,10 +486,12 @@ def _models() -> dict[str, type[BaseModel]]:
 
 
 def _fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
-    """What can be filled in. A kind's own fields say the most, so inherited ones go last."""
+    """What can be filled in, by the names the Action format uses. A kind's own fields say the
+    most, so inherited ones go last."""
     own = model.__annotations__
-    fields = {name: info for name, info in model.model_fields.items() if name != "type"}
-    return dict(sorted(fields.items(), key=lambda field: field[0] not in own))
+    fields = [(name, info) for name, info in model.model_fields.items() if name != "type"]
+    fields.sort(key=lambda field: field[0] not in own)
+    return {info.alias or name: info for name, info in fields}
 
 
 def _settings_followed(model: type[BaseModel]) -> Sequence[type[BaseModel]]:

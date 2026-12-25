@@ -1,6 +1,7 @@
-"""Carries out the Actions that Windows is asked to do: Open, Switch, and later Close."""
+"""Carries out the Actions that Windows is asked to do: Open, Switch and Close."""
 
-from ghostcrawler.actions import AppAction, OpenAction, SwitchAction
+from ghostcrawler.actions import AppAction, CloseAction, OpenAction, SwitchAction
+from ghostcrawler.closing import close
 from ghostcrawler.opening import open_app
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.switching import switch
@@ -19,6 +20,8 @@ def carry_out_app_action(
             return open_app(action, working, mouse)
         case SwitchAction():
             switch(action, working, mouse)
+        case CloseAction():
+            close(working, mouse)
         case _:
             raise NotImplementedError(type(action).__name__)
     return None

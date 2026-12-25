@@ -15,8 +15,11 @@ from ctypes import wintypes
 from typing import NamedTuple
 from uuid import UUID
 
-from ghostcrawler.apps import App, AppWindow
-from ghostcrawler.windows_list import is_there, ordinary_windows, title_of
+from ghostcrawler.apps import App, AppWindow, AtPoint
+from ghostcrawler.geometry import Area, Point
+from ghostcrawler.windows_at_point import at_point
+from ghostcrawler.windows_closing import ask_to_close, is_blocked
+from ghostcrawler.windows_list import area_of, is_there, ordinary_windows, title_of
 from ghostcrawler.windows_of_apps import (
     PROPERTYKEY,
     belongs,
@@ -151,11 +154,20 @@ class WindowsAppsBackend:
         window = front_window()
         return AppWindow(window, title_of(window)) if window else None
 
+    def at_point(self, point: Point) -> AtPoint | None:
+        return at_point(point)
+
     def is_showing(self, window: AppWindow) -> bool:
         return is_there(window.id)
 
     def is_minimised(self, window: AppWindow) -> bool:
         return is_minimised(window.id)
+
+    def visible_area(self, window: AppWindow) -> Area:
+        area = area_of(window.id)
+        if not area:
+            raise OSError(f'Windows does not say where the window "{window.title}" is')
+        return area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return has_more_rights(window.id)
@@ -165,6 +177,12 @@ class WindowsAppsBackend:
 
     def bring_to_front(self, window: AppWindow) -> None:
         put_in_front(window.id)
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        return is_blocked(window.id)
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        ask_to_close(window.id)
 
 
 def location(app_id: str) -> str:

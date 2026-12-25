@@ -1,5 +1,5 @@
-"""Switches between real windows, and opens real Apps. Run on Windows, with your hands off the
-mouse and keyboard: uv run pytest -m real_apps
+"""Switches between real windows, closes them, and opens real Apps. Run on Windows, with your hands
+off the mouse and keyboard: uv run pytest -m real_apps
 
 Only windows that these tests opened are ever used. Those to switch between have a title that no
 other window has, and are each of a program of their own: this file. The Apps to open come with
@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Sequence
+from ctypes import wintypes
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -21,7 +23,9 @@ from ghostcrawler import (
     App,
     AppWindow,
     ClickAction,
+    CloseAction,
     OpenAction,
+    Point,
     SwitchAction,
     TypeAction,
     perform_all,
@@ -35,6 +39,7 @@ pytestmark = [
 
 if sys.platform == "win32":
     from ghostcrawler.windows_apps import WindowsAppsBackend
+    from ghostcrawler.windows_list import area_of
     from ghostcrawler.windows_of_apps import _program
 
     PYTHON = App("Python", id="python", location=_program(os.getpid()))
@@ -45,6 +50,7 @@ if sys.platform == "win32":
             return [PYTHON]
 
 
+OBJID_MENU = -3
 CLICK = ClickAction(x=450, y=350, duration_s=0)
 """In the middle of every window of these tests, which are all in the same place."""
 
@@ -69,8 +75,30 @@ class OwnWindow:
     def text(self) -> str:
         return self._ask("text").removesuffix("\n")
 
+    def move(self) -> None:
+        """300 pixels to the right and 150 down."""
+        self._ask("move")
+
+    def clicked(self) -> str:
+        """Where in the text box the last click was, as the window itself was told."""
+        return self._ask("clicked").removesuffix("\n")
+
     def minimise(self) -> None:
         self._ask("minimise")
+
+    def cover(self, what: str) -> None:
+        """Have something of this program in the middle and above everything: its "dialog",
+        "another" window, or the window "itself"."""
+        self._ask(what)
+
+    def menu(self) -> Point:
+        """The middle of the one menu in its menu bar."""
+        x, y = self._ask("menu").split()
+        return Point(int(x), int(y))
+
+    def ask_before_closing(self) -> None:
+        """Have it ask a question once it is asked to close, which nothing here answers."""
+        self._ask("question")
 
     def _ask(self, what: str) -> str:
         assert self._program.stdin and self._program.stdout
@@ -210,10 +238,143 @@ def test_an_app_that_allows_one_window_gives_it_again(closing: list[App]) -> Non
     assert second.ok and second.note
 
 
+def click(at: Point, **more: Any) -> ClickAction:
+    return ClickAction(x=at.x, y=at.y, duration_s=0, wait_before_s=0.5, **more)
+
+
+def test_nothing_is_pressed_on_another_app_in_the_way(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, second = windows
+    second.cover("itself")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert results[0].ok
+    assert f'is the window "{second.title}"' in (results[1].error or "")
+
+
+def test_another_window_of_the_same_app_is_not_pressed(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    first.cover("another")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert results[0].ok
+    assert 'is the window "GhostCrawler another"' in (results[1].error or "")
+    assert first.text() == ""
+
+
+def test_a_dialog_of_the_window_can_be_pressed(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, _ = windows
+    first.cover("dialog")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert [result.error for result in results] == [None, None]
+    assert first.text() == "dialog"
+
+
+def test_the_menus_of_the_window_can_be_pressed(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, _ = windows
+    bar, middle = first.menu(), Point(450, 350)
+    actions: list[Action] = [
+        first.switch(),
+        click(bar),
+        click(Point(bar.x, bar.y + 35)),
+        # This one is opened from a hidden window.
+        click(middle, button="right"),
+        click(Point(middle.x + 20, middle.y + 15)),
+    ]
+
+    results = list(perform_all(actions, apps=OwnApps()))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    assert first.text() == "menumenu"
+
+
+def test_the_invisible_edge_of_the_window_is_not_pressed(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    apps = OwnApps()
+    area = area_of(own(first, apps).id)
+    assert area
+
+    results = list(perform_all([first.switch(), click(Point(area.left - 3, 350))], apps=apps))
+
+    assert results[0].ok
+    assert "is the invisible edge of the window" in (results[1].error or "")
+
+
+def test_only_the_window_switched_to_closes(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, second = windows
+    apps = OwnApps()
+    actions: list[Action] = [
+        first.switch(),
+        CLICK,
+        TypeAction(text="one", words_per_minute=600),
+        CloseAction(),
+        second.switch(),
+        CLICK,
+        TypeAction(text="two", words_per_minute=600),
+    ]
+
+    results = list(perform_all(actions, apps=apps))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    titles = [each.title for each in apps.windows(PYTHON)]
+    assert first.title not in titles and second.title in titles
+    assert second.text() == "two"
+
+
+def test_a_window_that_asks_something_stays_with_its_question(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, second = windows
+    first.ask_before_closing()
+    apps = OwnApps()
+
+    switched, closed = perform_all([first.switch(), CloseAction()], apps=apps)
+
+    assert switched.ok and "may be asking something" in (closed.error or "")
+    window = own(first, apps)
+    assert apps.is_showing(window) and apps.is_blocked(window)
+    assert not apps.is_blocked(own(second, apps))
+
+    # Asking again must not close it with its question.
+    _, again = perform_all([first.switch(), CloseAction()], apps=apps)
+    assert "has a dialog open" in (again.error or "")
+    assert apps.is_showing(window)
+
+
+@pytest.mark.parametrize("minimised", [False, True])
+def test_a_point_measured_from_the_window_hits_the_same_spot_after_it_has_moved(
+    windows: tuple[OwnWindow, OwnWindow], minimised: bool
+) -> None:
+    first, _ = windows
+    click = ClickAction(from_="window", x=250, y=150, duration_s=0)
+    results = perform_all([first.switch(), click, click], apps=OwnApps())
+    assert next(results).ok
+
+    before, spot = next(results), first.clicked()
+    first.move()
+    if minimised:
+        first.minimise()
+    after = next(results)
+
+    assert (before.error, after.error) == (None, None)
+    assert before.end and after.end == Point(before.end.x + 300, before.end.y + 150)
+    assert spot and first.clicked() == spot
+
+
 def _show_a_window(title: str) -> None:
     """What this file does as a program: open a text box, and answer what is asked about it."""
     import threading
     import tkinter
+    from tkinter import messagebox
 
     real_mouse()
     root = tkinter.Tk()
@@ -222,12 +383,61 @@ def _show_a_window(title: str) -> None:
     box = tkinter.Text(root)
     box.pack(fill="both", expand=True)
     box.focus_set()
+    bar, menu, popup = (tkinter.Menu(root, tearoff=False) for _ in range(3))
+    for each in (menu, popup):
+        each.add_command(label="Write something", command=lambda: box.insert("end", "menu"))
+    bar.add_cascade(label="Menu", menu=menu)
+    root.config(menu=bar)
+    box.bind("<Button-3>", lambda event: popup.tk_popup(event.x_root, event.y_root))
+
+    def cover(what: str) -> None:
+        window = tkinter.Toplevel(root)
+        window.title(f"GhostCrawler {what}")
+        window.geometry("200x150+350+275")
+        window.attributes("-topmost", True)
+        if what == "dialog":
+            window.transient(root)
+        press = tkinter.Button(window, command=lambda: box.insert("end", what))
+        press.pack(fill="both", expand=True)
+
+    def middle_of_menu() -> str:
+        # The size, where the bar or its item is, and more that is not needed.
+        info = (wintypes.DWORD * 12)(48)
+        frame = wintypes.HWND(int(root.frame(), 16))
+        assert ctypes.windll.user32.GetMenuBarInfo(frame, OBJID_MENU, 1, info)
+        left, top, right, bottom = info[1:5]
+        return f"{(left + right) // 2} {(top + bottom) // 2}"
+    clicked = ""
+
+    def note(click: "tkinter.Event[tkinter.Text]") -> None:
+        nonlocal clicked
+        clicked = f"{click.x} {click.y}"
+
+    box.bind("<Button-1>", note)
+
+    def question() -> None:
+        messagebox.askyesnocancel("Question", "Save the changes?", parent=root)
 
     def answer(asked: str) -> None:
+        nonlocal clicked
         if asked == "minimise":
             root.iconify()
+        elif asked == "itself":
+            root.attributes("-topmost", True)
+        elif asked in ("dialog", "another"):
+            cover(asked)
+        elif asked == "question":
+            root.protocol("WM_DELETE_WINDOW", question)
+        elif asked == "move":
+            root.geometry("+500+350")
+            clicked = ""
         root.update()
-        print(box.get("1.0", "end-1c").replace("\n", " ") if asked == "text" else "", flush=True)
+        said = middle_of_menu() if asked == "menu" else ""
+        if asked == "text":
+            said = box.get("1.0", "end-1c").replace("\n", " ")
+        elif asked == "clicked":
+            said = clicked
+        print(said, flush=True)
 
     def listen() -> None:
         for line in sys.stdin:

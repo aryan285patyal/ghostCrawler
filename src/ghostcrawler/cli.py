@@ -15,6 +15,7 @@ from ghostcrawler.actions import (
     Action,
     ActionResult,
     ClickAction,
+    CloseAction,
     HoldAction,
     MoveAction,
     OpenAction,
@@ -92,6 +93,8 @@ def main(
         if args.section == "app" and args.command == "open":
             opening = OpenAction(app=args.app, timeout_s=args.timeout)
             return _perform(opening, mouse, apps=apps)
+        if args.section == "app" and args.command == "close":
+            return _close(SwitchAction(app=args.app, title=args.title), mouse, apps)
         if args.section == "app":
             return _perform(SwitchAction(app=args.app, title=args.title), mouse, apps=apps)
         if args.section == "keyboard":
@@ -380,6 +383,23 @@ def _perform(
     return 0
 
 
+def _close(switch: SwitchAction, mouse: MouseBackend | None, apps: AppsBackend | None) -> int:
+    """Close the window that a Switch goes to."""
+    try:
+        for result in perform_all([switch, CloseAction()], mouse, apps=apps):
+            if result.error is not None:
+                return _fail(result.error)
+    except (ActionError, OSError) as problem:
+        # The cause is the reason without "Action 1", which nobody typed.
+        return _fail(str(problem.__cause__ or problem))
+    except MouseStopped as stop:
+        return _stopped(f"Stopped: {stop}")
+    except KeyboardInterrupt:
+        return _fail("Stopped")
+    print(f"Closed the window of {switch.app}")
+    return 0
+
+
 def _describe(action: Action, result: ActionResult) -> str:
     match action:
         case MoveAction():
@@ -396,6 +416,8 @@ def _describe(action: Action, result: ActionResult) -> str:
             return f"Opened {action.app}{f'. {result.note}' if result.note else ''}"
         case SwitchAction():
             return f"Switched to {action.app}"
+        case CloseAction():
+            return "Closed the window"
         case _:
             assert_never(action)
 
@@ -486,16 +508,23 @@ def _parser() -> argparse.ArgumentParser:
         help="bring a window that is already open to the front",
         description="In a file for `run`, the Actions after a Switch are carried out in its window.",
     )
-    switching.add_argument(
-        "app",
-        metavar="APP",
-        help="its name in the Start menu, or its location if several Apps have that name",
+    closing = app_commands.add_parser(
+        "close",
+        help="close a window that is open, as its X button does",
+        description="Only that window closes, and never by force. If the App asks something, such "
+        "as whether to save changes, the question is left for you.",
     )
-    switching.add_argument(
-        "--title",
-        metavar="TEXT",
-        help="part of the window's title, to choose between several; capitals do not matter",
-    )
+    for command in (switching, closing):
+        command.add_argument(
+            "app",
+            metavar="APP",
+            help="its name in the Start menu, or its location if several Apps have that name",
+        )
+        command.add_argument(
+            "--title",
+            metavar="TEXT",
+            help="part of the window's title, to choose between several; capitals do not matter",
+        )
     settings = sections.add_parser(
         "settings", help="keep your own settings, so that they need not be typed each time"
     )

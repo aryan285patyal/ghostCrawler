@@ -172,8 +172,9 @@ def perform_all(
     """Carry out Actions in order, giving each result as it comes and stopping at a failure.
 
     Loop over it: each Action is carried out only when its result is asked for.
-    Every target and App is checked first, so that one that is on no monitor, or an App that is
-    unknown, cannot leave the Actions half done: it raises ActionError before anything moves.
+    Every target and App and the order are checked first, so that a target on no monitor, an App
+    that is unknown, or a Close in an impossible place cannot leave the Actions half done: it
+    raises ActionError before anything moves.
     Raises OSError without a mouse. The window of an Open or Switch is the one that the Actions
     after it are carried out in, and is brought to the front again before each.
     Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been

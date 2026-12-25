@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from ghostcrawler.geometry import Area, Point
+
 
 @dataclass(frozen=True)
 class App:
@@ -25,6 +27,17 @@ class AppWindow:
     """Stays the same for as long as the window is open."""
     title: str
     """What it was when Windows was asked."""
+
+
+@dataclass(frozen=True)
+class AtPoint:
+    """What a button would be pressed on at a point."""
+
+    name: str
+    """To show to the user, such as "the taskbar", or a window with its title."""
+    window: AppWindow | None = None
+    """The ordinary window that it is, or that it is a dialog or menu of. None if there is none,
+    or if Windows does not say which."""
 
 
 class AppsBackend(Protocol):
@@ -60,11 +73,20 @@ class AppsBackend(Protocol):
         """
         ...
 
+    def at_point(self, point: Point) -> AtPoint | None:
+        """What a button pressed at this point would go to. None if Windows will not say."""
+        ...
+
     def is_showing(self, window: AppWindow) -> bool:
         """Whether it is still there. A minimised one is."""
         ...
 
     def is_minimised(self, window: AppWindow) -> bool: ...
+
+    def visible_area(self, window: AppWindow) -> Area:
+        """Where it is seen on the desktop, in physical pixels, without the invisible border that
+        Windows adds. Parts can be off every monitor. Means nothing while it is minimised."""
+        ...
 
     def has_more_rights(self, window: AppWindow) -> bool:
         """Whether its App runs as administrator and this program does not. Also if Windows
@@ -77,6 +99,15 @@ class AppsBackend(Protocol):
 
     def bring_to_front(self, window: AppWindow) -> None:
         """Ask for it to be in front. It may come slightly later, or not at all."""
+        ...
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        """Whether it cannot be used until a dialog of its own is answered."""
+        ...
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        """Ask it to close, as its X button does. That takes a moment, and it may ask something
+        and stay."""
         ...
 
 
@@ -96,8 +127,16 @@ class FakeWindow:
     """How often it can be asked what is in front before it has come."""
     responds_after: int | None = 0
     """How often it can be asked before it responds. None if it never does."""
+    closes_after: int = 0
+    """How often it can be asked whether it is showing before it has closed."""
+    asks_before_closing: bool = False
+    """Whether it opens a dialog and stays when it is asked to close."""
     belongs_to: "FakeWindow | None" = None
-    """The window that this is a dialog of."""
+    """The window that this is a dialog or menu of."""
+    area: Area = Area(0, 0, 1920, 1080)
+    """Where it is seen. Change it to move the window."""
+    on_top: bool = False
+    """Whether it is above the others even when it is not in front, as the taskbar is."""
 
 
 class FakeAppsBackend:
@@ -119,6 +158,7 @@ class FakeAppsBackend:
         """Set it to make another window come to the front."""
         self._coming: FakeWindow | None = None
         self._wait = 0
+        self._closing: dict[FakeWindow, int] = {}
 
     def apps(self) -> Sequence[App]:
         return self._apps
@@ -162,11 +202,36 @@ class FakeAppsBackend:
                 self.front, self._coming = self._coming, None
         return self._seen(self.front.belongs_to or self.front) if self.front else None
 
+    def at_point(self, point: Point) -> AtPoint | None:
+        for each in sorted(self.open, key=self._depth):
+            if each.showing and not each.minimised and point in each.area:
+                return AtPoint(f'the window "{each.title}"', self._seen(each.belongs_to or each))
+        return AtPoint("the desktop")
+
+    def _depth(self, window: FakeWindow) -> int:
+        """Lower for what is above. Its own dialogs are above the window in front."""
+        if window.on_top:
+            return 0
+        if self.front and window.belongs_to is self.front:
+            return 1
+        return 2 if window is self.front else 3
+
     def is_showing(self, window: AppWindow) -> bool:
-        return self._at(window).showing
+        asked = self._at(window)
+        if asked in self._closing:
+            if self._closing[asked]:
+                self._closing[asked] -= 1
+            else:
+                del self._closing[asked]
+                asked.showing = False
+                self.front = next((each for each in self.open if each.showing), None)
+        return asked.showing
 
     def is_minimised(self, window: AppWindow) -> bool:
         return self._at(window).minimised
+
+    def visible_area(self, window: AppWindow) -> Area:
+        return self._at(window).area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return self._at(window).administrator
@@ -178,6 +243,18 @@ class FakeAppsBackend:
         asked = self._at(window)
         if asked.comes_to_front:
             self._coming, self._wait = asked, asked.comes_after
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        asked = self._at(window)
+        return any(each.showing and each.belongs_to is asked for each in self.open)
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        asked = self._at(window)
+        if asked.asks_before_closing:
+            self.front = FakeWindow(asked.app, "Save changes?", belongs_to=asked)
+            self.open.insert(0, self.front)
+        else:
+            self._closing[asked] = asked.closes_after
 
     def _seen(self, window: FakeWindow) -> AppWindow:
         return AppWindow(id(window), window.title)

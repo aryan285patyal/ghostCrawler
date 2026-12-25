@@ -13,13 +13,16 @@ from ghostcrawler import (
     App,
     AppsSettings,
     AppWindow,
+    Area,
     ClickAction,
+    CloseAction,
     FakeAppsBackend,
     FakeKeyboardBackend,
     FakeMouseBackend,
     FakeWindow,
     MouseStopped,
     OpenAction,
+    Point,
     SwitchAction,
     TypeAction,
     load_apps_settings,
@@ -421,3 +424,14 @@ def test_a_check_opens_nothing(desk: Desk, tmp_path: Path) -> None:
 
     assert main(["run", str(file), "--check"], desk.mouse, apps=desk.apps) == 0
     assert len(desk.apps.open) == 2
+
+
+def test_a_point_can_count_from_the_new_window_and_a_close_closes_it(desk: Desk) -> None:
+    new = desk.apps.opens = FakeWindow(NOTES, "New - Notes", area=Area(100, 200, 900, 800))
+    click = ClickAction(from_="window", x=30, y=40, duration_s=0)
+
+    results = desk.run(OpenAction(app="notes"), click, CloseAction(), OpenAction(app="notes"))
+
+    assert [result.error for result in results] == [None] * 4
+    assert results[1].end == Point(130, 240)
+    assert not new.showing and desk.notes.showing

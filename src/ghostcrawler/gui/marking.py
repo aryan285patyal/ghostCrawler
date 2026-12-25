@@ -14,10 +14,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ghostcrawler.compare import open_image
 from ghostcrawler.geometry import Area
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.window import application
+from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.test_set import (
     IMAGE_TYPES,
     MarkedImage,
@@ -29,6 +29,9 @@ from ghostcrawler.test_set import (
     load_test_set,
     save_test_set,
 )
+
+SMALLEST_BOX = 4
+"""In pixels. A smaller one is a click that slipped."""
 
 HINT = (
     'Say what to find, such as "the Search button", then draw a box around it with the mouse. '
@@ -49,15 +52,14 @@ class MarkingWindow(QWidget):
 
     def __init__(self, folder: Path) -> None:
         super().__init__()
-        test_set = load_test_set(folder)
-        keep_out_of_git(folder)
         self._folder = folder
-        self._files = images_in(folder)
+        self._load()
+        # Also marked ones that are gone, so that their marks can be removed.
+        self._files = sorted({*images_in(folder), *self._questions})
         if not self._files:
             kinds = ", ".join(sorted(IMAGE_TYPES))
             raise TestSetError(f"There are no images in {folder}. It can use {kinds}")
-        self._questions = {marked.file: list(marked.questions) for marked in test_set.images}
-        """What is marked in each image, also in those that are not in the folder now."""
+        keep_out_of_git(folder)
         self._at = 0
         self.setWindowTitle(f"Mark what to find - {folder.resolve().name}")
 
@@ -99,6 +101,16 @@ class MarkingWindow(QWidget):
         self.resize(1200, 800)
         self._go(0)
 
+    def _load(self) -> None:
+        self._saved = load_test_set(self._folder)
+        """What was in the file when it was last read or written."""
+        # Windows can change only the capitals of a name, and it is still the same file.
+        now = {file.lower(): file for file in images_in(self._folder)}
+        self._questions = {
+            now.get(marked.file.lower(), marked.file): list(marked.questions)
+            for marked in self._saved.images
+        }
+
     @property
     def _file(self) -> str:
         return self._files[self._at]
@@ -117,7 +129,7 @@ class MarkingWindow(QWidget):
         try:
             self._display.show_image(open_image(self._folder / self._file))
             self._display.setEnabled(True)
-        except TestSetError as broken:
+        except ImageFileError as broken:
             self._display.setEnabled(False)
             self._message.setText(str(broken))
         for each in (self._description, self._absent):
@@ -154,6 +166,9 @@ class MarkingWindow(QWidget):
             self._description.setText(self._here[row].description)
 
     def _add_box(self, box: Area) -> None:
+        if min(box.width, box.height) < SMALLEST_BOX:
+            self._message.setText("That box is too small. Drag from one corner to the other")
+            return
         at = self._chosen()
         self._mark((*self._here[at].boxes, box) if at >= 0 else (box,))
 
@@ -190,10 +205,19 @@ class MarkingWindow(QWidget):
             if each
         )
         try:
-            save_test_set(self._folder, TestSet(images=images))
+            if load_test_set(self._folder) != self._saved:
+                self._load()
+                self._list_questions()
+                self._message.setText(
+                    "The marks were changed somewhere else. They are shown now, so try again"
+                )
+                return
+            test_set = TestSet(images=images)
+            save_test_set(self._folder, test_set)
         except (TestSetError, OSError) as failure:
             self._message.setText(f"Could not save: {failure}")
             return
+        self._saved = test_set
         self._questions = questions
         self._message.setText(HINT)
         self._list_questions()

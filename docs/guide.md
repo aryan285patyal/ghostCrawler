@@ -403,8 +403,8 @@ Each model gets the same questions, asked as `find` asks them. The table shows, 
 | One match | how many positions were in your box, how many were elsewhere, and how many things were not found |
 | from the middle | how far the positions were from the middle of the box: half were at most the first number |
 | Missing: pointed anyway | how often it pointed at something that isn't there |
-| Several | whether it chose one of the matches, pointed elsewhere, or found nothing |
-| Failed to answer | how many questions got no reply, which are left out of the other rows |
+| Several | whether it chose one of the matches, pointed elsewhere, gave many positions, which `find` can't use, or found nothing |
+| Failed to answer, Not asked | how many questions got no reply, or were left out after the model failed. Neither is counted in the rows above |
 | Time for each | the usual and longest time for one thing, once the model has loaded |
 | Video memory | the most that the model's server used, if it runs on this PC |
 
@@ -412,9 +412,9 @@ Each model gets the same questions, asked as `find` asks them. The table shows, 
 - `--no-check` leaves out the two extra questions. If a model does much better with it, the checks are turning away right answers.
 - For a model that answers in pixels, add `=pixels` to its name, such as `--model some-model=pixels`.
 - If a model can't be loaded, or fails 3 times in a row, the next one gets its turn. Ctrl+C keeps the models that were done.
-- Ollama unloads its other models before each one, so that they don't slow it down. It loads them again when they are next used.
+- Ollama on this PC unloads its other models before each one, so that they don't slow it down. It loads them again when they are next used.
 
-Every answer is saved in `vision-tests/results`, with the settings, so that you can compare runs later. The folder gets a `.gitignore` that keeps everything in it out of git. A folder that already has git settings of its own is refused.
+Every answer is saved in `vision-tests/results`, with the settings, so that you can compare runs later. The folder gets a `.gitignore` that keeps everything in it out of git. A folder that has git settings of its own, or files that are already in git, is refused.
 
 From Python, use `for report in compare(Path("vision-tests"), [FindSettings(...), ...]):`.
 

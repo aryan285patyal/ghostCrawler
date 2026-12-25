@@ -12,10 +12,11 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
 
 from ghostcrawler.find import FindError, FindSettings, find
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.model import ModelError, ModelSettings, reply_to
 from ghostcrawler.ollama import unload_others
+from ghostcrawler.reply import positions_in
 from ghostcrawler.test_set import (
-    IMAGE_TYPES,
     Kind,
     Question,
     TestSet,
@@ -32,9 +33,10 @@ if TYPE_CHECKING:
 FAILURES_IN_A_ROW = 3
 """After this many, a model is not asked the rest. Each one can take as long as the timeout."""
 
-Outcome = Literal["right", "wrong", "not found", "failed"]
+Verdict = Literal["right", "wrong", "many", "not found", "failed"]
 """Right is a position in a box, or none for something missing. Wrong is any other position.
-Failed is no reply at all."""
+Many is several positions for something that has several, which `find` cannot use. Failed is no
+reply at all."""
 
 
 class Answered(BaseModel):
@@ -44,7 +46,7 @@ class Answered(BaseModel):
 
     file: str
     question: Question
-    outcome: Outcome
+    verdict: Verdict
     position: Point | None = None
     from_middle_px: float | None = None
     """How far the position is from the middle of the box, if there is exactly one box."""
@@ -56,18 +58,19 @@ class Answered(BaseModel):
 
 
 class Counts(BaseModel):
-    """How many questions of one kind had each outcome."""
+    """How many questions of one kind had each verdict."""
 
     model_config = ConfigDict(frozen=True)
 
     right: int = 0
     wrong: int = 0
+    many: int = 0
     not_found: int = 0
     failed: int = 0
 
     @property
     def answered(self) -> int:
-        return self.right + self.wrong + self.not_found
+        return self.right + self.wrong + self.many + self.not_found
 
 
 class Summary(BaseModel):
@@ -93,6 +96,8 @@ class ModelReport(BaseModel):
     """In the order of the test set. Not all of it if the model was given up on."""
     gave_up: str | None = None
     """Why the model was not asked the rest."""
+    not_asked: int = 0
+    """How many questions that left out."""
     video_memory_bytes: int | None = None
     """The most that its server used. None if not known."""
 
@@ -100,7 +105,7 @@ class ModelReport(BaseModel):
     @property
     def summary(self) -> Summary:
         distances = [a.from_middle_px for a in self.answers if a.from_middle_px is not None]
-        times = [a.time_s for a in self.answers if a.outcome != "failed"]
+        times = [a.time_s for a in self.answers if a.verdict != "failed"]
         return Summary(
             one=self._counts("one"),
             missing=self._counts("missing"),
@@ -112,12 +117,13 @@ class ModelReport(BaseModel):
         )
 
     def _counts(self, kind: Kind) -> Counts:
-        outcomes = [each.outcome for each in self.answers if each.question.kind == kind]
+        verdicts = [each.verdict for each in self.answers if each.question.kind == kind]
         return Counts(
-            right=outcomes.count("right"),
-            wrong=outcomes.count("wrong"),
-            not_found=outcomes.count("not found"),
-            failed=outcomes.count("failed"),
+            right=verdicts.count("right"),
+            wrong=verdicts.count("wrong"),
+            many=verdicts.count("many"),
+            not_found=verdicts.count("not found"),
+            failed=verdicts.count("failed"),
         )
 
 
@@ -145,6 +151,7 @@ def compare(
     """
     test_set = load_test_set(folder)
     _check(folder, test_set)
+    keep_out_of_git(folder)  # Now, and not after an hour of asking.
     for settings in models:
         yield _try(folder, test_set, settings, tell, video_memory or _video_memory)
 
@@ -166,34 +173,17 @@ def _check(folder: Path, test_set: TestSet) -> None:
             f"Nothing is marked in {folder} yet. To do that, run: ghostcrawler model mark"
         )
     for marked in test_set.images:
-        image = open_image(folder / marked.file)
-        whole = Area(0, 0, image.width, image.height)
+        try:
+            image = open_image(folder / marked.file)
+        except ImageFileError as broken:
+            raise TestSetError(f"{broken}. Put it back, or remove its marks") from broken
         for question in marked.questions:
             for box in question.boxes:
-                if box.right > whole.right or box.bottom > whole.bottom:
+                if box.right > image.width or box.bottom > image.height:
                     raise TestSetError(
                         f"{marked.file}: the box of {question.description} is outside the image. "
                         "Mark it again if the image was replaced"
                     )
-
-
-def open_image(file: Path) -> "Image.Image":
-    """Raises TestSetError if it is not an image that can be read."""
-    from PIL import Image
-
-    if file.suffix.lower() not in IMAGE_TYPES:
-        raise TestSetError(f"{file} is not a kind of image that can be used")
-    try:
-        with Image.open(file) as image:
-            return image.convert("RGB")
-    except (
-        OSError,
-        SyntaxError,
-        ValueError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ) as broken:
-        raise TestSetError(f"Could not read the image {file}: {broken}") from broken
 
 
 def _try(
@@ -212,11 +202,14 @@ def _try(
         if (used := video_memory(settings.model.address)) is not None:
             memory.append(used)
 
+    total = sum(len(marked.questions) for marked in test_set.images)
+
     def report(gave_up: str | None = None) -> ModelReport:
         return ModelReport(
             settings=settings,
             answers=tuple(answers),
             gave_up=gave_up,
+            not_asked=total - len(answers),
             video_memory_bytes=max(memory, default=None),
         )
 
@@ -227,18 +220,20 @@ def _try(
     except ModelError as failure:
         return report(str(failure))
     note_memory()
-    total = sum(len(marked.questions) for marked in test_set.images)
     in_a_row = 0
     for marked in test_set.images:
         if not marked.questions:
             continue
-        image = open_image(folder / marked.file)
+        try:
+            image = open_image(folder / marked.file)
+        except ImageFileError as gone:
+            return report(str(gone))
         for question in marked.questions:
             tell(f"{name}: {len(answers) + 1} of {total}, {question.description}")
             answer = _answer(marked.file, image, question, settings)
             answers.append(answer)
             note_memory()
-            in_a_row = in_a_row + 1 if answer.outcome == "failed" else 0
+            in_a_row = in_a_row + 1 if answer.verdict == "failed" else 0
             if in_a_row == FAILURES_IN_A_ROW and len(answers) < total:
                 return report(f"It failed {in_a_row} times in a row. The last time: {answer.reason}")
     return report()
@@ -260,7 +255,7 @@ def _answer(
     except (FindError, ModelError) as failure:
         time_s = time.perf_counter() - began
         return Answered(
-            file=file, question=question, outcome="failed", time_s=time_s, reason=str(failure)
+            file=file, question=question, verdict="failed", time_s=time_s, reason=str(failure)
         )
     time_s = time.perf_counter() - began
     if result.not_found:
@@ -268,7 +263,7 @@ def _answer(
         return Answered(
             file=file,
             question=question,
-            outcome="right" if question.kind == "missing" else "not found",
+            verdict=_without_position(question, nothing.reply),
             time_s=time_s,
             reason=nothing.reason,
             reply=nothing.reply,
@@ -278,12 +273,20 @@ def _answer(
     return Answered(
         file=file,
         question=question,
-        outcome="right" if any(place in box for box in question.boxes) else "wrong",
+        verdict="right" if any(place in box for box in question.boxes) else "wrong",
         position=place,
         from_middle_px=_from_middle(place, question.boxes[0]) if question.kind == "one" else None,
         time_s=time_s,
         reply=sighting.answer.reply,
     )
+
+
+def _without_position(question: Question, reply: str) -> Verdict:
+    if question.kind == "missing":
+        return "right"
+    if question.kind == "several" and len(positions_in(reply)) > 1:
+        return "many"
+    return "not found"
 
 
 def _from_middle(place: Point, box: Area) -> float:

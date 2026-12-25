@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -16,6 +17,7 @@ from PIL import Image
 from ghostcrawler import Area, FindSettings, ModelSettings, Point, TestSetError
 from ghostcrawler.cli import main
 from ghostcrawler.compare import Counts, ModelReport, compare
+from ghostcrawler.ollama import unload_others
 from ghostcrawler.test_set import (
     MarkedImage,
     Question,
@@ -151,7 +153,7 @@ def test_each_kind_of_mistake_is_counted_apart(server: Server, folder: Path) -> 
     summary = report.summary
     assert summary.one == Counts(right=1, wrong=1)
     assert summary.missing == Counts(right=1, wrong=1)
-    assert summary.several == Counts(not_found=1)
+    assert summary.several == Counts(many=1)
     assert (summary.typical_px, summary.largest_px) == (30, 50)
     search = report.answers[0]
     assert (search.position, search.from_middle_px) == (Point(180, 165), 50)
@@ -168,7 +170,7 @@ def test_times_and_memory(server: Server, folder: Path) -> None:
     times = sorted(each.time_s for each in report.answers)
     assert report.summary.typical_s == times[2] and report.summary.longest_s == times[4]
     changed = [
-        each.model_copy(update={"time_s": s, "outcome": o})
+        each.model_copy(update={"time_s": s, "verdict": o})
         for each, s, o in zip(
             report.answers, (4, 2, 9, 3, 120), ("right", "wrong", "right", "right", "failed")
         )
@@ -184,6 +186,7 @@ def test_a_model_that_does_not_load_leaves_the_others(server: Server, folder: Pa
     first, middle, last = compare(folder, models, video_memory=lambda _: None)
 
     assert first.summary.one == last.summary.one == Counts(right=2)
+    assert middle.not_asked == 5
     assert middle.answers == () and middle.gave_up and "model not found" in middle.gave_up
 
 
@@ -204,7 +207,7 @@ def test_a_model_that_keeps_failing_is_given_up_on(server: Server, folder: Path)
 
     [report] = compare(folder, [server.model("bad")], video_memory=lambda _: None)
 
-    assert len(report.answers) == 3
+    assert (len(report.answers), report.not_asked) == (3, 2)
     assert report.gave_up and "3 times in a row" in report.gave_up
     assert "out of memory" in report.gave_up
 
@@ -286,7 +289,7 @@ def test_a_folder_with_other_uses_is_refused_and_left_as_it_is(tmp_path: Path, o
     else:
         (tmp_path / own).write_text("dist/\n")
 
-    with pytest.raises(TestSetError, match="only for test images"):
+    with pytest.raises(TestSetError, match="only for a test set"):
         save_test_set(tmp_path, TestSet())
 
     assert [each.name for each in tmp_path.iterdir()] == [own]
@@ -330,7 +333,7 @@ def test_a_model_can_have_its_own_answer_scale(
 
     [file] = (folder / "results").iterdir()
     a, b = json.loads(file.read_text(encoding="utf-8"))["reports"]
-    assert a["answers"][0]["outcome"] == b["answers"][0]["outcome"] == "right"
+    assert a["answers"][0]["verdict"] == b["answers"][0]["verdict"] == "right"
     assert a["settings"]["model"]["name"] == "org/a:1b"
 
 
@@ -375,3 +378,96 @@ def test_a_remote_model_is_refused(
 
     assert main(["model", "compare", str(folder), *where]) == 1
     assert "not on this PC" in capsys.readouterr().err
+
+
+def test_a_folder_that_lets_some_images_through_to_git_is_refused(tmp_path: Path) -> None:
+    (tmp_path / ".gitignore").write_text("*\n!*.png\n")
+
+    with pytest.raises(TestSetError, match="only for a test set"):
+        save_test_set(tmp_path, TestSet())
+
+
+def test_images_that_are_already_in_git_are_noticed(server: Server, folder: Path) -> None:
+    server.answers["good"] = ALL_RIGHT
+    subprocess.run(["git", "init", "-q", folder.parent], check=True)
+    subprocess.run(["git", "-C", folder.parent, "add", "-f", f"{folder.name}/a.png"], check=True)
+
+    with pytest.raises(TestSetError, match="a.png is already in git"):
+        next(compare(folder, [server.model("good")]))
+
+    assert server.asked == []
+
+
+def test_the_wrong_folder_is_left_as_it_is(tmp_path: Path) -> None:
+    (tmp_path / "work.txt").write_text("mine")
+
+    assert main(["model", "compare", str(tmp_path)]) == 1
+
+    assert [each.name for each in tmp_path.iterdir()] == ["work.txt"]
+
+
+def test_an_image_that_goes_during_the_run_loses_nothing_else(
+    server: Server,
+    folder: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server.answers |= {"first": ALL_RIGHT, "second": ALL_RIGHT}
+
+    def lose_an_image(step: str) -> None:
+        if step.startswith("second: 2"):
+            (folder / "b.png").unlink()
+
+    monkeypatch.setattr("ghostcrawler.cli_compare._tell", lose_an_image)
+    models = ["--model", "first", "--model", "second"]
+
+    assert main(["model", "compare", str(folder), "--address", server.address, *models]) == 1
+
+    said = capsys.readouterr()
+    assert "second: Could not read the image" in said.err
+    [found] = [line for line in said.out.splitlines() if "One match: found" in line]
+    assert found.split("  ")[-1].strip() == "1 of 1" and "2 of 2" in found
+    [not_asked] = [line for line in said.out.splitlines() if "Not asked" in line]
+    assert not_asked.split()[-2:] == ["0", "2"]
+
+
+def test_results_that_cannot_be_saved_are_still_printed(
+    server: Server, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server.answers["good"] = ALL_RIGHT
+    (folder / "results").write_text("in the way")
+
+    assert main(
+        ["model", "compare", str(folder), "--address", server.address, "--model", "good"]
+    ) == 1
+
+    said = capsys.readouterr()
+    assert "2 of 2" in said.out and "Saved" not in said.out
+    assert "Could not save" in said.err
+
+
+def test_one_model_on_two_scales_can_be_told_apart(
+    server: Server, folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server.answers["m"] = ALL_RIGHT
+    models = ["--model", "m", "--model", "m=pixels"]
+
+    main(["model", "compare", str(folder), "--address", server.address, *models])
+
+    assert capsys.readouterr().out.splitlines()[0].split() == ["m", "m=pixels"]
+
+
+def test_only_a_server_on_this_pc_is_measured_or_told_to_unload(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[object] = []
+    monkeypatch.setattr("ghostcrawler.ollama._ask", lambda *each: asked.append(each))
+    remote = ModelSettings(address="http://192.0.2.1:11434/v1", allow_remote=True)
+
+    unload_others(remote)
+
+    assert asked == []
+    if sys.platform == "win32":
+        from ghostcrawler.windows_video_memory import video_memory_used
+
+        assert video_memory_used(remote.address) is None

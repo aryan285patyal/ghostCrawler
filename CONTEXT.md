@@ -93,7 +93,7 @@ Handing control back to Claude when a **Procedure** no longer matches the screen
 _Avoid_: fallback, retry
 
 **Test set**:
-A folder of screenshots in which the user has marked what a vision model should find, and what is not there. It never leaves the user's PC.
+A folder of screenshots in which the user has marked what a vision model should find, and what is not there. It stays on the user's PC, and out of git.
 _Avoid_: benchmark, dataset, samples
 
 **Bench**:

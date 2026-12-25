@@ -4,6 +4,7 @@ It keeps itself out of git, because screenshots can show private things.
 """
 
 import os
+import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, Self
@@ -127,14 +128,31 @@ def keep_out_of_git(folder: Path) -> None:
 
     Raises TestSetError for a folder that has other uses, where that would hide the user's work.
     """
+    if tracked := _in_git(folder):
+        raise TestSetError(
+            f"Use a folder only for a test set. In {folder}, {tracked[0]} is already in git"
+        )
     ignored = folder / ".gitignore"
     if ignored.exists():
-        if "*" in ignored.read_text(encoding="utf-8", errors="replace").splitlines():
+        rules = ignored.read_text(encoding="utf-8", errors="replace").splitlines()
+        # A line with ! makes an exception.
+        if "*" in rules and not any(rule.startswith("!") for rule in rules):
             return
     elif not (folder / ".git").exists():
         ignored.write_text("# Screenshots can show private things.\n*\n", encoding="utf-8")
         return
     raise TestSetError(
-        f"Use a folder only for test images. {folder} has its own git settings, "
+        f"Use a folder only for a test set. {folder} has its own git settings, "
         "so its images could be added to git by accident"
     )
+
+
+def _in_git(folder: Path) -> list[str]:
+    """The files in the folder that git already has. Ignoring them would do nothing."""
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(folder), "ls-files", "-z"], capture_output=True, check=False
+        )
+    except OSError:
+        return []  # Without git, nothing can be added to it.
+    return listed.stdout.decode(errors="replace").split("\0")[:-1]

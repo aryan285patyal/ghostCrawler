@@ -46,7 +46,8 @@ class NoPositionError(ModelError):
         self.reply = reply
 
 
-def _is_this_pc(address: str) -> bool:
+def is_this_pc(address: str) -> bool:
+    """Also for a tunnel to another computer, which begins on this one."""
     host = urlsplit(address).hostname or ""
     try:
         return host == "localhost" or ip_address(host).is_loopback
@@ -100,7 +101,7 @@ class ModelSettings(BaseModel):
         if self.allow_remote:
             return self
         where = None
-        if not _is_this_pc(self.address):
+        if not is_this_pc(self.address):
             where = self.address
         elif self.name.lower().endswith(("-cloud", ":cloud")):
             # Ollama takes these at its local address, then passes them on to its own servers.
@@ -237,6 +238,6 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
 def opener_for(address: str) -> urllib.request.OpenerDirector:
     handlers: list[urllib.request.BaseHandler] = [_NoRedirects()]
-    if _is_this_pc(address):
+    if is_this_pc(address):
         handlers.append(urllib.request.ProxyHandler({}))  # A proxy can be another computer.
     return urllib.request.build_opener(*handlers)

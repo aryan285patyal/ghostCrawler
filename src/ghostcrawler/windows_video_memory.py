@@ -13,6 +13,8 @@ import re
 from ctypes import wintypes
 from urllib.parse import urlsplit
 
+from ghostcrawler.model import is_this_pc
+
 _COUNTER = r"\GPU Process Memory(*)\Dedicated Usage"
 _LARGE = 0x400  # PDH_FMT_LARGE
 _MORE_DATA = 0x800007D2  # PDH_MORE_DATA
@@ -95,6 +97,8 @@ def video_memory_used(address: str) -> int | None:
 
     None if that is not known, such as for a server at the other end of a tunnel.
     """
+    if not is_this_pc(address):
+        return None
     parts = urlsplit(address)
     port = parts.port or (443 if parts.scheme == "https" else 80)
     servers = _listening_on(port)

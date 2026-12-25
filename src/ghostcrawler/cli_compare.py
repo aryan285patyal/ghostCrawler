@@ -14,19 +14,19 @@ from ghostcrawler.cli_vision import add_model_options, model_settings
 from ghostcrawler.compare import Comparison, Counts, ModelReport, compare, save_comparison
 from ghostcrawler.find import FindSettings
 from ghostcrawler.model import AnswerScale, ModelSettings
-from ghostcrawler.test_set import TestSetError, keep_out_of_git
+from ghostcrawler.test_set import TestSetError
 from ghostcrawler.validation import explain
 
 
 def add_compare_commands(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     marking = commands.add_parser(
         "mark",
-        help="mark things in screenshots, to compare models on",
+        help="mark things in screenshots, as a test set to compare models on",
         description="Opens a window with each screenshot in a folder, where you draw a box around "
         "each thing that a model should find.",
     )
     marking.add_argument(
-        "folder", type=Path, metavar="FOLDER", help="a folder used only for test screenshots"
+        "folder", type=Path, metavar="FOLDER", help="a folder used only for this test set"
     )
     comparing = commands.add_parser(
         "compare",
@@ -35,7 +35,7 @@ def add_compare_commands(commands: "argparse._SubParsersAction[argparse.Argument
         "right. Nothing is moved or clicked. The details are saved in the folder.",
     )
     comparing.add_argument(
-        "folder", type=Path, metavar="FOLDER", help="the folder you marked the screenshots in"
+        "folder", type=Path, metavar="FOLDER", help="the folder of the test set, where you marked the screenshots"
     )
     add_model_options(comparing, several=True)
     comparing.add_argument(
@@ -62,38 +62,39 @@ def run_mark(folder: Path) -> int:
 
 
 def run_compare(args: argparse.Namespace) -> int:
-    reports: list[ModelReport] = []
-    saved: Path | None = None
-    stopped = False
     try:
         models = [
             FindSettings(model=model, full_size=args.full_size, check=not args.no_check)
             for model in _models(args)
         ]
-        if args.folder.is_dir():
-            keep_out_of_git(args.folder)  # Now, and not after an hour of asking.
-        started_at = datetime.now(UTC)
-        try:
-            for report in compare(args.folder, models, tell=_tell):
-                reports.append(report)
-                # After each one, so that nothing later can lose it.
-                comparison = Comparison(started_at=started_at, reports=tuple(reports))
-                saved = save_comparison(args.folder, comparison)
-        except KeyboardInterrupt:
-            stopped = True
     except ValidationError as invalid:
         return _fail(explain(invalid))
+    reports: list[ModelReport] = []
+    saved: Path | None = None
+    problems: list[str] = []
+    started_at = datetime.now(UTC)
+    try:
+        for report in compare(args.folder, models, tell=_tell):
+            reports.append(report)
+            if report.gave_up:
+                problems.append(f"{_title(report)}: {report.gave_up}")
+            # After each one, so that nothing later can lose it.
+            comparison = Comparison(started_at=started_at, reports=tuple(reports))
+            try:
+                saved = save_comparison(args.folder, comparison)
+            except (TestSetError, OSError) as failure:
+                problems.append(f"Could not save the results: {failure}")
+    except KeyboardInterrupt:
+        problems.append("Stopped. The model that was being asked is left out")
     except (TestSetError, OSError) as failure:
-        return _fail(str(failure))
+        problems.append(str(failure))
     if reports:
         print(_table(reports))
-        for report in reports:
-            if report.gave_up:
-                _fail(f"{report.settings.model.name}: {report.gave_up}")
+    if saved:
         print(f"Saved {saved}")
-    if stopped:
-        return _fail("Stopped. The model that was being asked is left out")
-    return 1 if any(report.gave_up for report in reports) else 0
+    for problem in problems:
+        _fail(problem)
+    return 1 if problems else 0
 
 
 def _models(args: argparse.Namespace) -> list[ModelSettings]:
@@ -108,8 +109,15 @@ def _models(args: argparse.Namespace) -> list[ModelSettings]:
     return models
 
 
+def _title(report: ModelReport) -> str:
+    """What was given as --model, so that one model on two scales can be told apart."""
+    model = report.settings.model
+    usual = model.answer_scale == ModelSettings().answer_scale
+    return model.name if usual else f"{model.name}={model.answer_scale}"
+
+
 def _table(reports: Sequence[ModelReport]) -> str:
-    rows = [["", *(report.settings.model.name for report in reports)]]
+    rows = [["", *map(_title, reports)]]
 
     def add(title: str, cells: list[str]) -> None:
         rows.append([title, *cells])
@@ -125,9 +133,11 @@ def _table(reports: Sequence[ModelReport]) -> str:
     add("Missing: pointed anyway", [_share(each.wrong, each) for each in missing])
     add("Several: found one", [_share(each.right, each) for each in several])
     add("  pointed elsewhere", [_share(each.wrong, each) for each in several])
+    add("  pointed at many", [_share(each.many, each) for each in several])
     add("  not found", [_share(each.not_found, each) for each in several])
     failures = [s.one.failed + s.missing.failed + s.several.failed for s in summaries]
     add("Failed to answer", [str(each) for each in failures])
+    add("Not asked", [str(report.not_asked) for report in reports])
     add("Time for each", [_range(s.typical_s, s.longest_s, "s", 1) for s in summaries])
     add("Video memory", [_gigabytes(report.video_memory_bytes) for report in reports])
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]

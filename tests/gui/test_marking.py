@@ -10,7 +10,8 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QPushButton, QWidget
 
-from ghostcrawler import Area, TestSetError
+from ghostcrawler import Area
+from ghostcrawler.cli import main
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.marking import MarkingWindow
 from ghostcrawler.test_set import Question, load_test_set
@@ -217,9 +218,15 @@ def test_what_could_not_be_saved_is_not_shown_as_saved(used: Used) -> None:
     assert used.listed == []
 
 
-def test_a_folder_without_images_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(TestSetError, match="no images"):
-        MarkingWindow(tmp_path)
+def test_a_folder_without_images_is_refused_and_left_as_it_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "work.txt").write_text("mine")
+
+    assert main(["model", "mark", str(tmp_path)]) == 1
+
+    assert "no images" in capsys.readouterr().err
+    assert [each.name for each in tmp_path.iterdir()] == ["work.txt"]
 
 
 def test_the_picker_and_screenshot_view_do_not_draw(folder: Path) -> None:
@@ -236,3 +243,51 @@ def test_the_picker_and_screenshot_view_do_not_draw(folder: Path) -> None:
     QTest.mouseRelease(canvas.viewport(), Qt.MouseButton.LeftButton, pos=middle + QPoint(20, 20))
 
     assert drawn == []
+
+
+def test_a_slip_of_the_mouse_is_not_a_box(used: Used) -> None:
+    used.say("one")
+    used.drag((20, 30), (22, 60))
+
+    assert "too small" in used.control("message").text()
+    assert used.saved == {}
+
+
+def test_two_windows_do_not_undo_each_other(folder: Path) -> None:
+    first, second = Used(folder), Used(folder)
+    first.say("one")
+    first.drag((10, 10), (30, 20))
+
+    second.say("two")
+    second.drag((10, 50), (30, 60))
+    assert "changed somewhere else" in second.control("message").text()
+    assert second.listed == ["one: 1 box"]
+
+    second.drag((10, 50), (30, 60))
+    assert [each.description for each in second.saved["a.png"]] == ["one", "two"]
+
+
+def test_marks_follow_a_file_whose_capitals_changed(used: Used) -> None:
+    used.say("one")
+    used.drag((10, 10), (30, 20))
+    (used.folder / "a.png").rename(used.folder / "A.png")
+
+    again = Used(used.folder)
+    assert again.listed == ["one: 1 box"]
+    again.say("two")
+    again.press("Not in this image")
+
+    assert [each.description for each in again.saved["A.png"]] == ["one", "two"]
+
+
+def test_marks_of_an_image_that_is_gone_can_be_removed(used: Used) -> None:
+    used.say("one")
+    used.drag((10, 10), (30, 20))
+    (used.folder / "a.png").unlink()
+
+    again = Used(used.folder)
+    assert "Could not read the image" in again.control("message").text()
+    again.control("Marked in this image").setCurrentRow(0)
+    again.press("Remove")
+
+    assert again.saved == {}

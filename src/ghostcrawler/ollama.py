@@ -6,7 +6,7 @@ import time
 import urllib.request
 from typing import Any
 
-from ghostcrawler.model import ModelSettings, opener_for
+from ghostcrawler.model import ModelSettings, is_this_pc, opener_for
 
 UNLOADED_WITHIN_S = 10
 
@@ -14,8 +14,11 @@ UNLOADED_WITHIN_S = 10
 def unload_others(settings: ModelSettings) -> None:
     """Take every other model out of memory, so that they do not slow down this one.
 
-    Does nothing if the server is not Ollama. Ollama loads them again when they are next used.
+    Ollama loads them again when they are next used. Does nothing if the server is not Ollama, or
+    is not on this PC, where others may be using it.
     """
+    if not is_this_pc(settings.address):
+        return
     wanted = {settings.name, f"{settings.name}:latest"}
     try:
         others = _loaded(settings) - wanted

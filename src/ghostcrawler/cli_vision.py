@@ -10,6 +10,7 @@ from typing import get_args
 from pydantic import ValidationError
 
 from ghostcrawler.find import FindError, FindResult, FindSettings, find
+from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
 from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.validation import explain
@@ -123,7 +124,7 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
         return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
-    except (FindError, ModelError, ScreenError, OSError) as failure:
+    except (FindError, ImageFileError, ModelError, ScreenError, OSError) as failure:
         return _fail(str(failure))
     if args.json:
         # Only plain characters, because Windows cannot pipe every other one.
@@ -140,13 +141,7 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
 def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> FindResult:
     if args.image is None:
         return find(args.descriptions, monitor=args.monitor, settings=settings, screen=screen)
-    from PIL import Image  # Loaded only when needed, because it is slow.
-
-    try:
-        with Image.open(args.image) as file:
-            image = file.convert("RGB")
-    except (SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as broken:
-        raise FindError(f"Could not read the image {args.image}: {broken}") from broken
+    image = open_image(args.image)
     return find(
         args.descriptions,
         monitor=args.monitor,

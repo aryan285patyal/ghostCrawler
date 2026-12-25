@@ -12,10 +12,12 @@ from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from ctypes import wintypes
+from pathlib import Path
 from typing import NamedTuple
 from uuid import UUID
 
-from ghostcrawler.apps import App, AppWindow, AtPoint
+from ghostcrawler.apps import App, AppWindow, AtPoint, Profile
+from ghostcrawler.browser_profiles import profiles_folder, read_profiles
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.windows_at_point import at_point
 from ghostcrawler.windows_closing import ask_to_close, is_blocked
@@ -31,6 +33,7 @@ from ghostcrawler.windows_of_apps import (
     put_in_front,
     restore,
 )
+from ghostcrawler.windows_open_with import activate_for_file, require_takes, start_program
 from ghostcrawler.windows_opening import is_responding, start
 from ghostcrawler.windows_sizing import is_maximised, maximise, resize
 
@@ -105,6 +108,7 @@ _get_string = ctypes.WINFUNCTYPE(
 class WindowsAppsBackend:
     def __init__(self) -> None:
         self._last_listed: Sequence[App] = ()
+        self._shortcuts: Mapping[App, _Shortcut] = {}
         self._programs: dict[App, str] = {}
         """The path of the program that each App starts, where that says which App it is."""
 
@@ -131,11 +135,41 @@ class WindowsAppsBackend:
                         found.append(app)
                         shortcuts[app] = _shortcut(item)
         self._last_listed, self._programs = found, _telling_programs(shortcuts)
+        self._shortcuts = shortcuts
         return found
 
     def open_app(self, app: App) -> None:
         with _com():
             start(app.id)
+
+    def profiles(self, app: App) -> Sequence[Profile]:
+        folder = profiles_folder(*self._shortcut_of(app))
+        return read_profiles(Path(os.environ["LOCALAPPDATA"]) / folder) if folder else []
+
+    def open_app_with(self, app: App, profile: Profile | None, value: str | None) -> None:
+        # An item in the Start menu cannot be given anything, so its program is started instead.
+        shortcut = self._shortcut_of(app)
+        if profiles_folder(*shortcut):
+            options = [f"--profile-directory={profile.id}"] if profile else []
+            start_program(shortcut.program, [*options, "--new-window", *([value] if value else [])])
+        elif profile or value is None:
+            raise OSError("It has no profiles to choose from")
+        elif not shortcut.program:
+            with _com():
+                activate_for_file(app.id, value)
+        elif shortcut.arguments:
+            raise OSError(
+                "It cannot be given anything to open, because its item in the Start menu starts "
+                "it with options of its own"
+            )
+        else:
+            require_takes(shortcut.program, value)
+            start_program(shortcut.program, [value])
+
+    def _shortcut_of(self, app: App) -> "_Shortcut":
+        if app not in self._shortcuts:
+            self.apps()
+        return self._shortcuts.get(app, _Shortcut("", ""))
 
     def is_responding(self, window: AppWindow) -> bool:
         return is_responding(window.id)
@@ -249,7 +283,7 @@ def _name(item: ctypes.c_void_p, kind: int) -> str:
 class _Shortcut(NamedTuple):
     program: str
     """The path of the program it starts, or nothing if it is not one for a program."""
-    has_arguments: bool
+    arguments: str
 
 
 def _shortcut(item: ctypes.c_void_p) -> _Shortcut:
@@ -258,7 +292,7 @@ def _shortcut(item: ctypes.c_void_p) -> _Shortcut:
     with _released(whole):
         return _Shortcut(
             os.path.normcase(_text(whole, PKEY_Link_TargetParsingPath)),
-            bool(_text(whole, PKEY_Link_Arguments)),
+            _text(whole, PKEY_Link_Arguments),
         )
 
 
@@ -271,7 +305,7 @@ def _telling_programs(shortcuts: Mapping[App, _Shortcut]) -> dict[App, str]:
     return {
         app: shortcut.program
         for app, shortcut in shortcuts.items()
-        if not shortcut.has_arguments or users[shortcut.program] == 1
+        if not shortcut.arguments or users[shortcut.program] == 1
     }
 
 

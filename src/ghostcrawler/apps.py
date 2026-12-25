@@ -1,7 +1,7 @@
 """The boundary between GhostCrawler and the Apps on this PC."""
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -17,6 +17,16 @@ class App:
     never shown."""
     location: str
     """Where it is, to show to the user: a path, a website, or Windows' name for a Store App."""
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One of the profiles of a browser."""
+
+    name: str
+    """As the browser shows it. Several can have the same one."""
+    id: str
+    """The name of its folder, which no other profile of that browser has."""
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,19 @@ class AppsBackend(Protocol):
 
         The window comes later. This can take as long as Windows is busy, or asks the user
         something, and is called in a thread of its own.
+        """
+        ...
+
+    def profiles(self, app: App) -> Sequence[Profile]:
+        """Those that can be chosen, in no particular order. None but for Chrome and Edge."""
+        ...
+
+    def open_app_with(self, app: App, profile: Profile | None, value: str | None) -> None:
+        """The same as open_app, in one of its profiles, and with a web address or the path of a
+        file for it to open.
+
+        The value is passed as one value, or not at all: that raises OSError, as for an App that
+        cannot be given one.
         """
         ...
 
@@ -169,6 +192,11 @@ class FakeAppsBackend:
         never comes."""
         self.one_window: Sequence[App] = ()
         """The Apps that bring the window they have to the front instead of opening another."""
+        self.browser_profiles: Mapping[App, Sequence[Profile]] = {}
+        self.takes_nothing: Sequence[App] = ()
+        """The Apps that cannot be given anything to open."""
+        self.opened_with: list[tuple[App, Profile | None, str | None]] = []
+        """What Apps were given, exactly as it was."""
         self._opening: FakeWindow | None = None
         self.open: list[FakeWindow] = list(windows)
         """From the front to the back. Add one to have it open during a run."""
@@ -191,6 +219,15 @@ class FakeAppsBackend:
                 return
         self._opening = self.opens or FakeWindow(app, app.name)
         self.opens = None
+
+    def profiles(self, app: App) -> Sequence[Profile]:
+        return self.browser_profiles.get(app, ())
+
+    def open_app_with(self, app: App, profile: Profile | None, value: str | None) -> None:
+        if app in self.takes_nothing:
+            raise OSError("It cannot be given anything to open")
+        self.opened_with.append((app, profile, value))
+        self.open_app(app)
 
     def is_responding(self, window: AppWindow) -> bool:
         asked = self._at(window)

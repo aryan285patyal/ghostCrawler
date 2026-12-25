@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ghostcrawler import actions
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.gui.shared import ListedAction, PickedPoint, PointPicker
+from ghostcrawler.open_with import checked, shown
 from ghostcrawler.settings import AppsSettings, Button, FigureName, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
     SettingsFileError,
@@ -72,7 +73,9 @@ def summary(item: ListedAction) -> str:
             continue
         label, unit = _name_and_unit(field)
         value = _one_line(item.fields[field]) + (f" {unit}" if unit else "")
-        if not info.repr:
+        if field == "with":
+            others.append(f"with {_opened(item.fields[field])}")
+        elif not info.repr:
             main.append(_length(item.fields[field]))
         elif label == name:  # A Hold's hold_s.
             main.append(value)
@@ -584,6 +587,14 @@ def _shown(value: object) -> str:
 
 def _one_line(value: object) -> str:
     return " ".join(_shown(value).split())
+
+
+def _opened(value: object) -> str:
+    """Of what an App is to open, only the site or the file's name."""
+    try:
+        return _one_line(shown(checked(str(value))))
+    except ValueError:
+        return _length(value)
 
 
 def _length(value: object) -> str:

@@ -7,12 +7,14 @@ Windows, and a test is skipped if its App is not there or is already open.
 """
 
 import ctypes
+import json
 import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from ctypes import wintypes
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -26,6 +28,7 @@ from ghostcrawler import (
     CloseAction,
     OpenAction,
     Point,
+    Profile,
     SwitchAction,
     TypeAction,
     WindowSize,
@@ -183,6 +186,7 @@ def test_nothing_is_typed_once_the_window_has_gone(
 
 CHARACTER_MAP = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\charmap.exe"
 CALCULATOR = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+NOTEPAD = "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"
 CLOCK = "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"
 WM_CLOSE = 0x10
 
@@ -237,6 +241,93 @@ def test_an_app_that_allows_one_window_gives_it_again(closing: list[App]) -> Non
 
     assert (first.error, first.note) == (None, None)
     assert second.ok and second.note
+
+
+@pytest.fixture
+def own_browsers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[[str], tuple[App, "WindowsAppsBackend"]]]:
+    """Gives a browser with two new, empty profiles of its own, in a temporary folder.
+
+    Never the user's: neither theirs, nor any window of them, is looked at or changed.
+    """
+    started: list[Any] = []
+    really_start = subprocess.Popen
+
+    def start(command: list[str], **more: Any) -> Any:
+        own = [f"--user-data-dir={tmp_path}", "--no-first-run", "--no-default-browser-check"]
+        started.append(really_start([command[0], *own, *command[1:]], **more))
+        return started[-1]
+
+    def give(app_id: str) -> tuple[App, WindowsAppsBackend]:
+        names = {"One": {"name": "Invented one"}, "Two": {"name": "Invented two"}}
+        listed = json.dumps({"profile": {"info_cache": names}})
+
+        class OwnProfiles(WindowsAppsBackend):
+            def profiles(self, app: App) -> Sequence[Profile]:
+                return [Profile(each["name"], folder) for folder, each in names.items()]
+
+            def windows(self, app: App) -> Sequence[AppWindow]:
+                return [each for each in super().windows(app) if each.id not in users]
+
+        (tmp_path / "Local State").write_text(listed, encoding="utf-8")
+        users: set[int] = set()
+        apps = OwnProfiles()
+        app = next((each for each in apps.apps() if each.id == app_id), None)
+        if app is None:
+            pytest.skip("the browser is not on this PC")
+        users.update(window.id for window in apps.windows(app))
+        monkeypatch.setattr(subprocess, "Popen", start)
+        return app, apps
+
+    yield give
+    monkeypatch.undo()
+    for each in started:  # Only the first is still there, with every window of its own.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(each.pid)], capture_output=True)
+        each.wait()
+
+
+@pytest.mark.parametrize("app_id", ["Chrome", "MSEdge"])
+def test_a_browser_opens_a_file_in_each_profile_also_while_it_runs_in_the_other(
+    app_id: str,
+    own_browsers: Callable[[str], tuple[App, "WindowsAppsBackend"]],
+    tmp_path: Path,
+) -> None:
+    app, apps = own_browsers(app_id)
+    page = tmp_path / "a page & more, 100% (it's).html"
+    page.write_text("<title>GhostCrawler page</title>", encoding="utf-8")
+    actions = [
+        OpenAction(app=app.location, profile=profile, with_=str(page))
+        for profile in ("invented ONE", "Invented two", "Invented one")
+    ]
+
+    results = []
+    in_front = []
+    for result in perform_all(actions, apps=apps):
+        results.append((result.error, result.note))
+        front = apps.front_window()
+        in_front.append(front.id if front else None)
+        time.sleep(1)
+
+    assert results == [(None, None)] * 3
+    assert len(set(in_front)) == 3
+    titles = [window.title for window in apps.windows(app)]
+    assert sum("GhostCrawler page" in title for title in titles) == 3
+    # Each profile that was used has a folder of its own by now.
+    assert (tmp_path / "One" / "Preferences").exists()
+    assert (tmp_path / "Two" / "Preferences").exists()
+
+
+def test_a_store_app_opens_a_file(closing: list[App], tmp_path: Path) -> None:
+    app = not_open_yet(NOTEPAD, closing)
+    file = tmp_path / "a list & more, 100% (it's) -x.txt"
+    file.write_text("milk", encoding="utf-8")
+    apps = WindowsAppsBackend()
+
+    [result] = perform_all([OpenAction(app=app.location, with_=str(file))], apps=apps)
+
+    assert result.error is None
+    assert any(file.stem in window.title for window in apps.windows(app))
 
 
 def click(at: Point, **more: Any) -> ClickAction:

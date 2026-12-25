@@ -30,7 +30,7 @@ from ghostcrawler.gui.shared import ActionList
 OPEN_FILTER = "Action files (*.yaml *.yml *.json);;All files (*)"
 SAVE_FILTER = "Action files (*.yaml *.yml);;All files (*)"
 PLAIN_TEXT_NOTE = (
-    "The saved file has text to type. It is stored as plain text, "
+    "The saved file has text to type, or something to open. It is stored as plain text, "
     "so anyone who can open the file can read it."
 )
 
@@ -142,7 +142,7 @@ class ActionFiles(QWidget):
             self._tell(f"Could not save {path}: {failure}")
             return
         self._now_in(path)
-        self._note.setVisible(any(map(_has_text_to_type, actions)))
+        self._note.setVisible(any(map(_has_private_text, actions)))
         self._actions.mark_saved()
 
     def _now_in(self, path: Path | None) -> None:
@@ -291,9 +291,11 @@ def _swap_in(path: Path, contents: bytes) -> None:
             raise
 
 
-def _has_text_to_type(action: Action) -> bool:
-    """Whether any field is kept out of the repr, as one that may be a password is."""
-    return any(not info.repr for info in type(action).model_fields.values())
+def _has_private_text(action: Action) -> bool:
+    """Whether any field that has a value is kept out of the repr, as one that may be a password
+    is."""
+    fields = type(action).model_fields.items()
+    return any(not info.repr and getattr(action, name) is not None for name, info in fields)
 
 
 def _without_values(mistakes: ActionFileError) -> str:

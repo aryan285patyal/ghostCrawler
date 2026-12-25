@@ -17,6 +17,7 @@ from ghostcrawler import (
     FakeWindow,
     MouseSettings,
     MouseStopped,
+    Point,
     SwitchAction,
     TypeAction,
     perform,
@@ -79,7 +80,7 @@ def test_a_window_that_asks_something_is_left_open_with_its_question(desk: Desk)
 
 
 @pytest.mark.parametrize("answer", ["do not save", "cancel"])
-def test_the_user_may_answer_the_question_meanwhile(desk: Desk, answer: str) -> None:
+def test_the_user_may_answer_the_question_with_a_key_meanwhile(desk: Desk, answer: str) -> None:
     class Answered(FakeMouseBackend):
         def wait(self, seconds: float, check: StopCheck) -> None:
             super().wait(seconds, check)
@@ -146,6 +147,20 @@ def test_a_stop_ends_the_wait_for_the_window_to_close(desk: Desk) -> None:
 
     with pytest.raises(MouseStopped, match="Esc"):
         desk.run(SWITCH, CloseAction())
+
+
+def test_moving_the_mouse_to_answer_is_a_stop_like_any_other(desk: Desk) -> None:
+    class Pushed(FakeMouseBackend):
+        def wait(self, seconds: float, check: StopCheck) -> None:
+            self._position = Point(self._position.x + 30, 0)
+            super().wait(seconds, check)
+
+    desk.mouse = Pushed()
+    desk.notes.asks_before_closing = True
+
+    with pytest.raises(MouseStopped, match="by hand"):
+        desk.run(SWITCH, CloseAction())
+    assert desk.notes.showing
 
 
 def test_a_close_waits_only_if_it_says_so_itself(desk: Desk) -> None:

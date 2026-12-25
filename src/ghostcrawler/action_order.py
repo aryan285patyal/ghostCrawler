@@ -7,6 +7,7 @@ from ghostcrawler.actions import Action, CloseAction
 
 GIVES_A_WINDOW = ("switch",)
 """The types of Action after which there is a Working window. #83 adds "open"."""
+NOTHING_TO_CLOSE = "There is no window to close. An Open or Switch must come first"
 
 
 def check_order(actions: Sequence[Action]) -> None:
@@ -22,7 +23,5 @@ def check_order(actions: Sequence[Action]) -> None:
             )
         elif isinstance(action, CloseAction):
             if not has_window:
-                raise RefusedAction(
-                    number, "There is no window to close. An Open or Switch must come first"
-                )
+                raise RefusedAction(number, NOTHING_TO_CLOSE)
             closed = True

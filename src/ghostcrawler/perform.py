@@ -164,7 +164,7 @@ def perform_all(
 
     Loop over it: each Action is carried out only when its result is asked for.
     Every target and App and the order are checked first, so that a target on no monitor, an App
-    that is unknown, or anything but a Switch after a Close cannot leave the Actions half done: it
+    that is unknown, or a Close in an impossible place cannot leave the Actions half done: it
     raises ActionError before anything moves.
     Raises OSError without a mouse. The window of a Switch is the one that the Actions after it
     are carried out in, and is brought to the front again before each.

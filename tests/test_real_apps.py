@@ -1,5 +1,5 @@
-"""Switches between real windows and closes them, each of a program of its own. Run on Windows, with your hands off
-the mouse and keyboard: uv run pytest -m real_apps
+"""Switches between real windows and closes them, each of a program of its own. Run on Windows,
+with your hands off the mouse and keyboard: uv run pytest -m real_apps
 
 Only windows that these tests opened are ever used, by a title that no other window has. Each test
 runs this file as a program that opens one.

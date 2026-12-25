@@ -1,6 +1,7 @@
 """Closing the Working window."""
 
 from ghostcrawler.action_error import ActionError
+from ghostcrawler.action_order import NOTHING_TO_CLOSE
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.working_window import WorkingWindow, wait_until
 
@@ -15,7 +16,7 @@ def close(working: WorkingWindow, mouse: GuardedMouse) -> None:
     """
     window = working.window
     if not window:
-        raise ActionError("There is no window to close. An Open or Switch must come first")
+        raise ActionError(NOTHING_TO_CLOSE)
     apps = working.apps
     if not apps.is_showing(window):
         raise ActionError(f'The window "{window.title}" is not there any more')

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.bench_view import BenchView
+from ghostcrawler.gui.garbage import collected_in_main_thread
 from ghostcrawler.gui.hidden_capture import HiddenCapture
 from ghostcrawler.gui.point_picker import ScreenshotPointPicker
 from ghostcrawler.gui.runner import ActionRunner
@@ -48,6 +49,14 @@ def open_gui(
         app.setStyle("Fusion")  # What Windows 10 gets by default has no dark mode.
     # The main window is hidden during a screenshot, and closing another must not end it all.
     app.setQuitOnLastWindowClosed(False)
+    with collected_in_main_thread():
+        return _show_until_closed(app, mouse, keyboard, screen)
+
+
+def _show_until_closed(
+    app: QApplication, mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen
+) -> int:
+    """On its own, so that garbage is last collected with no reference left here."""
     window = build_window(mouse, keyboard, screen)
     window.closed.connect(lambda: app.exit(0))
     window.show()

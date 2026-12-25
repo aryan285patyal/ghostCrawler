@@ -1,6 +1,5 @@
 """Running Actions with the GUI out of the way."""
 
-import gc
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -48,8 +47,7 @@ class ActionRunner(Runner):
         self._over.connect(self._after_work, Qt.ConnectionType.QueuedConnection)
         app = QCoreApplication.instance()
         assert app
-        # Python waits for the worker before it exits, so do not let it go on with the list.
-        app.aboutToQuit.connect(self._stop)
+        app.aboutToQuit.connect(self._stop_at_once)
 
     def run(self, actions: Sequence[Action], countdown_s: float) -> None:
         run = _Run(list(actions), _StoppableMouse(self._mouse))
@@ -68,23 +66,25 @@ class ActionRunner(Runner):
         if early_end:
             self._end(early_end)
 
-    def _stop(self) -> None:
+    def _stop_at_once(self) -> None:
+        """The GUI is ending. Python would wait for the worker, which must not go on with the
+        list, nor outlive this runner."""
         if self._current:
             self._current.mouse.ask_to_stop()
+        if self._worker:
+            self._worker.join()
 
     def _after_countdown(self, why: Exception | None) -> None:
         assert self._current
         try:
             if why:
                 raise why
-            self._worker = threading.Thread(target=self._work, args=(self._current,), name="run")
-            # Garbage collection in the worker could destroy a QObject there, which crashes Qt.
-            gc.disable()
-            self._worker.start()
+            worker = threading.Thread(target=self._work, args=(self._current,), name="run")
+            worker.start()
+            self._worker = worker
         except MouseStopped as stop:
             self._end(RunEnd("cancelled", str(stop)))
         except Exception as problem:
-            gc.enable()
             self._end(_failure(problem))
 
     def _work(self, run: "_Run") -> None:
@@ -134,7 +134,6 @@ class ActionRunner(Runner):
         assert self._worker
         self._worker.join()
         self._worker = None
-        gc.enable()
         self._end(end)
 
     def _end(self, end: RunEnd) -> None:

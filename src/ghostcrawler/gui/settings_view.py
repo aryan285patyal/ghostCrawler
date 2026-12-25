@@ -1,11 +1,11 @@
 """The View for changing the saved settings."""
 
 from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Literal, get_args, get_origin
 
 from pydantic.fields import FieldInfo
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QImage,
@@ -233,6 +233,9 @@ class _Picture(QWidget):
         # nothing can arrive once this widget is gone.
         self._look = QTimer(self, interval=LOOK_EVERY_MS)
         self._look.timeout.connect(self._take_finished)
+        app = QCoreApplication.instance()
+        assert app
+        app.aboutToQuit.connect(self._wait_for_drawing)
 
     def show_paths(self, settings: MouseSettings) -> None:
         self._settings = settings
@@ -246,6 +249,11 @@ class _Picture(QWidget):
             painter.fillRect(self.rect(), Qt.GlobalColor.white)
             if self._image:
                 painter.drawImage(0, 0, self._image)
+
+    def _wait_for_drawing(self) -> None:
+        """The GUI is ending, and no thread may go on working after it."""
+        if self._drawing:
+            wait([self._drawing])
 
     def _redraw(self) -> None:
         """Draw the latest settings, after what is being drawn now. Any in between are skipped."""

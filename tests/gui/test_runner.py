@@ -400,7 +400,7 @@ def test_qt_objects_are_never_destroyed_in_the_worker(run: Run, mouse: Desk) -> 
 
     assert "run" not in collected_in and workers[0].name == "run"
     assert alive_at_the_end == [False]
-    assert gc.isenabled()
+    assert not gc.isenabled(), "The runner turned on what the whole GUI needs to be off"
 
 
 def test_only_one_run_goes_on_at_a_time(run: Run, mouse: Desk) -> None:

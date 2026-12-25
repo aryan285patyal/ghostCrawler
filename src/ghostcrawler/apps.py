@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from ghostcrawler.geometry import Area
+
 
 @dataclass(frozen=True)
 class App:
@@ -54,6 +56,11 @@ class AppsBackend(Protocol):
 
     def is_minimised(self, window: AppWindow) -> bool: ...
 
+    def visible_area(self, window: AppWindow) -> Area:
+        """Where it is seen on the desktop, in physical pixels, without the invisible border that
+        Windows adds. Parts can be off every monitor. Means nothing while it is minimised."""
+        ...
+
     def has_more_rights(self, window: AppWindow) -> bool:
         """Whether its App runs as administrator and this program does not. Also if Windows
         will not say, because then it would not let the App be used either."""
@@ -97,6 +104,8 @@ class FakeWindow:
     """Whether it opens a dialog and stays when it is asked to close."""
     belongs_to: "FakeWindow | None" = None
     """The window that this is a dialog of."""
+    area: Area = Area(0, 0, 1920, 1080)
+    """Where it is seen. Change it to move the window."""
 
 
 class FakeAppsBackend:
@@ -143,6 +152,9 @@ class FakeAppsBackend:
 
     def is_minimised(self, window: AppWindow) -> bool:
         return self._at(window).minimised
+
+    def visible_area(self, window: AppWindow) -> Area:
+        return self._at(window).area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return self._at(window).administrator

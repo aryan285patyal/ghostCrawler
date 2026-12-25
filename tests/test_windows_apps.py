@@ -102,9 +102,14 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
         else []
     )
     assert all(isinstance(each, bool) for each in answers)
+    if front and not apps.is_minimised(front):
+        area = apps.visible_area(front)
+        assert area.width > 0 and area.height > 0
     gone = AppWindow(id=0, title="None")
     assert not apps.is_showing(gone) and apps.has_more_rights(gone)
     assert not apps.is_minimised(gone)
+    with pytest.raises(OSError, match="does not say where"):
+        apps.visible_area(gone)
     apps.windows(apps.apps()[0])
 
 

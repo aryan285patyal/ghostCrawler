@@ -52,7 +52,7 @@ def shown_windows() -> Sequence[ShownWindow]:
     return [
         ShownWindow(title_of(window), area)
         for window in _all_windows()
-        if _is_showing(window) and (area := _area(window))
+        if _is_showing(window) and (area := area_of(window))
     ]
 
 
@@ -98,7 +98,7 @@ def is_there(window: int) -> bool:
     return not cloaked.value
 
 
-def _area(window: int) -> Area | None:
+def area_of(window: int) -> Area | None:
     """Where the window is, without the invisible border that Windows puts around it."""
     rect = wintypes.RECT()
     failed = dwmapi.DwmGetWindowAttribute(

@@ -19,6 +19,7 @@ from ghostcrawler import (
     AppWindow,
     ClickAction,
     CloseAction,
+    Point,
     SwitchAction,
     TypeAction,
     perform_all,
@@ -65,6 +66,14 @@ class OwnWindow:
 
     def text(self) -> str:
         return self._ask("text").removesuffix("\n")
+
+    def move(self) -> None:
+        """300 pixels to the right and 150 down."""
+        self._ask("move")
+
+    def clicked(self) -> str:
+        """Where in the text box the last click was, as the window itself was told."""
+        return self._ask("clicked").removesuffix("\n")
 
     def minimise(self) -> None:
         self._ask("minimise")
@@ -194,6 +203,26 @@ def test_a_window_that_asks_something_stays_with_its_question(
     assert apps.is_showing(window)
 
 
+@pytest.mark.parametrize("minimised", [False, True])
+def test_a_point_measured_from_the_window_hits_the_same_spot_after_it_has_moved(
+    windows: tuple[OwnWindow, OwnWindow], minimised: bool
+) -> None:
+    first, _ = windows
+    click = ClickAction(from_="window", x=250, y=150, duration_s=0)
+    results = perform_all([first.switch(), click, click], apps=OwnApps())
+    assert next(results).ok
+
+    before, spot = next(results), first.clicked()
+    first.move()
+    if minimised:
+        first.minimise()
+    after = next(results)
+
+    assert (before.error, after.error) == (None, None)
+    assert before.end and after.end == Point(before.end.x + 300, before.end.y + 150)
+    assert spot and first.clicked() == spot
+
+
 def _show_a_window(title: str) -> None:
     """What this file does as a program: open a text box, and answer what is asked about it."""
     import threading
@@ -207,17 +236,29 @@ def _show_a_window(title: str) -> None:
     box = tkinter.Text(root)
     box.pack(fill="both", expand=True)
     box.focus_set()
+    clicked = ""
+
+    def note(click: "tkinter.Event[tkinter.Text]") -> None:
+        nonlocal clicked
+        clicked = f"{click.x} {click.y}"
+
+    box.bind("<Button-1>", note)
 
     def question() -> None:
         messagebox.askyesnocancel("Question", "Save the changes?", parent=root)
 
     def answer(asked: str) -> None:
+        nonlocal clicked
         if asked == "minimise":
             root.iconify()
         if asked == "question":
             root.protocol("WM_DELETE_WINDOW", question)
+        if asked == "move":
+            root.geometry("+500+350")
+            clicked = ""
         root.update()
-        print(box.get("1.0", "end-1c").replace("\n", " ") if asked == "text" else "", flush=True)
+        answers = {"text": box.get("1.0", "end-1c").replace("\n", " "), "clicked": clicked}
+        print(answers.get(asked, ""), flush=True)
 
     def listen() -> None:
         for line in sys.stdin:

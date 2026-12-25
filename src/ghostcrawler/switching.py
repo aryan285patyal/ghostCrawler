@@ -3,6 +3,7 @@
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.actions import SwitchAction
 from ghostcrawler.apps import App, AppsBackend, AppWindow
+from ghostcrawler.sizing import give_size
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.working_window import WorkingWindow, bring_to_front
 
@@ -11,6 +12,7 @@ def switch(action: SwitchAction, working: WorkingWindow, mouse: GuardedMouse) ->
     """Make the one window that fits the Working window, in front."""
     window = find_window(working.find_app(action.app), action.title, working.apps)
     bring_to_front(window, working.apps, mouse)
+    give_size(action.size, window, working.apps, mouse)
     working.window = window
 
 

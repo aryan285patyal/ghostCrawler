@@ -32,6 +32,7 @@ from ghostcrawler.windows_of_apps import (
     restore,
 )
 from ghostcrawler.windows_opening import is_responding, start
+from ghostcrawler.windows_sizing import is_maximised, maximise, resize
 
 COINIT_APARTMENTTHREADED = 0x2
 RPC_E_CHANGED_MODE = -0x7FFEFEFA
@@ -168,6 +169,15 @@ class WindowsAppsBackend:
         if not area:
             raise OSError(f'Windows does not say where the window "{window.title}" is')
         return area
+
+    def is_maximised(self, window: AppWindow) -> bool:
+        return is_maximised(window.id)
+
+    def maximise(self, window: AppWindow) -> None:
+        maximise(window.id)
+
+    def resize(self, window: AppWindow, width: int, height: int) -> None:
+        resize(window.id, width, height)
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return has_more_rights(window.id)

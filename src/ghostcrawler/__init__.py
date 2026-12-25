@@ -7,6 +7,8 @@ from ghostcrawler.actions import (
     MoveAction,
     TypeAction,
 )
+from ghostcrawler.app_names import list_apps
+from ghostcrawler.apps import App, AppsBackend, FakeAppsBackend
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import FakeKeyboardBackend, KeyboardBackend, Window
@@ -26,8 +28,11 @@ __all__ = [
     "Action",
     "ActionError",
     "ActionResult",
+    "App",
+    "AppsBackend",
     "Area",
     "ClickAction",
+    "FakeAppsBackend",
     "FakeKeyboardBackend",
     "FakeMouseBackend",
     "FakeScreen",
@@ -51,6 +56,7 @@ __all__ = [
     "Window",
     "ask",
     "capture",
+    "list_apps",
     "load_keyboard_settings",
     "load_settings",
     "perform",

@@ -4,6 +4,8 @@
 use rune::{Color, Drag, El, Phase, Spring, TextStyle, Tx, col, el, row, text};
 
 use crate::State;
+use crate::letters::{Heading, h2, metal};
+use crate::scene::Spot;
 use crate::tokens::*;
 
 pub const QUICK: Spring = Spring::new(0.3, 0.15);
@@ -12,12 +14,11 @@ pub fn para(key: &str, s: &str, style: TextStyle, color: Color) -> El {
     text(s).key(key.to_owned()).font(style).color(color).wrap().selectable(true)
 }
 
-/// A section, with its heading and a paragraph. Its key is the anchor that links go to.
-pub fn section(id: &str, title: &str, lead: &str, bp: Bp, ink: Color, soft: Color) -> El {
-    let h2 = bp.h2();
-    col().key(id.to_owned()).role("region").label(title).w_full().py(if bp.phone() { 56.0 } else { 88.0 })
-        .child(text(title).key([id, "-h"].concat()).role("heading").level(2).font(h2).color(ink).wrap().selectable(true).max_w(h2.size * 15.0))
-        .child(para(&[id, "-p"].concat(), lead, BODY, soft).max_w(MEASURE).mt(16.0))
+/// A section, with its metal heading and a paragraph. Its key is the anchor that links go to.
+pub fn section(s: &State, id: &str, heading: &'static Heading, spot: Spot, lead: &str, bp: Bp) -> El {
+    col().key(id.to_owned()).role("region").label(heading.text.replace('\n', " ")).w_full().py(if bp.phone() { 56.0 } else { 96.0 })
+        .child(metal(&s.scene, &[id, "-h"].concat(), heading, h2(bp), bp.phone(), 0.24, 2, spot))
+        .child(para(&[id, "-p"].concat(), lead, BODY, SOFT).max_w(MEASURE).mt(14.0))
 }
 
 /// Side by side on a wide page, one under the other on a narrow one.
@@ -32,7 +33,7 @@ pub fn beside(e: El, bp: Bp) -> El {
 
 /// The dark box that a demo plays in.
 pub fn stage(key: &str, w: f32, h: f32) -> El {
-    el().key(key.to_owned()).size(w, h).radius(R).fill(PANEL).clip_rounded(R)
+    el().key(key.to_owned()).size(w, h).radius(R).fill(PANEL.alpha(0.42)).border(1.0, LINE.alpha(0.6)).clip_rounded(R)
 }
 
 fn pill(key: &str, label: &str, fill: Color, hover: Color, ink: Color) -> El {
@@ -40,20 +41,25 @@ fn pill(key: &str, label: &str, fill: Color, hover: Color, ink: Color) -> El {
         .child(text(label).key("label").font(STRONG).color(ink))
 }
 
-/// The main button of the page: a link.
-pub fn link_button(key: &str, label: &str, href: &str) -> El {
-    pill(key, label, INK, Color::WHITE, NIGHT).href(href)
-}
-
-/// A quieter link.
+/// A quiet link.
 pub fn quiet_link(key: &str, label: &str, href: &str) -> El {
     pill(key, label, RAISED, LINE, INK).href(href)
 }
 
-/// The download button. There is nothing to download yet, so pressing it says that.
-pub fn soon_button(key: &str) -> El {
-    pill(key, "Download coming soon", AMBER, AMBER.mix(Color::WHITE, 0.25), NIGHT).role("button").focusable(true)
-        .on_press(|s: &mut State| s.asked_download = true)
+/// The download button. There is nothing to download yet, so pressing it says that. On the live page it
+/// is a blank plate until the ghost gets into it.
+pub fn soon_button(s: &State, key: &str, w: f32) -> El {
+    let words = text("Download coming soon").key("label").font(STRONG).color(if s.scene.live { Color::WHITE } else { NIGHT });
+    let button = row().key(key.to_owned()).size(w, 58.0).radius(29.0).role("button").label("Download coming soon").focusable(true)
+        .on_press(|s: &mut State| s.asked_download = true);
+    if s.scene.live { s.scene.plate(button.center_y().pl(w * 0.5 - 88.0).child(words), Spot::Download, 0, [36.0, 1.0], false, 29.0) } else { button.center().fill(TRAIL).child(words) }
+}
+
+/// The page's one chrome link.
+pub fn chrome_link(s: &State, key: &str, label: &str, href: &str, w: f32) -> El {
+    let button = row().key(key.to_owned()).size(w, 58.0).radius(29.0).center().href(href).label(label)
+        .child(text(label).key("label").font(STRONG).color(if s.scene.live { Color::WHITE } else { NIGHT }));
+    if s.scene.live { s.scene.plate(button, Spot::LinkedIn, 1, [36.0, 1.0], true, 29.0) } else { button.fill(INK) }
 }
 
 /// A small button inside a demo.

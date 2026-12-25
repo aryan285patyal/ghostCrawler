@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0f1524" />
+    <meta name="theme-color" content="#05070d" />
     <title>GhostCrawler · Your mouse is haunted</title>
     <meta name="description" content="GhostCrawler drives the real mouse and keyboard of a Windows PC, the way a hand does. Try its movement live, watch a recorded run, and see how far it has got." />
     <link rel="canonical" href="__URL__" />
@@ -27,28 +27,175 @@
         --rune-sans: "Bricolage Grotesque", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
         --rune-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
       }
-      html { background: #0f1524; color: #eef2ff; font: 400 17px/27px var(--rune-sans); text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+      html { background: #05070d; color: #f1f2f8; font: 400 17px/27px var(--rune-sans); text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
       body { margin: 0; }
-      #still { margin: 0; padding: 10px 16px; background: #ffc35c; color: #0f1524; text-align: center; font-size: 15px; line-height: 22px; }
+      #still { margin: 0; padding: 10px 16px; background: #ffc35c; color: #05070d; text-align: center; font-size: 15px; line-height: 22px; }
       :focus-visible { outline: 3px solid #ffc35c; outline-offset: 3px; border-radius: 6px; }
-      ::selection { background: rgb(142 168 255 / 0.4); }
+      ::selection { background: rgb(255 154 82 / 0.4); }
       /* A press on a control is not a text selection. */
       [data-rune-a11y] :is([role="button"], [role="slider"], [role="radio"], button), [data-rune-a11y] :is([role="button"], button) * { user-select: none; -webkit-user-select: none; }
       @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+      /* The loading screen: a mould that fills with molten metal, where the ghost will hover. */
+      .casting { overflow: hidden; scrollbar-gutter: stable; }
+      #cast { display: none; }
+      .casting #cast { display: block; position: fixed; inset: 0; z-index: 10; background: #020309; transition: opacity 0.7s ease-out; --r: min(27vw, 21vh); --r: min(27vw, 21lvh); }
+      #cast svg { position: absolute; left: calc(50% - 1.3 * var(--r)); top: calc(33vh - 1.3 * var(--r)); top: calc(33lvh - 1.3 * var(--r)); width: calc(2.6 * var(--r)); height: calc(2.8 * var(--r)); overflow: visible; }
+      #cast .mould { fill: #070a12; stroke: #39425a; stroke-width: 0.018; stroke-dasharray: 0.07 0.05; }
+      #cast .cold { opacity: 0; transition: opacity 0.5s ease-in; }
+      #cast.cooled .cold { opacity: 1; }
+      #cast p { position: absolute; left: 0; right: 0; top: 62vh; margin: 0; text-align: center; color: #b3bacb; font-size: 15px; font-variant-numeric: tabular-nums; }
+      #cast button { position: absolute; left: 50%; top: calc(62vh + 48px); translate: -50% 0; visibility: hidden; min-height: 44px; padding: 0 20px; border: 1px solid #39425a; border-radius: 22px; background: none; color: #f1f2f8; font: inherit; font-size: 15px; cursor: pointer; }
+      #cast.slow button { visibility: visible; }
+      #cast.done { opacity: 0; pointer-events: none; }
     </style>
+    <script>
+      // Only a browser that may be able to draw the live page has anything to wait for.
+      if (navigator.gpu) document.documentElement.classList.add("casting");
+      // Sharper than 1.5 looks the same on this page and costs far more. A slow graphics chip gets less still.
+      const ghostSharp = { cap: 1.5, real: Object.getOwnPropertyDescriptor(window, "devicePixelRatio").get };
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => Math.min(ghostSharp.cap, ghostSharp.real.call(window)) });
+    </script>
     <!-- rune:css -->
   </head>
   <body>
-    <p id="still" hidden>You're seeing the still version. The live demos need WebGPU, which current versions of Chrome and Edge have.</p>
+    <div id="cast" role="progressbar" aria-label="Loading the page" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <svg viewBox="-1.3 -1.3 2.6 2.8" aria-hidden="true">
+        <defs>
+          <path id="shape" d="M-1.01 1.13 L-1 0 A1 1 0 0 1 1 0 L1.01 1.13 Q0.84 1.34 0.67 1.17 T0.34 1.17 T0 1.17 T-0.34 1.17 T-0.67 1.17 T-1.01 1.13 Z" />
+          <clipPath id="inside"><use href="#shape" /></clipPath>
+          <linearGradient id="molten" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c9" /><stop offset="0.08" stop-color="#ffb347" /><stop offset="0.5" stop-color="#f0641a" /><stop offset="1" stop-color="#7a1c08" /></linearGradient>
+          <linearGradient id="chrome" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#8d9ccb" /><stop offset="0.35" stop-color="#2c3a68" /><stop offset="0.6" stop-color="#141a30" /><stop offset="0.9" stop-color="#7d4a34" /></linearGradient>
+        </defs>
+        <use class="mould" href="#shape" />
+        <g clip-path="url(#inside)">
+          <path id="metal" fill="url(#molten)" d="" />
+          <rect class="cold" x="-1.3" y="-1.3" width="2.6" height="2.8" fill="url(#chrome)" />
+          <g class="cold" fill="#020309"><ellipse cx="-0.32" cy="-0.02" rx="0.15" ry="0.215" /><ellipse cx="0.32" cy="-0.02" rx="0.15" ry="0.215" /></g>
+        </g>
+      </svg>
+      <p><span id="cast-says">Casting the ghost</span> <span id="cast-part">0%</span></p>
+      <button type="button" id="cast-skip">Read the plain page instead</button>
+    </div>
+    <p id="still" hidden>You're seeing the still version. The live page needs WebGPU, which current versions of Chrome and Edge have.</p>
     <!-- rune:body -->
     <script type="module">
       // The page is already here as HTML. This hands it to Rune, which draws the same page on the GPU and
       // brings it to life. Without WebGPU, or if loading fails, the HTML stays.
-      const start = () => import("./app/ghostcrawler_site.js").then(app => app.default()).catch(error => console.error(error));
+      const root = document.documentElement, cast = document.getElementById("cast");
+      const calm = matchMedia("(prefers-reduced-motion: reduce)");
+      const canvas = () => document.querySelector("canvas[data-rune-canvas]");
+      const began = performance.now();
+      let first = true;
+      try { first = !localStorage.getItem("cast"); localStorage.setItem("cast", "1"); } catch {}
+
+      // ---- the loading screen
+      const parts = { app: [0, __WASM_BYTES__], fonts: [0, 300000], pictures: [0, 500000] };
+      let shown = 0, setting = 0, ready = false, left = false;
+      const leave = () => {
+        if (left) return;
+        left = true;
+        cast.classList.add("done");
+        root.classList.remove("casting");
+        cast.style.display = "block";
+        setTimeout(() => cast.remove(), 750);
+      };
+      const pour = now => {
+        if (left) return;
+        const sums = Object.values(parts).reduce((a, [got, all]) => [a[0] + Math.min(got, all), a[1] + all], [0, 0]);
+        // The last part is the metal setting: the graphics driver making the shaders. That says nothing
+        // of how far it is, so the level creeps, always slower, and never gets there before it's true.
+        const got = sums[0] / sums[1];
+        if (got >= 1 && !setting) { setting = now; document.getElementById("cast-says").textContent = "Letting it set"; }
+        const real = ready ? 1 : got * 0.72 + (setting ? 0.26 * (1 - Math.exp((setting - now) / 3500)) : 0);
+        shown += Math.min(real - shown, first ? 0.012 : 0.06);
+        const y = 1.35 - 2.45 * shown, wave = calm.matches ? 0 : 0.035 * (1 - shown * 0.6);
+        let d = `M-1.4 1.6`;
+        for (let x = -1.4; x <= 1.41; x += 0.1) d += ` L${x.toFixed(2)} ${(y + wave * Math.sin(x * 5 + now / 260) + wave * 0.6 * Math.sin(x * 9 - now / 190)).toFixed(3)}`;
+        document.getElementById("metal").setAttribute("d", d + " L1.4 1.6 Z");
+        const part = Math.round(shown * 100);
+        document.getElementById("cast-part").textContent = part + "%";
+        cast.setAttribute("aria-valuenow", part);
+        if (now - began > 9000) cast.classList.add("slow");
+        if (shown > 0.995 && ready) {
+          document.getElementById("cast-says").textContent = "";
+          document.getElementById("cast-part").textContent = "";
+          cast.classList.add("cooled");
+          setTimeout(leave, first && !calm.matches ? 650 : 200);
+        } else requestAnimationFrame(pour);
+      };
+      document.getElementById("cast-skip").onclick = leave;
+
+      // ---- what the app asks of the page, once a frame
+      let target = null, at = 0, before = 0, frames = 0, since = 0, slow = 0, tall = 0, sheet = null;
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;top:0;height:100vh;height:100lvh;width:0;visibility:hidden;pointer-events:none";
+      document.body.append(probe);
+      const measure = () => { tall = probe.getBoundingClientRect().height || innerHeight; };
+      measure();
+      addEventListener("resize", measure);
+      window.ghostPage = {
+        // Where the page is scrolled to. A mouse wheel's steps are eased here, in the same moment as the frame is drawn.
+        scroll() {
+          const now = performance.now(), dt = Math.min((now - before) / 1000, 0.1);
+          before = now;
+          if (target !== null) {
+            if (Math.abs(scrollY - at) > 3) target = null; // something else has scrolled the page
+            else {
+              at += (target - at) * (1 - Math.exp(-dt * 7.5));
+              if (Math.abs(target - at) < 0.4) at = target;
+              scrollTo({ top: at, behavior: "instant" });
+              if (at === target) target = null; else return at = scrollY;
+            }
+          }
+          return at = scrollY;
+        },
+        width: () => root.clientWidth,
+        height: () => tall,
+        // Fixes the canvas to the screen and draws the scroll into it, so what stays put and what moves can't part.
+        hold(y) {
+          sheet ??= canvas();
+          if (sheet) { sheet.style.position = "fixed"; sheet.style.translate = `0 ${-y}px`; }
+          const now = performance.now();
+          frames++;
+          if (now - since < 1000) return;
+          // Too slow two seconds running: draw fewer pixels.
+          const rate = frames * 1000 / (now - since);
+          slow = since && now - since < 1500 && left && rate < 48 ? slow + 1 : 0;
+          since = now; frames = 0;
+          if (slow > 1 && ghostSharp.cap > 0.7) { ghostSharp.cap = Math.max(0.7, Math.min(ghostSharp.cap, ghostSharp.real.call(window)) * 0.8); slow = 0; dispatchEvent(new Event("resize")); }
+        },
+        ready() { ready = true; },
+      };
+      addEventListener("wheel", e => {
+        if (!canvas() || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented || calm.matches || root.classList.contains("casting")) return;
+        e.preventDefault();
+        const by = e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1);
+        if (target === null) at = scrollY;
+        target = Math.max(0, Math.min((target ?? scrollY) + by, root.scrollHeight - innerHeight));
+      }, { passive: false });
+      for (const other of ["pointerdown", "keydown", "touchstart"]) addEventListener(other, () => { target = null; }, { passive: true });
+
+      // ---- loading
+      const counted = async (url, part) => {
+        const got = await fetch(url);
+        if (!got.ok) throw new Error(`${url}: ${got.status}`);
+        const count = new TransformStream({ transform(chunk, to) { parts[part][0] += chunk.byteLength; to.enqueue(chunk); } });
+        return new Response(got.body.pipeThrough(count), { headers: { "content-type": got.headers.get("content-type") ?? "" } });
+      };
+      const all = async (part, waits) => { await Promise.allSettled(waits); parts[part][0] = parts[part][1]; };
+      const picture = src => { const i = new Image(); i.src = src; return i.decode(); };
+      const start = async () => {
+        all("fonts", [document.fonts.load('800 40px "Bricolage Grotesque"'), document.fonts.load('400 13px "JetBrains Mono"')]);
+        const pictures = all("pictures", [picture("img/gui.gif"), picture("img/gui-actions.png")]);
+        const [app, wasm] = await Promise.all([import("./app/ghostcrawler_site.js"), counted("app/ghostcrawler_site_bg.wasm", "app"), pictures]);
+        await app.default({ module_or_path: wasm });
+        parts.app[0] = parts.app[1];
+      };
+      if (navigator.gpu) requestAnimationFrame(pour);
       // Ask for a GPU first: some browsers have the API and no GPU to go with it.
       const gpu = await navigator.gpu?.requestAdapter().catch(() => null);
-      if (gpu) await start();
-      if (!document.querySelector("canvas[data-rune-canvas]")) document.getElementById("still").hidden = false;
+      if (gpu) await start().catch(error => console.error(error));
+      if (!canvas()) { leave(); document.getElementById("still").hidden = false; }
       // Rune hears keys only while its canvas has focus. Pass Esc on, so it stops the ghost from anywhere.
       addEventListener("keydown", e => {
         const canvas = document.querySelector("canvas[data-rune-canvas]");

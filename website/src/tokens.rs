@@ -1,5 +1,5 @@
-//! The page's colours, type and breakpoints. Night blue with the pale blue of a pointer's trail, as
-//! in the README, and one warm colour for what isn't finished.
+//! The page's colours, type and breakpoints: a near-black desk, silver words, and one colour of light,
+//! which is fire.
 
 use rune::{Color, TextStyle};
 
@@ -11,20 +11,20 @@ const fn lin(r: f32, g: f32, b: f32) -> Color {
     Color { r, g, b, a: 1.0 }
 }
 
-pub const NIGHT: Color = lin(0.00478, 0.00750, 0.01764); // #0f1524
-pub const PANEL: Color = lin(0.00913, 0.01444, 0.03689); // #182036
-pub const RAISED: Color = lin(0.01681, 0.02624, 0.06848); // #232d4a
-pub const LINE: Color = lin(0.02843, 0.04374, 0.11697); // #2f3b60
-pub const INK: Color = lin(0.85499, 0.88792, 1.00000); // #eef2ff
-pub const SOFT: Color = lin(0.40198, 0.46208, 0.67244); // #aab5d6
-pub const TRAIL: Color = lin(0.27050, 0.39157, 1.00000); // #8ea8ff
-pub const GREEN: Color = lin(0.11444, 0.65837, 0.32314); // #5fd49a
+pub const NIGHT: Color = lin(0.00152, 0.00212, 0.00402); // #05070d
+pub const PANEL: Color = lin(0.00368, 0.00518, 0.01033); // #0c101a
+pub const RAISED: Color = lin(0.01033, 0.01444, 0.02956); // #1a2030
+pub const LINE: Color = lin(0.02519, 0.03434, 0.06480); // #2c3448
+pub const INK: Color = lin(0.87962, 0.88792, 0.93869); // #f1f2f8
+pub const SOFT: Color = lin(0.45079, 0.49102, 0.59720); // #b3bacb
+pub const TRAIL: Color = lin(1.00000, 0.32314, 0.08438); // #ff9a52
+pub const GREEN: Color = lin(0.15896, 0.67244, 0.35153); // #6fd6a0
 pub const RED: Color = lin(1.00000, 0.25818, 0.29614); // #ff8b94
 pub const AMBER: Color = lin(1.00000, 0.54572, 0.10702); // #ffc35c
-/// The one light section, and the ink on it.
-pub const DAWN: Color = lin(0.73791, 0.79130, 1.00000); // #dfe6ff
-pub const DAWN_INK: Color = lin(0.00700, 0.01096, 0.03310); // #141b33
-pub const DAWN_SOFT: Color = lin(0.05286, 0.07227, 0.17465); // #414c74
+/// Paper, for the made-up windows on the desk, and the ink on it.
+pub const PAPER: Color = lin(0.69387, 0.70838, 0.76815); // #d9dbe3
+pub const PAPER_INK: Color = lin(0.00700, 0.00913, 0.01521); // #141821
+pub const PAPER_SOFT: Color = lin(0.07227, 0.08650, 0.12744); // #4c5364
 
 pub const R: f32 = 14.0;
 pub const CONTENT: f32 = 1120.0;
@@ -45,6 +45,10 @@ impl Bp {
 
     pub fn of(width: f32) -> Bp {
         Bp(Self::STEPS.iter().copied().rfind(|&s| width >= f32::from(s)).unwrap_or(0))
+    }
+    /// The breakpoint whose stages are this wide.
+    pub fn of_stage(w: f32) -> Bp {
+        Bp(Self::STEPS.into_iter().find(|&s| (Bp(s).stage() - w).abs() < 1.0).unwrap_or(1168))
     }
     pub fn phone(self) -> bool {
         self.0 < 560
@@ -69,15 +73,27 @@ impl Bp {
             _ => 740.0,
         }
     }
-    pub fn h1(self) -> TextStyle {
-        match self.0 {
-            0 => TextStyle::new(44.0, 800.0).lh(46.0).tracking(-1.0),
-            ..560 => TextStyle::new(52.0, 800.0).lh(53.0).tracking(-1.3),
-            560 | 760 => TextStyle::new(80.0, 800.0).lh(78.0).tracking(-2.0),
-            _ => TextStyle::new(104.0, 800.0).lh(98.0).tracking(-2.8),
-        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let light = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05;
+        (light(a) / light(b)).max(light(b) / light(a))
     }
-    pub fn h2(self) -> TextStyle {
-        if self.phone() { TextStyle::new(32.0, 750.0).lh(36.0).tracking(-0.6) } else { TextStyle::new(48.0, 750.0).lh(52.0).tracking(-1.0) }
+
+    #[test]
+    fn words_can_be_read_wherever_they_are_put() {
+        // The desk at its brightest: under the lamp, and at the foot of the page at dawn.
+        let (lamplit, dawn) = (lin(0.135, 0.048, 0.012), lin(0.10, 0.045, 0.06));
+        for back in [NIGHT, PANEL, RAISED, lamplit, dawn] {
+            assert!(contrast(INK, back) >= 4.5 && contrast(SOFT, back) >= 4.5, "{back:?}: {} {}", contrast(INK, back), contrast(SOFT, back));
+        }
+        for ink in [TRAIL, GREEN, RED, AMBER] {
+            assert!(contrast(ink, PANEL) >= 4.5 && contrast(ink, NIGHT) >= 4.5);
+        }
+        assert!(contrast(PAPER_INK, PAPER) >= 7.0 && contrast(PAPER_SOFT, PAPER) >= 4.5 && contrast(NIGHT, TRAIL) >= 4.5);
     }
 }

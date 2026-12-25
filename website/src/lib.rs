@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rune::{AppSpec, Cx, El, ImageCache, Key, KeyEvent, Tx, col};
 
+mod ask;
 mod bench;
 mod bench_data;
 mod contact;
@@ -14,43 +15,51 @@ mod desk;
 mod ghost;
 #[cfg(test)]
 mod golden;
+mod journey;
+mod letters;
+mod outlines;
 mod path;
 mod play;
 mod progress;
 mod sections;
+mod scene;
 mod see;
 mod stop;
 mod tokens;
 mod ui;
 
+use scene::{Spot, Track};
 use tokens::*;
-use ui::{Player, section};
+use ui::section;
 
 pub const TITLE: &str = "GhostCrawler \u{b7} Your mouse is haunted";
 pub const REPO: &str = "https://github.com/aryan285patyal/ghostCrawler";
-pub const PROFILE: &str = "https://github.com/aryan285patyal";
 
 #[derive(Default)]
 pub struct State {
     images: Option<ImageCache>,
     clock: f64,
+    scene: scene::Scene,
     desk: desk::Desk,
     play: play::Play,
     bench: bench::Bench,
     see: see::See,
     stop: stop::Stop,
-    progress: Player,
-    contact: contact::Contact,
+    ask: ask::Ask,
     asked_download: bool,
     /// The reader asked their computer for less motion, so the demos wait to be played. The view
     /// sees that setting, and the next frame acts on it.
     calm: Cell<bool>,
-    calmed: bool,
+    /// The page's breakpoint when it was last built.
+    bp: Cell<Bp>,
+    /// Every metal can be drawn, so the loading screen can go.
+    ready: Cell<bool>,
+    told: bool,
 }
 
-impl Default for Player {
+impl Default for Bp {
     fn default() -> Self {
-        Player::at(0.4)
+        Bp(1168)
     }
 }
 
@@ -59,25 +68,62 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let dt = (t - s.clock).clamp(0.0, 0.1);
     s.clock = t;
     let calm = s.calm.get();
-    if calm && !s.calmed {
-        s.calmed = true;
-        for p in [&mut s.desk.player, &mut s.bench.player, &mut s.stop.player, &mut s.progress, &mut s.contact.player] {
+    if calm && !s.scene.calm {
+        s.scene.calm = true;
+        for p in [&mut s.desk.player, &mut s.bench.player, &mut s.stop.player, &mut s.ask.player] {
             p.paused = true;
         }
         s.play.led = true;
     }
+    let mut changed = false;
+    if s.scene.live {
+        if !calm {
+            s.scene.time += dt;
+        }
+        changed |= s.scene.tick(dt as f32);
+        let h = s.scene.size[1];
+        let seen = |spot| {
+            let [_, y, _, tall] = s.scene.place(spot);
+            y < h - 40.0 && y + tall > 40.0
+        };
+        let on = [Spot::DeskStage, Spot::PlayStage, Spot::BenchStage, Spot::SeeStage, Spot::StopStage, Spot::AskStage].map(seen);
+        for (p, on) in [&mut s.desk.player, &mut s.play.player, &mut s.bench.player, &mut s.see.player, &mut s.stop.player, &mut s.ask.player].into_iter().zip(on) {
+            p.visible = on;
+        }
+    }
     // Asked for by a press, so these two still move, but stop when they are there.
     s.see.player.paused = calm && !s.see.busy();
     s.play.player.paused = calm && !s.play.busy();
-    let mut moving = false;
-    for p in [&mut s.desk.player, &mut s.bench.player, &mut s.see.player, &mut s.stop.player, &mut s.progress, &mut s.contact.player] {
-        moving |= p.tick(dt);
+    changed |= play::resize(s, s.bp.get());
+    ask::resize(s, s.bp.get());
+    for p in [&mut s.desk.player, &mut s.bench.player, &mut s.see.player] {
+        changed |= p.tick(dt);
     }
-    moving |= s.play.tick(dt);
-    if moving {
+    changed |= s.play.tick(dt) | s.stop.tick(dt) | s.ask.tick(dt);
+    if s.scene.live {
+        let taken = play::takes(s);
+        changed |= taken != s.play.taken;
+        s.play.taken = taken;
+        s.scene.borrowed = taken.then(|| play::lamp(s));
+        let near = 1.0 - (-dt as f32 * 9.0).exp();
+        s.scene.cold += (stop::cold(s) - s.scene.cold) * near;
+        s.scene.dawn = sections::dawn(s);
+        s.scene.plates[1].took.set([1.0, 0.0, 0.0, 0.0]);
+        journey::tick(s);
+        if s.ready.get() && !s.told {
+            s.told = true;
+            scene::page::ready();
+        }
+        if !changed {
+            tx.live_only();
+        }
+        tx.wake_after(Duration::ZERO);
+        return true;
+    }
+    if changed {
         tx.wake_after(Duration::ZERO);
     }
-    moving
+    changed
 }
 
 fn on_key(s: &mut State, e: &KeyEvent, _tx: &mut Tx) -> bool {
@@ -86,27 +132,35 @@ fn on_key(s: &mut State, e: &KeyEvent, _tx: &mut Tx) -> bool {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let bp = cx.layout_with("page", |r| Bp::of(r[2])).unwrap_or(Bp(1168));
+    s.bp.set(bp);
     s.calm.set(cx.is_reduced_motion());
+    s.ready.set(s.scene.ready(cx));
     let images = s.images.as_ref();
     let framed = |e: El| col().w_full().items_center().child(e.max_w(CONTENT + 2.0 * bp.gutter()).px(bp.gutter()));
+    let lead = "GhostCrawler drives the real mouse and keyboard of a Windows PC, the way a hand does. Give it a list of Actions and it gets on with them. Some things it has to get right into.";
+    let play = section(s, "play", &outlines::PLAY, Spot::Play, "It speeds up, slows down, bows and wanders like a hand, then lands on the exact pixel.", bp)
+        .pt(if bp.stack() { 56.0 } else { 34.0 }).pb(0.0)
+        .child(play::demo(s, bp).mt(18.0));
     let main = col().key("main").role("main").w_full()
         .child(framed(sections::hero(s, bp)).key("f-hero"))
-        .child(framed(section("play", "Send it somewhere", "It doesn\u{2019}t jump. It speeds up, slows down, bows a little and wanders a little, then lands on the exact pixel. This is the app\u{2019}s own path planner, ported to run in your browser.", bp, INK, SOFT)
-            .child(play::demo(s, bp))).key("f-play"))
-        .child(framed(sections::app(cx, images, bp)).key("f-app").fill(DAWN))
-        .child(framed(section("proof", "It proves what it did", "The Bench is a test page that GhostCrawler opens and works on, while the page writes down what really arrived. This is a recorded run on a real PC, played back.", bp, INK, SOFT)
+        .child(framed(section(s, "desk", &outlines::DESK, Spot::Desk, lead, bp).child(desk::demo(s, bp))).key("f-desk"))
+        .child(s.scene.track(Track::Play, 1.1, if bp.stack() { f32::MAX } else { 640.0 }, framed(play).key("f-play")))
+        .child(framed(play::command(s).pt(28.0)).key("f-command"))
+        .child(framed(section(s, "proof", &outlines::PROOF, Spot::Proof, "The Bench is a test page that GhostCrawler opens and works on, while the page writes down what really arrived. This is a recorded run on a real PC, played back.", bp)
             .child(bench::demo(s, bp))).key("f-proof"))
-        .child(framed(section("see", "It\u{2019}s learning to see", "Describe a thing and a vision model on your own PC says where it is. It is good, but not perfect: the last answer here is a real miss.", bp, INK, SOFT)
+        .child(framed(sections::app(s, cx, images, bp)).key("f-app"))
+        .child(framed(section(s, "see", &outlines::SEE, Spot::See, "Describe a thing and a vision model on your own PC says where it is. It is good, but not perfect: the last answer here is a real miss.", bp)
             .child(see::demo(s, cx, images, bp))).key("f-see"))
-        .child(framed(section("stop", "You\u{2019}re always in charge", "Move the mouse or press Esc and everything stops, whatever it was doing, and any button it held is let go.", bp, INK, SOFT)
-            .child(stop::demo(s, bp))).key("f-stop"))
+        .child(stop::scene(s, bp))
+        .child(framed(section(s, "ask", &outlines::ASK, Spot::Ask, "This is where it\u{2019}s going, and it isn\u{2019}t built yet. You say what you want, and it finds its own way by looking. Here is a mock-up, on a window that won\u{2019}t keep still.", bp)
+            .child(ask::demo(s, bp)).child(ask::planned(bp))).key("f-ask"))
         .child(framed(sections::progress(s, bp)).key("f-progress"))
-        .child(framed(sections::contact(s, bp)).key("f-contact").fill(PANEL))
-        .child(framed(sections::last(s, bp)).key("f-last"));
-    col().key("page").w_full().fill(NIGHT)
-        .child(framed(sections::topbar(s, bp)).key("f-top"))
+        .child(framed(sections::contact(s, bp)).key("f-contact"));
+    let page = col().key("page").w_full()
+        .child(framed(sections::topbar(s, bp)).key("f-top").absolute(0.0, 0.0))
         .child(main)
-        .child(framed(sections::footer()).key("f-foot"))
+        .child(framed(sections::footer()).key("f-foot"));
+    s.scene.around(page)
 }
 
 pub fn spec() -> AppSpec<State> {

@@ -52,7 +52,7 @@ fn every_width_builds_the_same_tree() {
 fn nothing_is_wider_than_the_page() {
     for w in [320.0, 360.0, 390.0, 430.0, 560.0, 760.0, 1000.0, 1168.0] {
         let rt = page(w);
-        for key in ["hero", "desk", "desk-list", "play-stage", "play-controls", "gui", "bench-stage", "bench-side", "see-stage", "see-side", "stop-stage", "steps", "contact-form", "footer", "made", "nav", "footer-links"] {
+        for key in ["hero", "desk-stage", "desk-list", "play-stage", "play-controls", "command", "gui", "bench-stage", "bench-side", "see-stage", "see-side", "stop-stage", "ask-stage", "ask-side", "planned", "steps", "linkedin", "contact-actions", "footer", "made", "nav", "footer-links"] {
             let r = rt.presented(key).unwrap_or_else(|| panic!("{key} is missing")).0;
             assert!(r[0] >= -0.5 && r[0] + r[2] <= w + 0.5, "{key} at {w}: {r:?}");
         }
@@ -79,7 +79,7 @@ fn progress_agrees_with_the_readme() {
 fn the_demos_play_to_the_end() {
     for w in [390.0, 1280.0] {
         let mut state = State::default();
-        for p in [&mut state.desk.player, &mut state.play.player, &mut state.bench.player, &mut state.see.player, &mut state.stop.player] {
+        for p in [&mut state.desk.player, &mut state.play.player, &mut state.bench.player, &mut state.see.player, &mut state.stop.player, &mut state.ask.player] {
             p.visible = true;
         }
         let mut rt = Runtime::new(state, view, (w, 900.0), Env::new(true, 1.0));
@@ -90,6 +90,7 @@ fn the_demos_play_to_the_end() {
             }
             for _ in 0..6 {
                 rt.state.play.tick(0.1 / 6.0);
+                rt.state.ask.tick(0.1 / 6.0);
             }
             rt.invalidate();
             rt.frame(0.1);
@@ -106,4 +107,15 @@ fn the_download_button_says_not_yet() {
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
     assert!(rt.state.asked_download);
+}
+
+/// The metal letters are drawn from outlines made beforehand, so they must say what the page says.
+#[test]
+fn headings_have_their_outlines() {
+    let tool = include_str!("../tools/outlines.py");
+    for h in [&outlines::HERO, &outlines::DESK, &outlines::PLAY, &outlines::PROOF, &outlines::WINDOW, &outlines::SEE, &outlines::STOP, &outlines::ASK, &outlines::PROGRESS, &outlines::CONTACT] {
+        assert!(tool.contains(&format!("\"{}\"", h.text.replace('\n', "\\n"))), "run tools/outlines.py again: {}", h.text);
+        let letters = h.text.chars().filter(|c| *c != '\n').count();
+        assert_eq!(h.rows.iter().map(|r| r.glyphs.len()).sum::<usize>(), letters);
+    }
 }

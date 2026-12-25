@@ -39,6 +39,8 @@ out="$PWD/dist"
 sed "s|__URL__|$SITE_URL|g" index.html > dist/index.html
 if command -v cygpath >/dev/null; then out=$(cygpath -m "$out"); fi
 (cd public && "$site" --html "$out/index.html" --html-widths 320,360,390,430,560,760,1000,1168 --html-template "$out/index.html"
-    "$site" --snap "$out/og.png" --size 1200x630 --scale 1 --at 0)
+    SITE_LIVE=1 SITE_W=1200 SITE_H=630 "$site" --snap "$out/og.png" --size 1200x630 --scale 1 --at 1)
+# How much there is to load, for the loading screen.
+sed -i "s|__WASM_BYTES__|$(wc -c < dist/app/ghostcrawler_site_bg.wasm | tr -d ' ')|" dist/index.html
 touch dist/.nojekyll
 du -sh dist

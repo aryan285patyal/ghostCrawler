@@ -3,7 +3,8 @@
 use rune::{Drag, El, Phase, Shape, Tx, canvas, col, el, row, text};
 
 use crate::State;
-use crate::ghost::{Mood, Pt, carrier, pointer, pt, ripple, trail};
+use crate::ghost::{Pt, beside_pointer, carrier, pointer, pt, ripple, trail};
+use crate::scene::{Pose, Spot, Track};
 use crate::path::{Draws, Figure, P, Plan, Rng, Settings, dist};
 use crate::tokens::*;
 use crate::ui::{Player, beside, choice, slider, split, stage};
@@ -29,6 +30,10 @@ pub struct Play {
     rng: Rng,
     /// Someone has pressed, so it no longer wanders.
     pub led: bool,
+    /// It has the reader's pointer, and their lamp with it.
+    pub taken: bool,
+    /// What it drew before this Move.
+    drawn: Vec<Vec<Pt>>,
     pub refused: bool,
     said: P,
 }
@@ -37,7 +42,7 @@ impl Default for Play {
     fn default() -> Self {
         let mut play = Play {
             player: Player::at(0.0), settings: Settings { figure: Figure::Circle, figure_px: 90.0, ..Settings::default() }, seconds: 1.6,
-            plan: None, began: 0.0, lasts: 1.6, changed: false, at: [60.0, 300.0], size: [320.0, 360.0], rng: Rng::new(11), led: false, refused: false, said: [250.0, 90.0],
+            plan: None, began: 0.0, lasts: 1.6, changed: false, at: [60.0, 300.0], size: [320.0, 360.0], rng: Rng::new(11), led: false, taken: false, drawn: Vec::new(), refused: false, said: [250.0, 90.0],
         };
         // The static page shows a Move that is nearly there.
         play.go([250.0, 90.0]);
@@ -46,8 +51,10 @@ impl Default for Play {
     }
 }
 
-fn stage_size(bp: Bp) -> Pt {
-    [bp.stage(), if bp.phone() { 360.0 } else { 440.0 }]
+/// The stage gives way on a short screen, so that all of the section can stay on it.
+fn stage_size(s: &State, bp: Bp) -> Pt {
+    let tall = if s.scene.live && !bp.stack() { (s.scene.size[1] - 296.0).clamp(350.0, 440.0) } else { 440.0 };
+    [bp.stage(), if bp.phone() { 360.0 } else { tall }]
 }
 
 impl Play {
@@ -65,6 +72,11 @@ impl Play {
         });
         self.refused = plan.is_none();
         if plan.is_some() {
+            if let Some(last) = &self.plan {
+                self.drawn.push((0..=120).map(|k| pt(last.at(f64::from(k) / 120.0))).collect());
+                let extra = self.drawn.len().saturating_sub(if self.taken { 5 } else { 0 });
+                self.drawn.drain(..extra);
+            }
             self.at = from;
             self.said = to;
             self.plan = plan;
@@ -109,13 +121,13 @@ impl Play {
     }
 
     /// The stage changed size: bring the pointer back inside it.
-    fn resize(&mut self, bp: Bp) -> bool {
-        let size = stage_size(bp);
+    fn resize(&mut self, size: Pt) -> bool {
         let changed = size != self.size;
         if changed {
             self.size = size;
             let at = self.now().0;
             self.plan = None;
+            self.drawn.clear();
             self.at = [at[0].min(f64::from(size[0]) - 60.0), at[1].min(f64::from(size[1]) - 60.0)];
             self.said = self.at;
             self.began = self.player.t - self.lasts;
@@ -144,9 +156,31 @@ fn change(s: &mut State, f: impl FnOnce(&mut Play)) {
     s.play.refused = false;
 }
 
+/// Whether the ghost has the reader's pointer now: as the section arrives, until they have scrolled
+/// halfway through it or pressed somewhere.
+pub fn takes(s: &State) -> bool {
+    let [_, y, _, h] = s.scene.place(Spot::PlayStage);
+    let middle = (y + h * 0.5) / s.scene.size[1];
+    let [from, to] = s.scene.held(Track::Play);
+    s.scene.live && !s.scene.calm && !s.play.led && (0.2..0.8).contains(&middle) && if to > from { s.scene.through(Track::Play) < 0.55 } else { middle > 0.42 }
+}
+
+/// Where its pointer is on the screen.
+pub fn lamp(s: &State) -> [f32; 2] {
+    let [x, y, ..] = s.scene.place(Spot::PlayStage);
+    let at = pt(s.play.now().0);
+    [x + at[0], y + at[1]]
+}
+
+pub fn pose(s: &State) -> Pose {
+    let (at, behind) = s.play.now();
+    beside_pointer(&s.scene, Spot::PlayStage, pt(at), pt(behind), s.play.refused)
+}
+
 pub fn demo(s: &State, bp: Bp) -> El {
     let p = &s.play;
-    let [w, h] = stage_size(bp);
+    let size = stage_size(s, bp);
+    let [w, h] = size;
     let (at, behind) = p.now();
     let mut line: Vec<Pt> = Vec::new();
     let mut dots: Vec<Pt> = Vec::new();
@@ -164,11 +198,13 @@ pub fn demo(s: &State, bp: Bp) -> El {
             grid = grid.rounded_rect([x as f32 * 40.0 - 1.0, y as f32 * 40.0 - 1.0, 2.0, 2.0], 1.0, LINE);
         }
     }
+    let mut old = Shape::new().view_box(w, h);
+    for (i, line) in p.drawn.iter().rev().enumerate() {
+        old = trail(old, line, &[], 0.8 - 0.14 * i as f32);
+    }
     let target = pt(p.said);
     let place = stage("play-stage", w, h).role("button").label("The playground. Press anywhere to send the ghost there.").focusable(true)
-        .cursor(rune::Cursor::Crosshair)
-        .on_visible(|s: &mut State, on, _tx: &mut Tx| s.play.player.visible = on)
-        .on_layout_tx(move |s: &mut State, _rect, tx: &mut Tx| if !s.play.resize(bp) { tx.live_only() })
+        .cursor(if p.taken { rune::Cursor::Hidden } else { rune::Cursor::Crosshair })
         .touch_drag_axis(true)
         .on_drag(|s: &mut State, d: &mut Drag, _tx: &mut Tx| {
             if d.phase == Phase::Up && !d.cancelled() && d.dx.hypot(d.dy) < 10.0 {
@@ -179,12 +215,13 @@ pub fn demo(s: &State, bp: Bp) -> El {
         })
         .child(canvas(grid).key("grid").size(w, h).absolute(0.0, 0.0).a11y_hidden())
         .child(el().key("target").size(26.0, 26.0).radius(13.0).border(1.5, AMBER).absolute(target[0] - 13.0, target[1] - 13.0).a11y_hidden())
+        .child(canvas(old).key("drawn").size(w, h).absolute(0.0, 0.0).a11y_hidden())
         .child(canvas(trail(Shape::new().view_box(w, h), &line, &dots, 1.0)).key("trail").size(w, h).absolute(0.0, 0.0).a11y_hidden())
         .child(ripple(pt(at), arrived))
-        .child(carrier(pt(at), pt(behind), p.player.t, Mood::Calm))
+        .child(carrier(s.scene.live, pt(at), pt(behind), p.player.t, p.refused))
         .child(pointer(pt(at), false))
-        .child(text(if p.refused { "No room for that shape there, so it stays put. So does the real one." } else if p.led { "" } else { "Click anywhere" })
-            .key("hint").font(TITLE).color(if p.refused { AMBER } else { SOFT }).wrap().max_w(w - 40.0).absolute(20.0, 18.0));
+        .child(text(if p.refused { "No room for that shape there, so it stays put. So does the real one." } else if p.taken { "It has your pointer." } else if p.led { "" } else { "It\u{2019}s yours again. Click anywhere." })
+            .key("hint").font(TITLE).color(if p.refused || p.taken { AMBER } else { INK }).wrap().max_w(w - 40.0).absolute(20.0, 18.0));
     // The controls are as wide as what's left beside the stage.
     let cw = match bp.0 {
         1000 => 280.0,
@@ -199,10 +236,19 @@ pub fn demo(s: &State, bp: Bp) -> El {
         .child(choice("speed", "Speed", &["Like a hand", "Constant"], usize::from(!set.natural), cw, |s, i| change(s, |p| p.settings.natural = i == 0)))
         .child(choice("figure", "Shape on the way", &["None", "Circle", "Triangle"], FIGURES.iter().position(|f| f.1 == set.figure).unwrap_or(0), cw,
             |s, i| change(s, |p| p.settings.figure = FIGURES[i].1)));
-    col().key("play-demo").w_full()
-        .child(split("play-split", bp).child(place).child(controls))
-        .child(row().key("command").w_full().mt(20.0).px(18.0).py(14.0).radius(R).fill(PANEL)
-            .child(text(p.command()).key("command-text").font(CODE).color(INK).wrap().selectable(true).w(0.0).grow(1.0)))
+    split("play-split", bp).child(s.scene.spot(place, Spot::PlayStage)).child(controls)
+}
+
+pub fn resize(s: &mut State, bp: Bp) -> bool {
+    let size = stage_size(s, bp);
+    s.play.resize(size)
+}
+
+/// The same Move as the app's own command.
+pub fn command(s: &State) -> El {
+    col().key("play-command").w_full()
+        .child(row().key("command").w_full().px(18.0).py(14.0).radius(R).fill(PANEL)
+            .child(text(s.play.command()).key("command-text").font(CODE).color(INK).wrap().selectable(true).w(0.0).grow(1.0)))
         .child(text("The same Move as a command. The dots are equal steps of time, so they bunch up where the pointer is slow.").key("play-note").font(SMALL).color(SOFT).wrap().mt(12.0))
 }
 

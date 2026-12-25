@@ -1,6 +1,8 @@
 # The GhostCrawler showcase page
 
-One [Rune](https://github.com/anomalyco/rune) app that is also a web page. The app writes itself out as plain HTML, which shows at once and stays where WebGPU is missing. Then the live version takes over and draws the same page on the GPU.
+One [Rune](https://github.com/anomalyco/rune) app that is also a web page. The app writes itself out as plain HTML, which shows at once and stays where WebGPU is missing. Then the live version takes over and draws it on the GPU, with the lamp, the metal and the ghost.
+
+What it should look like and why is in [`docs/site`](../docs/site/BRIEF.md).
 
 Every pointer on it moves by GhostCrawler's own path planner, ported to Rust in `src/path.rs`. A test checks the port against paths made by the Python.
 
@@ -9,11 +11,12 @@ Every pointer on it moves by GhostCrawler's own path planner, ported to Rust in 
 From `website/public`, so that the pictures are found:
 
 ```sh
-cargo run --manifest-path ../Cargo.toml -- --snap page.png --size 1280x900 --at 1 --settle
-cargo run --manifest-path ../Cargo.toml -- --strip motion.png --size 1280x900 --scale 0.5 --frames 600 --every 50 --cols 4
+SITE_LIVE=1 SITE_W=1138 SITE_H=711 SITE_SCROLL=4.2 cargo run --manifest-path ../Cargo.toml -- --snap page.png --size 1138x711 --at 1.5
 ```
 
-`cargo test` checks the paths, that nothing sticks out at any width, that every demo plays to its end, and that the progress shown agrees with the main README. If that last one fails, correct `src/progress.rs`.
+`SITE_SCROLL` is how far down the page to look, in screens. Without `SITE_LIVE` you get the static page.
+
+`cargo test` checks the paths, that nothing sticks out at any width, that every demo plays to its end, that words can be read against what is behind them, and that the progress shown agrees with the main README. If that last one fails, correct `src/progress.rs`.
 
 ## Build it
 
@@ -30,9 +33,12 @@ website/build.sh --dev    # quicker to build, and much larger
 
 | To change | Edit |
 |---|---|
-| How people can contact you | `src/contact.rs`. Set `EMAIL` to show an "Email me" button |
+| How people can contact you | `src/contact.rs` |
 | What is built and what is to come | `src/progress.rs` |
-| The download buttons | `soon_button` in `src/ui.rs` and `soon_note` in `src/sections.rs` |
+| A metal heading | `HEADINGS` in `tools/outlines.py`, then run it as it says at its top |
+| The light, the chrome, the ghost | `src/shaders/`. `common.wgsl` is the room that all metal reflects |
+| Where the ghost goes | `poses` in `src/sections.rs`, and `src/journey.rs` |
+| The loading screen and eased scrolling | `index.html` |
 | Colours, type and widths | `src/tokens.rs` |
 
 `src/bench_data.rs` comes from `docs/assets/bench-run.json`, and the numbers in `src/see.rs` from `docs/assets/vision-answers.json`. Both are real recordings, so don't tidy them.

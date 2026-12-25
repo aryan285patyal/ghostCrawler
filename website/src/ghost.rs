@@ -3,6 +3,7 @@
 use rune::{Color, El, LineCap, Shape, canvas, el};
 
 use crate::path::P;
+use crate::scene::{Pose, Scene, Spot};
 use crate::tokens::*;
 
 pub type Pt = [f32; 2];
@@ -65,11 +66,26 @@ pub fn pointer(p: Pt, down: bool) -> El {
     canvas(shape).key("pointer").size(20.0, 30.0).absolute(p[0] - 2.0, p[1] - 2.0).a11y_hidden()
 }
 
-/// The ghost that carries a pointer: a little behind it, looking where it's going.
-pub fn carrier(p: Pt, before: Pt, t: f64, mood: Mood) -> El {
+/// The ghost that carries a pointer: a little behind it, looking where it's going. On the live page the
+/// one metal ghost does this, so there it is only an empty place.
+pub fn carrier(live: bool, p: Pt, before: Pt, t: f64, startled: bool) -> El {
     let look = [(p[0] - before[0]) / 24.0, (p[1] - before[1]) / 24.0];
-    let bob = (t * 2.4).sin() as f32 * 2.5;
-    ghost(40.0, t, look, mood).key("ghost").absolute(before[0] + 14.0, before[1] + 12.0 + bob)
+    ghost(40.0, t, look, if startled { Mood::Startled } else { Mood::Calm }).key("ghost").absolute(before[0] + 14.0, before[1] + 12.0).opacity(if live { 0.0 } else { 1.0 })
+}
+
+/// Where the metal ghost goes when it carries a pointer that is at `p` on a stage.
+pub fn beside_pointer(scene: &Scene, stage: Spot, p: Pt, before: Pt, startled: bool) -> Pose {
+    let [x, y, ..] = scene.place(stage);
+    let bob = if scene.calm { 0.0 } else { (scene.time as f32 * 2.4).sin() * 2.5 };
+    let mut pose = Pose::ghost([x + before[0].min(p[0] + 60.0).max(p[0] - 60.0) + 36.0, y + before[1].min(p[1] + 60.0).max(p[1] - 60.0) + 34.0 + bob], 20.0);
+    pose.startled = f32::from(u8::from(startled));
+    pose
+}
+
+/// A tick for what is done, or a dot for what isn't.
+pub fn tick_mark(done: bool, now: bool) -> El {
+    let mark = if done { Shape::new().stroke(vec![[3.0, 8.5], [6.8, 12.0], [13.0, 4.5]], 2.2, GREEN) } else { Shape::new().rounded_rect([5.5, 5.5, 5.0, 5.0], 2.5, if now { TRAIL } else { LINE }) };
+    canvas(mark.view_box(16.0, 16.0)).key("mark").size(16.0, 16.0).mt(3.0).a11y_hidden()
 }
 
 /// The ring that spreads from a click, `age` seconds old.
@@ -83,7 +99,8 @@ pub fn ripple(p: Pt, age: Option<f64>) -> El {
 pub fn trail(shape: Shape, line: &[Pt], dots: &[Pt], strength: f32) -> Shape {
     let mut shape = shape;
     if line.len() > 1 {
-        shape = shape.stroke_with(line.to_vec(), false, 2.0, LineCap::Round, TRAIL.alpha(0.55 * strength));
+        // A line of light: a glow, and the hot wire in it.
+        shape = shape.stroke_with(line.to_vec(), false, 9.0, LineCap::Round, TRAIL.alpha(0.13 * strength)).stroke_with(line.to_vec(), false, 2.0, LineCap::Round, TRAIL.alpha(0.75 * strength));
     }
     for d in dots {
         shape = shape.rounded_rect([d[0] - 2.6, d[1] - 2.6, 5.2, 5.2], 2.6, TRAIL.alpha(strength));

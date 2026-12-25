@@ -5,7 +5,8 @@ use rune::{El, LineCap, Shape, canvas, col, row, text};
 
 use crate::State;
 use crate::bench_data::CHECKS;
-use crate::ghost::{Mood, Pt, carrier, pointer, ripple};
+use crate::ghost::{Pt, beside_pointer, carrier, pointer, ripple, tick_mark};
+use crate::scene::{Pose, Spot};
 use crate::tokens::*;
 use crate::ui::{Player, QUICK, beside, split, stage};
 
@@ -63,6 +64,13 @@ fn place(i: usize, t: f64) -> Pt {
     [a.1 + (b.1 - a.1) * part, a.2 + (b.2 - a.2) * part]
 }
 
+pub fn pose(s: &State) -> Pose {
+    let (now, into) = running(s.bench.player.t);
+    let [_, _, w, _] = s.scene.place(Spot::BenchStage);
+    let scaled = |p: Pt| p.map(|v| v * w / PAGE[0]);
+    beside_pointer(&s.scene, Spot::BenchStage, scaled(place(now, into)), scaled(place(now, (into - 0.1).max(0.0))), false)
+}
+
 pub fn demo(s: &State, bp: Bp) -> El {
     let t = s.bench.player.t;
     let (now, into) = running(t);
@@ -87,8 +95,7 @@ pub fn demo(s: &State, bp: Bp) -> El {
             lines = lines.rounded_rect([e.1 - 5.0, e.2 - 5.0, 10.0, 10.0], 5.0, AMBER);
         }
     }
-    let mut page = stage("bench-stage", w, h).role("image").label("A replay of a Bench run: the pointer goes from box to box and clicks, and every check passes.")
-        .on_visible(|s: &mut State, on, _tx: &mut rune::Tx| s.bench.player.visible = on);
+    let mut page = stage("bench-stage", w, h).role("image").label("A replay of a Bench run: the pointer goes from box to box and clicks, and every check passes.");
     for (name, [x, y, bw, bh]) in BOXES {
         let r = [x * PAGE[0] / 100.0, y * PAGE[1] / 100.0, bw * PAGE[0] / 100.0, bh * PAGE[1] / 100.0];
         let inside = at[0] >= r[0] && at[0] <= r[0] + r[2] && at[1] >= r[1] && at[1] <= r[1] + r[3];
@@ -103,20 +110,19 @@ pub fn demo(s: &State, bp: Bp) -> El {
         .child(text("Tiny").key("tiny-name").font(SMALL).color(SOFT).absolute(tiny[0] + 14.0, tiny[1] - 7.0).a11y_hidden())
         .child(canvas(lines).key("lines").size(w, h).absolute(0.0, 0.0).a11y_hidden())
         .child(ripple(press.map_or(p, |e| scaled([e.1, e.2])), press.map(|e| into - f64::from(e.3) / 1000.0)))
-        .child(carrier(p, scaled(place(now, (into - 0.1).max(0.0))), t, Mood::Calm))
+        .child(carrier(s.scene.live, p, scaled(place(now, (into - 0.1).max(0.0))), t, false))
         .child(pointer(p, down));
 
     let mut list = col().key("bench-list").w_full().gap(2.0);
     for (i, check) in CHECKS.iter().enumerate() {
         let done = i < passed;
-        let mark = if done { Shape::new().stroke(vec![[3.0, 8.5], [6.8, 12.0], [13.0, 4.5]], 2.2, GREEN) } else { Shape::new().rounded_rect([5.5, 5.5, 5.0, 5.0], 2.5, if i == now { TRAIL } else { LINE }) };
         list = list.child(row().key(format!("check-{i}")).role("button").label(format!("Replay: {}", check.name)).focusable(true)
-            .w_full().gap(10.0).px(12.0).py(8.0).radius(8.0).fill(if i == now { PANEL } else { NIGHT }).hover(RAISED)
+            .w_full().gap(10.0).px(12.0).py(8.0).radius(8.0).fill(if i == now { RAISED } else { PANEL }).hover(RAISED)
             .on_press(move |s: &mut State| {
                 s.bench.player.t = starts(i);
                 s.bench.player.paused = false;
             })
-            .child(canvas(mark.view_box(16.0, 16.0)).key("mark").size(16.0, 16.0).mt(3.0).a11y_hidden())
+            .child(tick_mark(done, i == now))
             .child(col().key("words").w(0.0).grow(1.0)
                 .child(text(check.name).key("name").font(SMALL).color(INK).wrap())
                 .child(text(check.asks).key("asks").font(SMALL).color(SOFT).wrap())));
@@ -126,7 +132,7 @@ pub fn demo(s: &State, bp: Bp) -> El {
             .child(text(format!("{passed} of {} checks passed", CHECKS.len())).key("score").font(TITLE).color(if passed == CHECKS.len() { GREEN } else { INK }))
             .child(crate::ui::chip("bench-pause", if s.bench.player.paused { "Play" } else { "Pause" }).on_press(|s: &mut State| s.bench.player.paused ^= true)))
         .child(list);
-    split("bench-split", bp).child(page).child(side)
+    split("bench-split", bp).child(s.scene.spot(page, Spot::BenchStage)).child(side)
 }
 
 #[cfg(test)]

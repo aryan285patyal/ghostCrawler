@@ -13,13 +13,13 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-from ghostcrawler.apps import App, AppWindow, real_apps
+from ghostcrawler.apps import App, AppWindow, AtPoint, real_apps
 from ghostcrawler.backend import real_mouse
 from ghostcrawler import windows_of_apps
 from ghostcrawler.windows import INPUT, INPUT_MOUSE
 from ghostcrawler.geometry import Point
 from ghostcrawler.windows_apps import location
-from ghostcrawler.windows_at_point import name_of
+from ghostcrawler.windows_at_point import covered, name_of
 from ghostcrawler.windows_of_apps import WindowIds, belongs, put_in_front
 
 START_MENU = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json @(Get-StartApps)"
@@ -171,3 +171,27 @@ def test_what_is_at_every_part_of_the_screen_can_be_asked() -> None:
 )
 def test_what_is_in_the_way_has_a_name(kind: str, title: str, shown: str) -> None:
     assert name_of(kind, title) == shown
+
+
+MINE = AtPoint('the window "Mine"', AppWindow(1, "Mine"))
+MY_DIALOG = AtPoint('the window "Find"', AppWindow(1, "Mine"))
+OTHER = AtPoint('the window "Other"', AppWindow(2, "Other"))
+DESKTOP = AtPoint("the desktop")
+
+
+@pytest.mark.parametrize("disabled", [[], [MINE], [MINE, MY_DIALOG]])
+def test_a_disabled_window_above_its_own_dialog_changes_nothing(disabled: list[AtPoint]) -> None:
+    assert covered(MY_DIALOG, disabled) == MY_DIALOG
+
+
+@pytest.mark.parametrize(
+    ("there", "disabled"),
+    [(MINE, [OTHER]), (OTHER, [MINE]), (MINE, [MINE, OTHER]), (DESKTOP, [MINE]), (MINE, [DESKTOP])],
+)
+def test_a_disabled_window_above_another_one_belongs_to_neither(
+    there: AtPoint, disabled: list[AtPoint]
+) -> None:
+    found = covered(there, disabled)
+
+    assert found.window is None
+    assert disabled[-1].name in found.name and there.name in found.name

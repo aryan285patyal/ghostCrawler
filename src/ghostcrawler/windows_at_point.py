@@ -6,6 +6,7 @@ if sys.platform != "win32":
     raise ImportError("ghostcrawler.windows_at_point only works on Windows")
 
 import ctypes
+from collections.abc import Sequence
 from ctypes import wintypes
 
 from ghostcrawler.apps import AppWindow, AtPoint
@@ -75,7 +76,25 @@ def at_point(point: Point) -> AtPoint | None:
     top = user32.GetAncestor(found, GA_ROOT) if found else None
     if not top:
         return None
-    top = _disabled_above(top, point) or top
+    above = _disabled_above(top, point)
+    if above is None:
+        return None
+    return covered(_described(top, point), [_described(each, point) for each in above])
+
+
+def covered(there: AtPoint, disabled: Sequence[AtPoint]) -> AtPoint:
+    """What is at a point that has disabled windows above what Windows says is there.
+
+    Only the area of those is known, and a part of it can let presses through. So if they are not
+    all of the same window, there is no saying which one a press would go to.
+    """
+    for each in disabled:
+        if not each.window or not there.window or each.window.id != there.window.id:
+            return AtPoint(f"{each.name}, which cannot be used now, in front of {there.name}")
+    return there
+
+
+def _described(top: int, point: Point) -> AtPoint:
     kind = _class(top)
     name = name_of(kind, title_of(top))
     if kind in PARTS_OF_WINDOWS:
@@ -99,19 +118,25 @@ def name_of(kind: str, title: str) -> str:
     return f'the window "{title}"' if title else "a window without a title"
 
 
-def _disabled_above(window: int, point: Point) -> int | None:
-    """The disabled window at the point that is nearest above this one.
+def _disabled_above(window: int, point: Point) -> Sequence[int] | None:
+    """The disabled windows at the point that are above this one. None if Windows will not say.
 
     Windows says that WindowFromPoint leaves these out, but they still take the press.
     """
-    passed = {window}  # The order can change meanwhile, and then this could go round for ever.
-    above: int | None = user32.GetWindow(window, GW_HWNDPREV)
-    while above and above not in passed:
+    found: list[int] = []
+    passed = {window}
+    while True:
+        ctypes.set_last_error(0)
+        above = user32.GetWindow(window, GW_HWNDPREV)
+        if not above:
+            # It is the top one, unless it has just closed.
+            return None if ctypes.get_last_error() else found
+        if above in passed:
+            return None  # The order changed meanwhile, and this could go round for ever.
         if _swallows_presses(above) and _covers(above, point):
-            return above
+            found.append(above)
         passed.add(above)
-        above = user32.GetWindow(above, GW_HWNDPREV)
-    return None
+        window = above
 
 
 def _swallows_presses(window: int) -> bool:

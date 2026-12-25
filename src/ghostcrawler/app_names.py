@@ -23,7 +23,6 @@ def list_apps(search: str = "", apps: AppsBackend | None = None) -> Sequence[App
     return sorted(found, key=lambda app: app.name.casefold())
 
 
-
 def find_app(name: str, apps: Sequence[App]) -> App:
     """The one of apps with exactly this name, though capitals do not matter.
 

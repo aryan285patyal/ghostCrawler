@@ -392,9 +392,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     app = sections.add_parser("app", help="see which Apps are on this PC")
     app_commands = app.add_subparsers(dest="command", required=True)
-    listing = app_commands.add_parser(
-        "list", help="print the names of the Apps in the Start menu"
-    )
+    listing = app_commands.add_parser("list", help="print the names of the Apps in the Start menu")
     listing.add_argument(
         "search",
         metavar="TEXT",

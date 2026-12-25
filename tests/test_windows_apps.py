@@ -7,6 +7,7 @@ import pytest
 if sys.platform != "win32":
     pytest.skip("needs Windows", allow_module_level=True)
 
+import ctypes
 import json
 import os
 import subprocess
@@ -14,8 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ghostcrawler.apps import App, AppWindow, real_apps
 from ghostcrawler.backend import real_mouse
+from ghostcrawler import windows_of_apps
+from ghostcrawler.windows import INPUT, INPUT_MOUSE
 from ghostcrawler.windows_apps import location
-from ghostcrawler.windows_of_apps import WindowIds, belongs
+from ghostcrawler.windows_of_apps import WindowIds, belongs, put_in_front
 
 START_MENU = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json @(Get-StartApps)"
 
@@ -99,3 +102,41 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
     assert not apps.is_showing(gone) and apps.has_more_rights(gone)
     assert not apps.is_minimised(gone)
     apps.windows(apps.apps()[0])
+
+
+class RefusingWindows:
+    """Stands in for user32, and refuses the first few requests for the front."""
+
+    def __init__(self, refusals: int) -> None:
+        self.asked: list[str] = []
+        self._refusals = refusals
+
+    def IsWindowEnabled(self, window: int) -> int:
+        return 1
+
+    def SetForegroundWindow(self, window: int) -> int:
+        self.asked.append("front")
+        self._refusals -= 1
+        return int(self._refusals < 0)
+
+    def SendInput(self, count: int, event: "ctypes._Pointer[INPUT]", size: int) -> int:
+        sent = ctypes.cast(event, ctypes.POINTER(INPUT)).contents
+        does_nothing = not any((sent.mi.dx, sent.mi.dy, sent.mi.mouseData, sent.mi.dwFlags))
+        assert (count, sent.type, does_nothing) == (1, INPUT_MOUSE, True)
+        self.asked.append("empty input")
+        return 1
+
+
+@pytest.mark.parametrize(
+    ("refusals", "asked"),
+    [(0, ["front"]), (1, ["front", "empty input", "front"]), (9, ["front", "empty input", "front"])],
+)
+def test_a_refusal_is_answered_once_with_an_input_that_does_nothing(
+    monkeypatch: pytest.MonkeyPatch, refusals: int, asked: list[str]
+) -> None:
+    windows = RefusingWindows(refusals)
+    monkeypatch.setattr(windows_of_apps, "user32", windows)
+
+    put_in_front(1)
+
+    assert windows.asked == asked

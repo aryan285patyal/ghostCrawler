@@ -6,12 +6,24 @@ GHOSTCRAWLER_TEST_MODEL and GHOSTCRAWLER_TEST_ADDRESS choose another model or se
 
 import os
 import sys
+import threading
 import time
 from typing import TYPE_CHECKING
 
 import pytest
 
-from ghostcrawler import Area, FindSettings, ModelSettings, capture, find
+from ghostcrawler import (
+    Action,
+    ActionResult,
+    Area,
+    ClickAction,
+    FindSettings,
+    ModelSettings,
+    capture,
+    find,
+    perform_all,
+)
+from ghostcrawler.looking import target_finder
 from ghostcrawler.screen import real_screen
 
 if TYPE_CHECKING:
@@ -34,12 +46,7 @@ MISSING = "Upload resume"
 def test_known_buttons_are_found_on_every_monitor() -> None:
     import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
 
-    settings = FindSettings(
-        model=ModelSettings(
-            name=os.environ.get("GHOSTCRAWLER_TEST_MODEL", "qwen3.5:9b"),
-            address=os.environ.get("GHOSTCRAWLER_TEST_ADDRESS", "http://localhost:11434/v1"),
-        )
-    )
+    settings = FindSettings(model=_model())
     wrong = []
     missed = []
     # First, because it makes this process use physical pixels, and so the window too.
@@ -73,6 +80,62 @@ def test_known_buttons_are_found_on_every_monitor() -> None:
     # The worst that can happen, because it could end in a click on the wrong thing.
     assert wrong == []
     assert missed == []
+
+
+def test_actions_click_the_buttons_they_name_and_stop_at_a_missing_one() -> None:
+    import tkinter
+
+    monitors = real_screen().monitors()  # Also makes this process use physical pixels.
+    primary = capture(1).area
+    assert primary in monitors
+    clicked: list[str] = []
+    results: list[ActionResult] = []
+    actions: list[Action] = [
+        ClickAction(find="the Cancel button", duration_s=0.5),
+        ClickAction(find=f"the {MISSING} button", duration_s=0.5),
+        ClickAction(find="the Search button", duration_s=0.5),
+    ]
+    tk = tkinter.Tk()
+    try:
+        # All of the monitor, so that not even a wrong click can land in another window.
+        tk.overrideredirect(True)
+        tk.attributes("-topmost", True)
+        tk.configure(background="#f3f3f3")
+        tk.geometry(f"{primary.width}x{primary.height}+{primary.left}+{primary.top}")
+        for name, (across, down, colour) in BUTTONS.items():
+            button = tkinter.Label(
+                tk, text=name, background=colour, foreground="white", font=("Segoe UI", -34)
+            )
+            # Where the other test has them. How often the model misses is not tested here.
+            button.place(
+                relx=0.2 + 0.6 * across, rely=0.2 + 0.6 * down, relwidth=1 / 12, relheight=1 / 22
+            )
+            button.bind("<Button-1>", lambda _, name=name: clicked.append(name))  # type: ignore[misc]
+        tk.update()
+        time.sleep(0.5)  # Windows draws it slightly later.
+        tk.update()
+        finder = target_finder(_model())
+        worker = threading.Thread(
+            target=lambda: results.extend(perform_all(actions, finder=finder)), daemon=True
+        )
+        worker.start()
+        while worker.is_alive():
+            tk.update()
+            time.sleep(0.01)
+        tk.update()
+    finally:
+        tk.destroy()
+    for action, result in zip(actions, results):
+        print(f"\n  {action.model_dump(exclude_unset=True)}: {result}")
+    assert [result.ok for result in results] == [True, False]
+    assert clicked == ["Cancel"]
+
+
+def _model() -> ModelSettings:
+    return ModelSettings(
+        name=os.environ.get("GHOSTCRAWLER_TEST_MODEL", "qwen3.5:9b"),
+        address=os.environ.get("GHOSTCRAWLER_TEST_ADDRESS", "http://localhost:11434/v1"),
+    )
 
 
 def _show_buttons(tk: "tkinter.Tk", monitor: Area) -> dict[str, Area]:

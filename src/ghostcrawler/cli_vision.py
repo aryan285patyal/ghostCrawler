@@ -57,7 +57,7 @@ def add_find_section(sections: "argparse._SubParsersAction[argparse.ArgumentPars
     finding.add_argument("--json", action="store_true", help="print everything, for programs")
 
 
-def add_model_options(command: argparse.ArgumentParser) -> None:
+def add_model_options(command: argparse._ActionsContainer) -> None:
     """The options that `model_settings` reads."""
     defaults = ModelSettings()
     command.add_argument(
@@ -123,8 +123,7 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
             place = sighting.desktop_position or f"{sighting.image_position} in the image"
             print(f"{sighting.description}: {place}")
         for missing in finding.not_found:
-            reply = missing.reply or "(nothing)"
-            _fail(f"Did not find {missing.description}. {missing.reason}. It replied: {reply}")
+            _fail(str(missing))
     return 1 if finding.not_found else 0
 
 

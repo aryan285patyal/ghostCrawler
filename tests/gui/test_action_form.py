@@ -488,3 +488,13 @@ def test_no_part_of_the_form_flashes_up_as_a_window_of_its_own(used: Used) -> No
     app.removeEventFilter(watcher)
 
     assert flashed == []
+
+
+def test_what_an_action_is_to_find_is_shown_and_kept(used: Used) -> None:
+    item = ListedAction.of(ClickAction(find="the Search button", monitor=2))
+
+    used.form.edit(item)
+    used.enter("Button", "r")
+
+    assert used.last.action == ClickAction(find="the Search button", monitor=2, button="right")
+    assert summary(item) == "Click, find the Search button, monitor 2"

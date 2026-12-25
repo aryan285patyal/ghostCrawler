@@ -63,37 +63,79 @@ class _MovingAction(_AnyAction):
     """Repeats the same random path. None gives a different one each time."""
 
 
+def _something(description: str) -> str:
+    if not description.strip():
+        raise ValueError("say what to find")
+    return description
+
+
+Description = Annotated[str, AfterValidator(_something)]
+"""What to find on the screen, such as "the Search button"."""
+MonitorNumber = Annotated[int, Field(ge=1)]
+
+
+def _check_place(action: "MoveAction | ClickAction") -> None:
+    """Raise ValueError unless there is one place at most: a whole point, or something to find."""
+    if action.find is None:
+        if action.monitor is not None:
+            raise ValueError("monitor is only for find")
+        if (action.x is None) != (action.y is None):
+            raise ValueError("x and y must be given together")
+    elif action.x is not None or action.y is not None:
+        raise ValueError("find takes the place of x and y")
+
+
 class MoveAction(_MovingAction):
-    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left."""
+    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left.
+
+    Or to what find describes, which is looked for when the Action is carried out.
+    """
 
     type: Literal["move"] = "move"
-    x: int
-    y: int
+    x: int | None = None
+    y: int | None = None
+    find: Description | None = None
+    monitor: MonitorNumber | None = None
+    """The monitor to find it on. None is the primary one."""
     hold: Button | None = None
     """A button to keep pressed from the start of the Move until the pointer arrives."""
 
-    @property
-    def target(self) -> Point:
-        return Point(self.x, self.y)
-
-
-class ClickAction(_MovingAction):
-    """Click a button at (x, y), moving there first, or where the pointer is without a point."""
-
-    type: Literal["click"] = "click"
-    x: int | None = None
-    y: int | None = None
-    button: Button = "left"
-    click_hold_s: Seconds | None = None
-
     @model_validator(mode="after")
-    def _whole_point(self) -> Self:
-        if (self.x is None) != (self.y is None):
-            raise ValueError("x and y must be given together")
+    def _one_place(self) -> Self:
+        _check_place(self)
+        if self.x is None and self.find is None:
+            raise ValueError("needs x and y, or find")
         return self
 
     @property
     def target(self) -> Point | None:
+        """None if it has yet to be found."""
+        return None if self.x is None or self.y is None else Point(self.x, self.y)
+
+
+class ClickAction(_MovingAction):
+    """Click a button at (x, y), moving there first, or where the pointer is without a point.
+
+    Or on what find describes, which is looked for when the Action is carried out.
+    """
+
+    type: Literal["click"] = "click"
+    x: int | None = None
+    y: int | None = None
+    find: Description | None = None
+    monitor: MonitorNumber | None = None
+    """The monitor to find it on. None is the primary one."""
+    button: Button = "left"
+    click_hold_s: Seconds | None = None
+
+    @model_validator(mode="after")
+    def _one_place(self) -> Self:
+        _check_place(self)
+        return self
+
+    @property
+    def target(self) -> Point | None:
+        """None if it has yet to be found, or is where the pointer is."""
         return None if self.x is None or self.y is None else Point(self.x, self.y)
 
 
@@ -144,9 +186,11 @@ class ActionResult(BaseModel):
     start: Point | None
     end: Point | None
     duration_s: float
-    """Time the Action itself took, without any waiting."""
+    """Time the Action itself took, without any waiting or looking."""
     waited_s: float = 0
     """Time spent in the waits before and after it."""
+    found_after_s: float = 0
+    """Time spent looking for what it names, found or not."""
     typed_characters: int = 0
     """How many characters were typed. Never which, because they may be a password."""
     error: str | None = None

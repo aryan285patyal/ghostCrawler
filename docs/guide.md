@@ -282,6 +282,29 @@ for missing in result.not_found:
     print(missing.description, missing.reason)
 ```
 
+#### Click what you describe
+
+In an Action file, a Move or a Click can say what to `find` instead of `x` and `y`:
+
+```yaml
+actions:
+  - {type: click, find: "the Search button"}
+  - {type: type, text: "red shoes"}
+  - {type: click, find: "the first result", monitor: 2, wait_before_s: 3}
+```
+
+Each thing is looked for just before its own Action, after any wait before it, so it is found even if a window has moved or an earlier click opened a new page. Give a page time to load with `wait_before_s`. `monitor` says which monitor to look at, and is the primary one if you leave it out.
+
+> **Nobody sees the position before it is clicked.** The two extra questions always have to be answered yes here, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
+
+- If something is not found, that Action fails and the run stops there. The Actions before it have already been carried out.
+- Esc stops it while it is still looking. On a laptop RTX 4060, looking takes about 12 seconds for each Action.
+- `run --check` lists what will be looked for, without looking.
+- `run` has the same options for choosing the model as `find`, such as `--model`.
+- Keep the terminal and the Action file off the monitor it looks at. The model can take the words "the Search button" there for the button itself.
+
+From Python, use `perform(ClickAction(find="the Search button"))`. To use another model, add `finder=target_finder(ModelSettings(...))`, from `ghostcrawler.looking`.
+
 ### Ask a model where something is
 
 An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
@@ -369,7 +392,7 @@ uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
 uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window and in the GUI
 uv run pytest -m real_keyboard  # Windows only, types into its own window and into the GUI, and moves the real pointer
 uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
-uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor
+uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor, and clicks one in its own window
 uv run mypy
 ```
 

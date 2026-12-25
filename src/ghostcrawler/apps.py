@@ -71,6 +71,11 @@ class AppsBackend(Protocol):
 
     def is_minimised(self, window: AppWindow) -> bool: ...
 
+    def visible_area(self, window: AppWindow) -> Area:
+        """Where it is seen on the desktop, in physical pixels, without the invisible border that
+        Windows adds. Parts can be off every monitor. Means nothing while it is minimised."""
+        ...
+
     def has_more_rights(self, window: AppWindow) -> bool:
         """Whether its App runs as administrator and this program does not. Also if Windows
         will not say, because then it would not let the App be used either."""
@@ -82,6 +87,15 @@ class AppsBackend(Protocol):
 
     def bring_to_front(self, window: AppWindow) -> None:
         """Ask for it to be in front. It may come slightly later, or not at all."""
+        ...
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        """Whether it cannot be used until a dialog of its own is answered."""
+        ...
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        """Ask it to close, as its X button does. That takes a moment, and it may ask something
+        and stay."""
         ...
 
 
@@ -99,6 +113,10 @@ class FakeWindow:
     """False if Windows says yes, but it never comes."""
     comes_after: int = 0
     """How often it can be asked what is in front before it has come."""
+    closes_after: int = 0
+    """How often it can be asked whether it is showing before it has closed."""
+    asks_before_closing: bool = False
+    """Whether it opens a dialog and stays when it is asked to close."""
     belongs_to: "FakeWindow | None" = None
     """The window that this is a dialog or menu of."""
     area: Area = Area(0, 0, 1920, 1080)
@@ -118,6 +136,7 @@ class FakeAppsBackend:
         """Set it to make another window come to the front."""
         self._coming: FakeWindow | None = None
         self._wait = 0
+        self._closing: dict[FakeWindow, int] = {}
 
     def apps(self) -> Sequence[App]:
         return self._apps
@@ -152,10 +171,21 @@ class FakeAppsBackend:
         return 2 if window is self.front else 3
 
     def is_showing(self, window: AppWindow) -> bool:
-        return self._at(window).showing
+        asked = self._at(window)
+        if asked in self._closing:
+            if self._closing[asked]:
+                self._closing[asked] -= 1
+            else:
+                del self._closing[asked]
+                asked.showing = False
+                self.front = next((each for each in self.open if each.showing), None)
+        return asked.showing
 
     def is_minimised(self, window: AppWindow) -> bool:
         return self._at(window).minimised
+
+    def visible_area(self, window: AppWindow) -> Area:
+        return self._at(window).area
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return self._at(window).administrator
@@ -167,6 +197,18 @@ class FakeAppsBackend:
         asked = self._at(window)
         if asked.comes_to_front:
             self._coming, self._wait = asked, asked.comes_after
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        asked = self._at(window)
+        return any(each.showing and each.belongs_to is asked for each in self.open)
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        asked = self._at(window)
+        if asked.asks_before_closing:
+            self.front = FakeWindow(asked.app, "Save changes?", belongs_to=asked)
+            self.open.insert(0, self.front)
+        else:
+            self._closing[asked] = asked.closes_after
 
     def _seen(self, window: FakeWindow) -> AppWindow:
         return AppWindow(id(window), window.title)

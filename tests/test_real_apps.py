@@ -1,5 +1,5 @@
-"""Switches between real windows, each of a program of its own. Run on Windows, with your hands off
-the mouse and keyboard: uv run pytest -m real_apps
+"""Switches between real windows and closes them, each of a program of its own. Run on Windows,
+with your hands off the mouse and keyboard: uv run pytest -m real_apps
 
 Only windows that these tests opened are ever used, by a title that no other window has. Each test
 runs this file as a program that opens one.
@@ -21,6 +21,7 @@ from ghostcrawler import (
     App,
     AppWindow,
     ClickAction,
+    CloseAction,
     Point,
     SwitchAction,
     TypeAction,
@@ -71,6 +72,14 @@ class OwnWindow:
     def text(self) -> str:
         return self._ask("text").removesuffix("\n")
 
+    def move(self) -> None:
+        """300 pixels to the right and 150 down."""
+        self._ask("move")
+
+    def clicked(self) -> str:
+        """Where in the text box the last click was, as the window itself was told."""
+        return self._ask("clicked").removesuffix("\n")
+
     def minimise(self) -> None:
         self._ask("minimise")
 
@@ -83,6 +92,10 @@ class OwnWindow:
         """The middle of the one menu in its menu bar."""
         x, y = self._ask("menu").split()
         return Point(int(x), int(y))
+
+    def ask_before_closing(self) -> None:
+        """Have it ask a question once it is asked to close, which nothing here answers."""
+        self._ask("question")
 
     def _ask(self, what: str) -> str:
         assert self._program.stdin and self._program.stdout
@@ -235,10 +248,72 @@ def test_the_invisible_edge_of_the_window_is_not_pressed(
     assert "is the invisible edge of the window" in (results[1].error or "")
 
 
+def test_only_the_window_switched_to_closes(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, second = windows
+    apps = OwnApps()
+    actions: list[Action] = [
+        first.switch(),
+        CLICK,
+        TypeAction(text="one", words_per_minute=600),
+        CloseAction(),
+        second.switch(),
+        CLICK,
+        TypeAction(text="two", words_per_minute=600),
+    ]
+
+    results = list(perform_all(actions, apps=apps))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    titles = [each.title for each in apps.windows(PYTHON)]
+    assert first.title not in titles and second.title in titles
+    assert second.text() == "two"
+
+
+def test_a_window_that_asks_something_stays_with_its_question(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, second = windows
+    first.ask_before_closing()
+    apps = OwnApps()
+
+    switched, closed = perform_all([first.switch(), CloseAction()], apps=apps)
+
+    assert switched.ok and "may be asking something" in (closed.error or "")
+    window = own(first, apps)
+    assert apps.is_showing(window) and apps.is_blocked(window)
+    assert not apps.is_blocked(own(second, apps))
+
+    # Asking again must not close it with its question.
+    _, again = perform_all([first.switch(), CloseAction()], apps=apps)
+    assert "has a dialog open" in (again.error or "")
+    assert apps.is_showing(window)
+
+
+@pytest.mark.parametrize("minimised", [False, True])
+def test_a_point_measured_from_the_window_hits_the_same_spot_after_it_has_moved(
+    windows: tuple[OwnWindow, OwnWindow], minimised: bool
+) -> None:
+    first, _ = windows
+    click = ClickAction(from_="window", x=250, y=150, duration_s=0)
+    results = perform_all([first.switch(), click, click], apps=OwnApps())
+    assert next(results).ok
+
+    before, spot = next(results), first.clicked()
+    first.move()
+    if minimised:
+        first.minimise()
+    after = next(results)
+
+    assert (before.error, after.error) == (None, None)
+    assert before.end and after.end == Point(before.end.x + 300, before.end.y + 150)
+    assert spot and first.clicked() == spot
+
+
 def _show_a_window(title: str) -> None:
     """What this file does as a program: open a text box, and answer what is asked about it."""
     import threading
     import tkinter
+    from tkinter import messagebox
 
     real_mouse()
     root = tkinter.Tk()
@@ -271,18 +346,36 @@ def _show_a_window(title: str) -> None:
         assert ctypes.windll.user32.GetMenuBarInfo(frame, OBJID_MENU, 1, info)
         left, top, right, bottom = info[1:5]
         return f"{(left + right) // 2} {(top + bottom) // 2}"
+    clicked = ""
+
+    def note(click: "tkinter.Event[tkinter.Text]") -> None:
+        nonlocal clicked
+        clicked = f"{click.x} {click.y}"
+
+    box.bind("<Button-1>", note)
+
+    def question() -> None:
+        messagebox.askyesnocancel("Question", "Save the changes?", parent=root)
 
     def answer(asked: str) -> None:
+        nonlocal clicked
         if asked == "minimise":
             root.iconify()
         elif asked == "itself":
             root.attributes("-topmost", True)
         elif asked in ("dialog", "another"):
             cover(asked)
+        elif asked == "question":
+            root.protocol("WM_DELETE_WINDOW", question)
+        elif asked == "move":
+            root.geometry("+500+350")
+            clicked = ""
         root.update()
         said = middle_of_menu() if asked == "menu" else ""
         if asked == "text":
             said = box.get("1.0", "end-1c").replace("\n", " ")
+        elif asked == "clicked":
+            said = clicked
         print(said, flush=True)
 
     def listen() -> None:

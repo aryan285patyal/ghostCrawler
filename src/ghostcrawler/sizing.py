@@ -47,5 +47,6 @@ def give_size(size: Size | None, window: AppWindow, apps: AppsBackend, mouse: Gu
     wanted = size if size == "maximised" else f"{size.width} by {size.height} pixels"
     raise ActionError(
         f'The window "{window.title}" did not become {wanted}. It is {area.width} by '
-        f"{area.height} pixels. Its App or the scaling of the screen may not allow the size asked for"
+        f"{area.height} pixels. Its App or the scaling of the screen may not allow the size "
+        "asked for"
     )

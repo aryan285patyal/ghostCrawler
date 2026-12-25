@@ -14,6 +14,7 @@ from typing import NamedTuple
 from uuid import UUID
 
 from ghostcrawler.apps import App
+from ghostcrawler.windows import INPUT, INPUT_MOUSE
 from ghostcrawler.windows_list import WNDENUMPROC
 
 GA_ROOTOWNER = 3
@@ -62,6 +63,8 @@ user32.GetForegroundWindow.argtypes = []
 user32.GetForegroundWindow.restype = wintypes.HWND
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.SetForegroundWindow.restype = wintypes.BOOL
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+user32.SendInput.restype = wintypes.UINT
 user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
 user32.GetAncestor.restype = wintypes.HWND
 user32.GetLastActivePopup.argtypes = [wintypes.HWND]
@@ -189,7 +192,13 @@ def put_in_front(window: int) -> None:
     """Ask Windows. What it answers does not say whether the window comes."""
     if not user32.IsWindowEnabled(window):  # It has a dialog that must be answered first.
         window = user32.GetLastActivePopup(window) or window
-    user32.SetForegroundWindow(window)
+    if not user32.SetForegroundWindow(window):
+        # Windows refuses once the user has clicked in another window, as they may during the
+        # countdown of the GUI. It allows whoever gave the last input, so give one that does
+        # nothing: no movement and no button.
+        nothing = INPUT(type=INPUT_MOUSE)
+        user32.SendInput(1, ctypes.byref(nothing), ctypes.sizeof(INPUT))
+        user32.SetForegroundWindow(window)
 
 
 def has_more_rights(window: int) -> bool:

@@ -5,10 +5,13 @@ Only windows that these tests opened are ever used, by a title that no other win
 runs this file as a program that opens one.
 """
 
+import ctypes
 import os
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
+from ctypes import wintypes
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -33,6 +36,7 @@ pytestmark = [
 
 if sys.platform == "win32":
     from ghostcrawler.windows_apps import WindowsAppsBackend
+    from ghostcrawler.windows_list import area_of
     from ghostcrawler.windows_of_apps import _program
 
     PYTHON = App("Python", id="python", location=_program(os.getpid()))
@@ -43,6 +47,7 @@ if sys.platform == "win32":
             return [PYTHON]
 
 
+OBJID_MENU = -3
 CLICK = ClickAction(x=450, y=350, duration_s=0)
 """In the middle of every window of these tests, which are all in the same place."""
 
@@ -77,6 +82,16 @@ class OwnWindow:
 
     def minimise(self) -> None:
         self._ask("minimise")
+
+    def cover(self, what: str) -> None:
+        """Have something of this program in the middle and above everything: its "dialog",
+        "another" window, or the window "itself"."""
+        self._ask(what)
+
+    def menu(self) -> Point:
+        """The middle of the one menu in its menu bar."""
+        x, y = self._ask("menu").split()
+        return Point(int(x), int(y))
 
     def ask_before_closing(self) -> None:
         """Have it ask a question once it is asked to close, which nothing here answers."""
@@ -162,6 +177,77 @@ def test_nothing_is_typed_once_the_window_has_gone(
     assert second.text() == ""
 
 
+def click(at: Point, **more: Any) -> ClickAction:
+    return ClickAction(x=at.x, y=at.y, duration_s=0, wait_before_s=0.5, **more)
+
+
+def test_nothing_is_pressed_on_another_app_in_the_way(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, second = windows
+    second.cover("itself")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert results[0].ok
+    assert f'is the window "{second.title}"' in (results[1].error or "")
+
+
+def test_another_window_of_the_same_app_is_not_pressed(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    first.cover("another")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert results[0].ok
+    assert 'is the window "GhostCrawler another"' in (results[1].error or "")
+    assert first.text() == ""
+
+
+def test_a_dialog_of_the_window_can_be_pressed(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, _ = windows
+    first.cover("dialog")
+
+    results = list(perform_all([first.switch(), CLICK], apps=OwnApps()))
+
+    assert [result.error for result in results] == [None, None]
+    assert first.text() == "dialog"
+
+
+def test_the_menus_of_the_window_can_be_pressed(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, _ = windows
+    bar, middle = first.menu(), Point(450, 350)
+    actions: list[Action] = [
+        first.switch(),
+        click(bar),
+        click(Point(bar.x, bar.y + 35)),
+        # This one is opened from a hidden window.
+        click(middle, button="right"),
+        click(Point(middle.x + 20, middle.y + 15)),
+    ]
+
+    results = list(perform_all(actions, apps=OwnApps()))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    assert first.text() == "menumenu"
+
+
+def test_the_invisible_edge_of_the_window_is_not_pressed(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    apps = OwnApps()
+    area = area_of(own(first, apps).id)
+    assert area
+
+    results = list(perform_all([first.switch(), click(Point(area.left - 3, 350))], apps=apps))
+
+    assert results[0].ok
+    assert "is the invisible edge of the window" in (results[1].error or "")
+
+
 def test_only_the_window_switched_to_closes(windows: tuple[OwnWindow, OwnWindow]) -> None:
     first, second = windows
     apps = OwnApps()
@@ -236,6 +322,30 @@ def _show_a_window(title: str) -> None:
     box = tkinter.Text(root)
     box.pack(fill="both", expand=True)
     box.focus_set()
+    bar, menu, popup = (tkinter.Menu(root, tearoff=False) for _ in range(3))
+    for each in (menu, popup):
+        each.add_command(label="Write something", command=lambda: box.insert("end", "menu"))
+    bar.add_cascade(label="Menu", menu=menu)
+    root.config(menu=bar)
+    box.bind("<Button-3>", lambda event: popup.tk_popup(event.x_root, event.y_root))
+
+    def cover(what: str) -> None:
+        window = tkinter.Toplevel(root)
+        window.title(f"GhostCrawler {what}")
+        window.geometry("200x150+350+275")
+        window.attributes("-topmost", True)
+        if what == "dialog":
+            window.transient(root)
+        press = tkinter.Button(window, command=lambda: box.insert("end", what))
+        press.pack(fill="both", expand=True)
+
+    def middle_of_menu() -> str:
+        # The size, where the bar or its item is, and more that is not needed.
+        info = (wintypes.DWORD * 12)(48)
+        frame = wintypes.HWND(int(root.frame(), 16))
+        assert ctypes.windll.user32.GetMenuBarInfo(frame, OBJID_MENU, 1, info)
+        left, top, right, bottom = info[1:5]
+        return f"{(left + right) // 2} {(top + bottom) // 2}"
     clicked = ""
 
     def note(click: "tkinter.Event[tkinter.Text]") -> None:
@@ -251,14 +361,22 @@ def _show_a_window(title: str) -> None:
         nonlocal clicked
         if asked == "minimise":
             root.iconify()
-        if asked == "question":
+        elif asked == "itself":
+            root.attributes("-topmost", True)
+        elif asked in ("dialog", "another"):
+            cover(asked)
+        elif asked == "question":
             root.protocol("WM_DELETE_WINDOW", question)
-        if asked == "move":
+        elif asked == "move":
             root.geometry("+500+350")
             clicked = ""
         root.update()
-        answers = {"text": box.get("1.0", "end-1c").replace("\n", " "), "clicked": clicked}
-        print(answers.get(asked, ""), flush=True)
+        said = middle_of_menu() if asked == "menu" else ""
+        if asked == "text":
+            said = box.get("1.0", "end-1c").replace("\n", " ")
+        elif asked == "clicked":
+            said = clicked
+        print(said, flush=True)
 
     def listen() -> None:
         for line in sys.stdin:

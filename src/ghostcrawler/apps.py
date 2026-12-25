@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from ghostcrawler.geometry import Area
+from ghostcrawler.geometry import Area, Point
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,17 @@ class AppWindow:
     """What it was when Windows was asked."""
 
 
+@dataclass(frozen=True)
+class AtPoint:
+    """What a button would be pressed on at a point."""
+
+    name: str
+    """To show to the user, such as "the taskbar", or a window with its title."""
+    window: AppWindow | None = None
+    """The ordinary window that it is, or that it is a dialog or menu of. None if there is none,
+    or if Windows does not say which."""
+
+
 class AppsBackend(Protocol):
     """The Apps on a PC and their windows. It makes no decisions, such as which App a name means.
 
@@ -48,6 +59,10 @@ class AppsBackend(Protocol):
 
         While a dialog or menu is in front, this is the window that it belongs to.
         """
+        ...
+
+    def at_point(self, point: Point) -> AtPoint | None:
+        """What a button pressed at this point would go to. None if Windows will not say."""
         ...
 
     def is_showing(self, window: AppWindow) -> bool:
@@ -103,9 +118,11 @@ class FakeWindow:
     asks_before_closing: bool = False
     """Whether it opens a dialog and stays when it is asked to close."""
     belongs_to: "FakeWindow | None" = None
-    """The window that this is a dialog of."""
+    """The window that this is a dialog or menu of."""
     area: Area = Area(0, 0, 1920, 1080)
     """Where it is seen. Change it to move the window."""
+    on_top: bool = False
+    """Whether it is above the others even when it is not in front, as the taskbar is."""
 
 
 class FakeAppsBackend:
@@ -138,6 +155,20 @@ class FakeAppsBackend:
             else:
                 self.front, self._coming = self._coming, None
         return self._seen(self.front.belongs_to or self.front) if self.front else None
+
+    def at_point(self, point: Point) -> AtPoint | None:
+        for each in sorted(self.open, key=self._depth):
+            if each.showing and not each.minimised and point in each.area:
+                return AtPoint(f'the window "{each.title}"', self._seen(each.belongs_to or each))
+        return AtPoint("the desktop")
+
+    def _depth(self, window: FakeWindow) -> int:
+        """Lower for what is above. Its own dialogs are above the window in front."""
+        if window.on_top:
+            return 0
+        if self.front and window.belongs_to is self.front:
+            return 1
+        return 2 if window is self.front else 3
 
     def is_showing(self, window: AppWindow) -> bool:
         asked = self._at(window)

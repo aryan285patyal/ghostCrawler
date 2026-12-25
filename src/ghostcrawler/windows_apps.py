@@ -15,8 +15,9 @@ from ctypes import wintypes
 from typing import NamedTuple
 from uuid import UUID
 
-from ghostcrawler.apps import App, AppWindow
-from ghostcrawler.geometry import Area
+from ghostcrawler.apps import App, AppWindow, AtPoint
+from ghostcrawler.geometry import Area, Point
+from ghostcrawler.windows_at_point import at_point
 from ghostcrawler.windows_closing import ask_to_close, is_blocked
 from ghostcrawler.windows_list import area_of, is_there, ordinary_windows, title_of
 from ghostcrawler.windows_of_apps import (
@@ -144,6 +145,9 @@ class WindowsAppsBackend:
     def front_window(self) -> AppWindow | None:
         window = front_window()
         return AppWindow(window, title_of(window)) if window else None
+
+    def at_point(self, point: Point) -> AtPoint | None:
+        return at_point(point)
 
     def is_showing(self, window: AppWindow) -> bool:
         return is_there(window.id)

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.app_names import AppNameError, find_app
 from ghostcrawler.apps import App, AppsBackend, AppWindow, real_apps
+from ghostcrawler.open_with import Hidden
 from ghostcrawler.settings import AppsSettings
 from ghostcrawler.stopping import GuardedMouse
 
@@ -26,6 +27,8 @@ class WorkingWindow:
         self._known: Sequence[App] | None = None
         self.window: AppWindow | None = None
         """Set by an Open or Switch, and None again after a Close."""
+        self.hidden: list[Hidden] = []
+        """What Apps were given to open, which the titles of their windows can have in them."""
 
     @property
     def apps(self) -> AppsBackend:
@@ -33,6 +36,12 @@ class WorkingWindow:
         if self._apps is None:
             self._apps = real_apps()
         return self._apps
+
+    def to_show(self, message: str) -> str:
+        """A message for the user, without what may be a sign-in code in a window's title."""
+        for each in self.hidden:
+            message = each.out_of(message)
+        return message
 
     def find_app(self, name: str) -> App:
         """The App with this name or location. Raises ActionError if there is not exactly one."""

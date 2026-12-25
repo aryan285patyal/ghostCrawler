@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ghostcrawler.geometry import Point
+from ghostcrawler.open_with import checked
 from ghostcrawler.settings import (
     Button,
     CurveStd,
@@ -204,6 +205,14 @@ class AppAction(_AnyAction):
         return None
 
 
+OpenedWith = Annotated[
+    # Not in the repr, because an address may have a sign-in code in it.
+    Annotated[str, AfterValidator(checked)] | None, Field(alias="with", repr=False)
+]
+"""What the App is to open: a web address, or the full path of a file. It is called with everywhere
+but in Python, where that is a reserved word."""
+
+
 class OpenAction(AppAction):
     """Start an App in a new window, wait until it can be used, and make it the Working window.
 
@@ -213,6 +222,9 @@ class OpenAction(AppAction):
     type: Literal["open"] = "open"
     app: Annotated[str, Field(min_length=1)]
     """An App's name in the Start menu, or its location if several have that name."""
+    profile: Annotated[str, Field(min_length=1)] | None = None
+    """For Chrome and Edge: a profile, by the name that the browser shows."""
+    with_: OpenedWith = None
     timeout_s: OpenTimeout | None = None
     """How long to wait for the window. None uses the setting open_timeout_s."""
 

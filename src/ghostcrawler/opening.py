@@ -1,12 +1,14 @@
 """Opening an App in a new window, and waiting until that window can be used."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from threading import Thread
 
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.actions import OpenAction
 from ghostcrawler.apps import App, AppsBackend, AppWindow
+from ghostcrawler.browser_profiles import find_profile
+from ghostcrawler.open_with import Hidden, as_given, require_file
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.working_window import WorkingWindow, bring_to_front
 
@@ -26,17 +28,31 @@ def open_app(action: OpenAction, working: WorkingWindow, mouse: GuardedMouse) ->
     """
     app = working.find_app(action.app)
     limit_s = working.settings.open_timeout_s if action.timeout_s is None else action.timeout_s
-    window, note = _wait_for_window(app, limit_s, working.apps, mouse)
+    window, note = _wait_for_window(app, limit_s, working.apps, mouse, _how(action, app, working))
     working.window = window
     return note
 
 
+def _how(action: OpenAction, app: App, working: WorkingWindow) -> Callable[[], None]:
+    """What asks for the App to be started. Checks again, as a long list may have come before."""
+    apps, profile, value = working.apps, None, None
+    if action.profile is not None:
+        profile = find_profile(action.profile, app, apps)
+    if action.with_ is not None:
+        require_file(action.with_)
+        value = as_given(action.with_)
+        working.hidden.append(Hidden.in_value(value))
+    if profile or value:
+        return lambda: apps.open_app_with(app, profile, value)
+    return lambda: apps.open_app(app)
+
+
 def _wait_for_window(
-    app: App, limit_s: float, apps: AppsBackend, mouse: GuardedMouse
+    app: App, limit_s: float, apps: AppsBackend, mouse: GuardedMouse, start: Callable[[], None]
 ) -> tuple[AppWindow, str | None]:
     old = [window.id for window in apps.windows(app)]
     was_in_front = apps.front_window()
-    asked = _Asked(app, apps)
+    asked = _Asked(app, start)
     began = time.perf_counter()
     waited_s = 0.0
     chosen: AppWindow | None = None
@@ -108,9 +124,9 @@ class _Asked:
     or asks the user something. The thread does not keep the program from ending.
     """
 
-    def __init__(self, app: App, apps: AppsBackend) -> None:
+    def __init__(self, app: App, start: Callable[[], None]) -> None:
         self._app = app
-        self._apps = apps
+        self._start = start
         self._failure: Exception | None = None
         self._thread = Thread(target=self._ask, name="open", daemon=True)
         self._thread.start()
@@ -131,6 +147,6 @@ class _Asked:
 
     def _ask(self) -> None:
         try:
-            self._apps.open_app(self._app)
+            self._start()
         except Exception as failure:
             self._failure = failure

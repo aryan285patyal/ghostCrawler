@@ -34,6 +34,7 @@ from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
+from ghostcrawler.open_with import shown
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings, Speed
@@ -66,7 +67,13 @@ def main(
     if isinstance(sys.stdout, TextIOWrapper):
         # Show what the terminal has no character for as a code, instead of failing.
         sys.stdout.reconfigure(errors="backslashreplace")
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        # An address without quotes can end up here, and may have a sign-in code in it.
+        opening_app = args.section == "app" and args.command == "open"
+        given = "put quotes around each value" if opening_app else " ".join(unknown)
+        parser.error(f"unrecognized arguments: {given}")
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)
     if args.section == "gui":
@@ -91,7 +98,9 @@ def main(
         return _position(mouse)
     try:
         if args.section == "app" and args.command == "open":
-            opening = OpenAction(app=args.app, timeout_s=args.timeout)
+            opening = OpenAction(
+                app=args.app, profile=args.profile, with_=args.with_, timeout_s=args.timeout
+            )
             return _perform(opening, mouse, apps=apps)
         if args.section == "app" and args.command == "close":
             return _close(SwitchAction(app=args.app, title=args.title), mouse, apps)
@@ -413,7 +422,8 @@ def _describe(action: Action, result: ActionResult) -> str:
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
         case OpenAction():
-            return f"Opened {action.app}{f'. {result.note}' if result.note else ''}"
+            given = "" if action.with_ is None else f" with {shown(action.with_)}"
+            return f"Opened {action.app}{given}{f'. {result.note}' if result.note else ''}"
         case SwitchAction():
             return f"Switched to {action.app}"
         case CloseAction():
@@ -495,6 +505,15 @@ def _parser() -> argparse.ArgumentParser:
         "app",
         metavar="APP",
         help="its name in the Start menu, or its location if several Apps have that name",
+    )
+    opening.add_argument(
+        "--profile", metavar="NAME", help="for Chrome and Edge: a profile, as the browser shows it"
+    )
+    opening.add_argument(
+        "--with",
+        dest="with_",
+        metavar="VALUE",
+        help="what to open in it: a web address, or the full path of a file; in quotes",
     )
     opening.add_argument(
         "--timeout",

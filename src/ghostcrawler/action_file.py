@@ -34,7 +34,10 @@ def read_actions(text: str | bytes) -> list[Action]:
         # Not by the names that Python uses, such as from_.
         actions = _ActionFile.model_validate(contents, by_alias=True, by_name=False).actions
     except ValidationError as invalid:
-        raise ActionFileError("\n".join(map(_explain, invalid.errors()))) from invalid
+        problems = invalid.errors()
+        # The cause has the names of the fields in it.
+        cause = None if any(map(_may_be_rest_of_text, problems)) else invalid
+        raise ActionFileError("\n".join(map(_explain, problems))) from cause
     # Left blank, a Click would be wherever the pointer is, which is not what was meant.
     blank = [
         f"Action {number}: find: say what to find"
@@ -168,6 +171,11 @@ def _represent_text(dumper: _Dumper, text: str) -> yaml.ScalarNode:
 _Dumper.add_representer(str, _represent_text)
 
 
+def _may_be_rest_of_text(problem: ErrorDetails) -> bool:
+    """Whether a field is most likely the end of a text with a comma in it, which may be secret."""
+    return problem["type"] == "extra_forbidden" and problem["input"] is None
+
+
 def _explain(problem: ErrorDetails) -> str:
     """Say where a mistake is in the user's terms: the Action's number, then the field."""
     message = plain_message(problem)
@@ -176,7 +184,10 @@ def _explain(problem: ErrorDetails) -> str:
         case ("actions", int(index), *rest):
             # What follows the number is the Action's type, which is not a field.
             place = [f"Action {index + 1}", *map(str, rest[1:])]
-    if problem["type"] == "union_tag_not_found":
+    if _may_be_rest_of_text(problem):
+        place.pop()
+        message = "a field that does not exist has no value. Put text with a comma in quotes"
+    elif problem["type"] == "union_tag_not_found":
         place.append("type")
         message = "Field required"
     elif problem["type"] == "union_tag_invalid":

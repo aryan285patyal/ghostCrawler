@@ -96,7 +96,11 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
 
     # None is changed, and no title is shown if this fails.
     front = apps.front_window()
-    answers = [apps.is_minimised(front), apps.has_more_rights(front)] if front else []
+    answers = (
+        [apps.is_minimised(front), apps.has_more_rights(front), apps.is_blocked(front)]
+        if front
+        else []
+    )
     assert all(isinstance(each, bool) for each in answers)
     gone = AppWindow(id=0, title="None")
     assert not apps.is_showing(gone) and apps.has_more_rights(gone)

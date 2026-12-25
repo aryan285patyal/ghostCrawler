@@ -1,4 +1,4 @@
-"""Switches between real windows, each of a program of its own. Run on Windows, with your hands off
+"""Switches between real windows and closes them, each of a program of its own. Run on Windows, with your hands off
 the mouse and keyboard: uv run pytest -m real_apps
 
 Only windows that these tests opened are ever used, by a title that no other window has. Each test
@@ -18,6 +18,7 @@ from ghostcrawler import (
     App,
     AppWindow,
     ClickAction,
+    CloseAction,
     SwitchAction,
     TypeAction,
     perform_all,
@@ -67,6 +68,10 @@ class OwnWindow:
 
     def minimise(self) -> None:
         self._ask("minimise")
+
+    def ask_before_closing(self) -> None:
+        """Have it ask a question once it is asked to close, which nothing here answers."""
+        self._ask("question")
 
     def _ask(self, what: str) -> str:
         assert self._program.stdin and self._program.stdout
@@ -148,10 +153,52 @@ def test_nothing_is_typed_once_the_window_has_gone(
     assert second.text() == ""
 
 
+def test_only_the_window_switched_to_closes(windows: tuple[OwnWindow, OwnWindow]) -> None:
+    first, second = windows
+    apps = OwnApps()
+    actions: list[Action] = [
+        first.switch(),
+        CLICK,
+        TypeAction(text="one", words_per_minute=600),
+        CloseAction(),
+        second.switch(),
+        CLICK,
+        TypeAction(text="two", words_per_minute=600),
+    ]
+
+    results = list(perform_all(actions, apps=apps))
+
+    assert [result.error for result in results] == [None] * len(actions)
+    titles = [each.title for each in apps.windows(PYTHON)]
+    assert first.title not in titles and second.title in titles
+    assert second.text() == "two"
+
+
+def test_a_window_that_asks_something_stays_with_its_question(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, second = windows
+    first.ask_before_closing()
+    apps = OwnApps()
+
+    switched, closed = perform_all([first.switch(), CloseAction()], apps=apps)
+
+    assert switched.ok and "may be asking something" in (closed.error or "")
+    window = own(first, apps)
+    assert apps.is_showing(window) and apps.is_blocked(window)
+    assert not apps.is_blocked(own(second, apps))
+
+    # Asking again must not close it with its question.
+    _, again = perform_all([first.switch(), CloseAction()], apps=apps)
+    assert "has a dialog open" in (again.error or "")
+    assert apps.is_showing(window)
+
+
 def _show_a_window(title: str) -> None:
     """What this file does as a program: open a text box, and answer what is asked about it."""
     import threading
     import tkinter
+    from tkinter import messagebox
 
     real_mouse()
     root = tkinter.Tk()
@@ -161,9 +208,14 @@ def _show_a_window(title: str) -> None:
     box.pack(fill="both", expand=True)
     box.focus_set()
 
+    def question() -> None:
+        messagebox.askyesnocancel("Question", "Save the changes?", parent=root)
+
     def answer(asked: str) -> None:
         if asked == "minimise":
             root.iconify()
+        if asked == "question":
+            root.protocol("WM_DELETE_WINDOW", question)
         root.update()
         print(box.get("1.0", "end-1c").replace("\n", " ") if asked == "text" else "", flush=True)
 

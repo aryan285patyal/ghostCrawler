@@ -224,6 +224,10 @@ def minimised(used: Used, apps: FakeAppsBackend, notes: FakeWindow) -> None:
     notes.minimised = True
 
 
+def off_every_monitor(used: Used, apps: FakeAppsBackend, notes: FakeWindow) -> None:
+    notes.area = Area(0, 500, 200, 650)
+
+
 def refused(used: Used, apps: FakeAppsBackend, notes: FakeWindow) -> None:
     def refuse() -> Sequence[App]:
         raise OSError("Windows is busy")
@@ -245,6 +249,7 @@ def nothing(used: Used, apps: FakeAppsBackend, notes: FakeWindow) -> None:
         (OpenAction(app="Notes"), second_window, "several windows"),
         (SwitchAction(app="Nots"), nothing, 'no App called "Nots"'),
         (SwitchAction(app="Notes"), minimised, '"List" is minimised'),
+        (SwitchAction(app="Notes"), off_every_monitor, '"List" is on no monitor'),
         (SwitchAction(app="Notes"), refused, "Windows is busy"),
         (new_action("open"), nothing, "The Open above has a mistake"),
     ],

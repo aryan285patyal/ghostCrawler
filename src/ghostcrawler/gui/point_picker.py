@@ -63,7 +63,7 @@ class ScreenshotPointPicker:
     def _pick(self, measured: MeasuredWindow | None) -> Point | None:
         """Counted from the measured window if there is one.
 
-        Raises ActionError if that is not on the desktop when the first screenshot is taken.
+        Raises ActionError if that is not to be seen when the first screenshot is taken.
         """
         parent = self._window.dialog_parent
         window = _PickerWindow(self._screen, self._capture, parent, measured)
@@ -152,7 +152,7 @@ class _PickerWindow(QDialog):
         """Take the first screenshot, of the primary monitor if there is none at area now.
 
         For a window to measure from, it is the monitor with the largest part of it.
-        Raises ScreenError and OSError, and ActionError if that window is not on the desktop.
+        Raises ScreenError and OSError, and ActionError if that window is not to be seen.
         """
         areas = numbered_monitors(self._screen)
         if not areas:
@@ -160,6 +160,8 @@ class _PickerWindow(QDialog):
         if self._measured:
             window = self._measured.area()
             area = max(areas.values(), key=lambda each: _shared_pixels(each, window))
+            if not _shared_pixels(area, window):
+                raise ActionError(f'The window "{self._measured.title}" is on no monitor')
         self._take(area if area is not None and area in areas.values() else areas[1])
         self._list_monitors()
 

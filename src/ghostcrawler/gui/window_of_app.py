@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ghostcrawler.action_error import ActionError
+from ghostcrawler.action_order import GIVES_A_WINDOW
 from ghostcrawler.actions import OpenAction, SwitchAction
 from ghostcrawler.apps import AppsBackend, AppWindow
 from ghostcrawler.geometry import Area
@@ -22,7 +23,7 @@ def gives_window_to(item: ListedAction, items: Sequence[ListedAction]) -> Listed
     for each in reversed(items[: items.index(item)]):
         if each.fields["type"] == "close":
             return None
-        if each.fields["type"] in ("open", "switch"):
+        if each.fields["type"] in GIVES_A_WINDOW:
             return each
     return None
 

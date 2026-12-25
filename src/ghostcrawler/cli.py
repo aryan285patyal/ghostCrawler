@@ -20,6 +20,8 @@ from ghostcrawler.actions import (
     TypeAction,
     to_find,
 )
+from ghostcrawler.app_names import list_apps
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
 from ghostcrawler.figures import FIGURE_CHOICES
@@ -52,6 +54,7 @@ def main(
     mouse: MouseBackend | None = None,
     screen: Screen | None = None,
     keyboard: KeyboardBackend | None = None,
+    apps: AppsBackend | None = None,
 ) -> int:
     if isinstance(sys.stdout, TextIOWrapper):
         # Show what the terminal has no character for as a code, instead of failing.
@@ -63,6 +66,8 @@ def main(
         return _gui(mouse, screen, keyboard)
     if args.section == "run":
         return _run(args, mouse, keyboard, screen)
+    if args.section == "app":
+        return _list_apps(args.search, apps)
     if args.section == "settings":
         return _settings(args)
     if args.section == "screen":
@@ -203,6 +208,18 @@ def _run(
         return _fail(str(problem))
     except KeyboardInterrupt:
         return _fail(f"Stopped during Action {number + 1}" if started else "Stopped")
+    return 0
+
+
+def _list_apps(search: str, apps: AppsBackend | None) -> int:
+    try:
+        found = list_apps(search, apps)
+    except OSError as failure:
+        return _fail(str(failure))
+    if search and not found:
+        return _fail(f'No App has "{search}" in its name')
+    for app in found:
+        print(app.name)
     return 0
 
 
@@ -390,6 +407,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_model_options(
         run.add_argument_group("the AI model, for Actions that say what to find instead of x and y")
+    )
+    app = sections.add_parser("app", help="see which Apps are on this PC")
+    app_commands = app.add_subparsers(dest="command", required=True)
+    listing = app_commands.add_parser("list", help="print the names of the Apps in the Start menu")
+    listing.add_argument(
+        "search",
+        metavar="TEXT",
+        nargs="?",
+        default="",
+        help="only list names that contain this; capitals do not matter",
     )
     settings = sections.add_parser(
         "settings", help="keep your own settings, so that they need not be typed each time"

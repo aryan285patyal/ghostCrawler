@@ -36,8 +36,10 @@ def save_preview(
     seed, the first is the path that seed gives and the others use the seeds after it.
     Black marks are equal steps of time, so they are further apart where the pointer is faster.
     """
+    if action.target is None:
+        raise PreviewError("Only a Move to a point can be previewed")
     settings = action.settings_with(settings)
-    samples = sample_paths(start, Point(action.x, action.y), settings, action.seed, action.figure_at)
+    samples = sample_paths(start, action.target, settings, action.seed, action.figure_at)
     caption = (
         f"{SAMPLES} samples at actual size, marked every {100 // TIME_MARKS}% of the time. "
         f"Speed {settings.speed}, Curve {settings.curve_std:g}, Jitter {settings.jitter_std_px:g} px, "

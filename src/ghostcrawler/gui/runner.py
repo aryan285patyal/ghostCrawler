@@ -110,7 +110,7 @@ class ActionRunner(Runner):
                 run.settings,
                 self._keyboard,
                 run.keyboard_settings,
-                self._apps,
+                apps=self._apps,
             )
             for number, result in enumerate(results, start=1):
                 self._hand_over(number, result, run.mouse)

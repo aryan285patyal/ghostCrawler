@@ -6,7 +6,7 @@ from ghostcrawler.switching import switch
 from ghostcrawler.working_window import WorkingWindow
 
 
-def carry_out_in_windows(action: AppAction, working: WorkingWindow, mouse: GuardedMouse) -> None:
+def carry_out_app_action(action: AppAction, working: WorkingWindow, mouse: GuardedMouse) -> None:
     """Raises ActionError if it could not be done, and MouseStopped on a Stop."""
     match action:
         case SwitchAction():

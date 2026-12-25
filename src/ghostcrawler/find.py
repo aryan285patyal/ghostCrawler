@@ -81,6 +81,10 @@ class NotFound(BaseModel):
     reply: str
     """What the model said that led to this."""
 
+    def __str__(self) -> str:
+        reply = self.reply or "(nothing)"
+        return f"Did not find {self.description}. {self.reason}. It replied: {reply}"
+
 
 class FindResult(BaseModel):
     """What came of one request. Both parts are in the order asked."""

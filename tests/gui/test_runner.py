@@ -292,6 +292,15 @@ def test_a_target_on_no_monitor_is_refused_before_the_window_goes_away(
     assert mouse.calls == [] and run.results == []
 
 
+def test_a_monitor_to_look_at_that_is_not_there_is_refused_too(run: Run, mouse: Desk) -> None:
+    run.start(ClickAction(), ClickAction(find="x", monitor=9), countdown_s=60)
+
+    end = run.wait_for_end()
+    assert (end.how, end.number) == ("failed", 2)
+    assert "There is no monitor 9" in end.reason and "Action" not in end.reason
+    assert mouse.calls == []
+
+
 def test_a_monitor_that_goes_during_the_countdown_is_noticed(run: Run, mouse: Desk) -> None:
     run.start(ClickAction(), MoveAction(x=1500, y=5), countdown_s=0.1)
     mouse._monitors = (Area(0, 0, 1000, 1000),)

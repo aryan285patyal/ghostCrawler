@@ -167,6 +167,23 @@ def test_another_window_of_the_same_app_does_not_count(desk: Desk) -> None:
     assert desk.apps.front is desk.notes
 
 
+def test_the_window_is_in_front_while_something_is_looked_for_and_after(desk: Desk) -> None:
+    seen = []
+
+    def finder(_: str, __: int | None) -> Point:
+        seen.append(desk.apps.front)
+        desk.apps.front = desk.browser
+        return Point(7, 8)
+
+    actions: list[Action] = [SwitchAction(app="Notes"), ClickAction(find="the button")]
+
+    results = list(perform_all(actions, desk.mouse, finder=finder, apps=desk.apps))
+
+    assert results[1].ok and results[1].end == Point(7, 8)
+    assert seen == [desk.notes]
+    assert desk.apps.front is desk.notes
+
+
 def vanish(window: FakeWindow) -> None:
     window.showing = False
 

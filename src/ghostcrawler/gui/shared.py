@@ -152,6 +152,13 @@ class Runner(QObject):
         raise NotImplementedError
 
 
+@dataclass(frozen=True)
+class PickedPoint:
+    point: Point
+    in_window: bool
+    """Whether it counts from the window's top-left, and not from the primary monitor's."""
+
+
 class PointPicker(Protocol):
     """Lets the user pick a point on a screenshot."""
 
@@ -160,6 +167,13 @@ class PointPicker(Protocol):
 
         Returns only then, while the GUI stays responsive. If no screenshot can be taken, it
         has told the user why, and gives None.
+        """
+        ...
+
+    def pick_below(self, above: "ListedAction") -> PickedPoint | None:
+        """The same for an Action that is carried out in the window of an Open or Switch.
+
+        Without one such window it tells the user why, and offers a point on the desktop.
         """
         ...
 
@@ -281,3 +295,7 @@ class FakePointPicker:
     def pick(self) -> Point | None:
         self.times_asked += 1
         return self.point
+
+    def pick_below(self, above: ListedAction) -> PickedPoint | None:
+        point = self.pick()
+        return PickedPoint(point, in_window=True) if point else None

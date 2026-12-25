@@ -38,7 +38,7 @@ markers = [
     "real_keyboard: types into its own window, and moves the real pointer (Windows only); run with -m real_keyboard",
     "real_screen: captures the real screen (Windows only); run with -m real_screen",
     "real_model: asks a real model about the real screen, and clicks in its own window (Windows only); run with -m real_model",
-    "real_apps: opens windows of its own, switches between them, clicks and types (Windows only); run with -m real_apps",
+    "real_apps: opens windows of its own, switches between them, clicks, types and closes them (Windows only); run with -m real_apps",
 ]
 
 [tool.mypy]

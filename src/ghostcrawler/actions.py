@@ -213,12 +213,19 @@ class SwitchAction(AppAction):
     """Any part of the window's title, to choose between several. Capitals do not matter."""
 
 
+class CloseAction(AppAction):
+    """Ask the Working window to close, as its X button does. After that there is none."""
+
+    type: Literal["close"] = "close"
+
+
 Action = Annotated[
     MoveAction
     | ClickAction
     | HoldAction
     | TypeAction
-    | SwitchAction,
+    | SwitchAction
+    | CloseAction,
     Field(discriminator="type"),
 ]
 """Every kind of Action. A kind added here also works in Action files."""

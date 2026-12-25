@@ -13,7 +13,7 @@ What an **Instruction** hands back: a report of what was done plus any informati
 _Avoid_: result, output
 
 **Action**:
-One physical input on the real desktop: a mouse move, click, hold, scroll, or keystroke sequence.
+One thing done on the real desktop: a physical input, such as a mouse move, click, hold, scroll or keystroke sequence, or opening, switching to or closing an **App**.
 _Avoid_: step, command
 
 **Move**:
@@ -39,6 +39,26 @@ _Avoid_: long press, drag
 **Type**:
 An **Action** that enters a text into the window in front, one character at a time.
 _Avoid_: write, input
+
+**App**:
+A program as the user knows it, by its name in the Start menu, such as Notepad. It can have several windows.
+_Avoid_: application, program, process
+
+**Working window**:
+The one window that the **Actions** are meant for, from an **Open** or **Switch** until the next one or its **Close**. Its own dialogs and menus count as part of it. Without one, **Actions** go to whatever is there.
+_Avoid_: active window, target window, focus
+
+**Open**:
+An **Action** that starts an **App** in a new window, which becomes the **Working window**. An **App** that allows only one window gives that one.
+_Avoid_: launch, start, run
+
+**Switch**:
+An **Action** that makes a window that is already there the **Working window**, and brings it to the front.
+_Avoid_: focus, activate, select
+
+**Close**:
+An **Action** that asks the **Working window** to close, as its X button does. It never forces it, and never answers a question about unsaved changes.
+_Avoid_: quit, kill, exit
 
 **Figure**:
 A closed shape, such as a circle or triangle, traced part-way through a **Move** before the pointer carries on to the target.
@@ -84,6 +104,7 @@ _Avoid_: screen, page, tab, window
 
 - An **Instruction** is achieved either by Claude planning fresh **Actions** or by replaying a matching **Procedure**
 - A **Sighting** supplies the target of a **Move** or **Click**, but never carries one out
+- An **App** has any number of windows, and at most one window at a time is the **Working window**
 - A successful fresh run of an **Instruction** can be saved as a **Procedure**
 - A **Procedure** that fails triggers an **Escalation**; the remapped version replaces the old **Procedure**
 

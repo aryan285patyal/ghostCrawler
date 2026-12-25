@@ -381,7 +381,7 @@ def test_the_profile_shows_only_for_a_browser_and_never_goes_away_filled_in(
 
     assert person.find(SearchLine, "Profile").text() == "Work"
     assert person.item.action == OpenAction(app="Notes", profile="Work")
-    assert "Notes has no profiles to choose from" in person.words
+    wait_for(lambda: "Notes has no profiles to choose from" in person.words)
     app.setFocus()
     person.find(SearchLine, "Profile").clear()
     assert not person.sees("Profile")

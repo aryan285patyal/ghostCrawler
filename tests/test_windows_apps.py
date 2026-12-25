@@ -48,6 +48,7 @@ def test_the_list_is_the_one_in_the_start_menu() -> None:
             r"{00000000-0000-0000-0000-000000000001}\notes.exe",
             r"{00000000-0000-0000-0000-000000000001}\notes.exe",
         ),
+        (rf"{{{'-' * 36}}}\notes.exe", rf"{{{'-' * 36}}}\notes.exe"),
     ],
 )
 def test_a_location_can_be_read_and_has_no_secrets(app_id: str, shown: str) -> None:

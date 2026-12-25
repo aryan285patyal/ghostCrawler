@@ -14,7 +14,7 @@ class App:
     """What Windows knows it by, which no other App has. It can be a whole web address, so it is
     never shown."""
     location: str
-    """Where it is, to show to the user: a path, a website, or the name of a Store App's package."""
+    """Where it is, to show to the user: a path, a website, or Windows' name for a Store App."""
 
 
 class AppsBackend(Protocol):

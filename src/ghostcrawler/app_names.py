@@ -23,29 +23,29 @@ def list_apps(search: str = "", apps: AppsBackend | None = None) -> Sequence[App
     return sorted(found, key=lambda app: app.name.casefold())
 
 
-def find_app(name: str, apps: Sequence[App]) -> App:
-    """The one of apps with exactly this name, though capitals do not matter.
+def find_app(name: str, known: Sequence[App]) -> App:
+    """The one of the known Apps with exactly this name, though capitals do not matter.
 
     Raises AppNameError if none has it, or several do.
     """
-    found = [app for app in apps if app.name.casefold() == name.casefold()]
+    found = [app for app in known if app.name.casefold() == name.casefold()]
     if len(found) == 1:
         return found[0]
     if found:
         places = sorted((f"{app.name}: {app.location}" for app in found), key=str.casefold)
         raise AppNameError("\n".join([f'Several Apps are called "{name}":', *places]))
     unknown = f'There is no App called "{name}".'
-    if similar := _similar_names(name, apps):
+    if similar := _similar_names(name, known):
         raise AppNameError("\n".join([f"{unknown} Similar names:", *similar]))
     raise AppNameError(f"{unknown} To see them all, run: ghostcrawler app list")
 
 
-def _similar_names(name: str, apps: Sequence[App]) -> Sequence[str]:
-    names = {app.name.casefold(): app.name for app in apps}
-    containing = sorted(known for known in names if _contains(known, name))
+def _similar_names(name: str, known: Sequence[App]) -> Sequence[str]:
+    names = {app.name.casefold(): app.name for app in known}
+    containing = sorted(each for each in names if _contains(each, name))
     close = get_close_matches(name.casefold(), names, SUGGESTIONS)
     # A dictionary keeps the order, and each name once.
-    return [names[known] for known in dict.fromkeys([*containing, *close])][:SUGGESTIONS]
+    return [names[each] for each in dict.fromkeys([*containing, *close])][:SUGGESTIONS]
 
 
 def _contains(name: str, text: str) -> bool:

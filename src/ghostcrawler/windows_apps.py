@@ -108,8 +108,8 @@ def location(app_id: str) -> str:
         folder = ctypes.c_void_p()
         try:
             shell32.SHGetKnownFolderPath(_guid(in_folder[1]), 0, None, ctypes.byref(folder))
-        except OSError:
-            return app_id  # Not a folder on this PC.
+        except (OSError, ValueError):
+            return app_id  # Not a folder on this PC, or not a code at all.
         return _taken(folder) + in_folder[2]
     return app_id
 

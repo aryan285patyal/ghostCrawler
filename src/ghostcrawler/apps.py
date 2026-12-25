@@ -88,13 +88,25 @@ class AppsBackend(Protocol):
         Windows adds. Parts can be off every monitor. Means nothing while it is minimised."""
         ...
 
+    def is_maximised(self, window: AppWindow) -> bool: ...
+
+    def maximise(self, window: AppWindow) -> None:
+        """Ask for it to fill its monitor. That takes a moment. If its App does not allow that, it
+        stays as it is."""
+        ...
+
+    def resize(self, window: AppWindow, width: int, height: int) -> None:
+        """Ask for this size as it is seen, in physical pixels, with its top-left corner where it
+        is. That takes a moment, and its App may choose another size. Not for a maximised one."""
+        ...
+
     def has_more_rights(self, window: AppWindow) -> bool:
         """Whether its App runs as administrator and this program does not. Also if Windows
         will not say, because then it would not let the App be used either."""
         ...
 
     def restore(self, window: AppWindow) -> None:
-        """Ask for a minimised window to be as it was. That takes a moment."""
+        """Ask for a minimised or maximised window to be as it was. That takes a moment."""
         ...
 
     def bring_to_front(self, window: AppWindow) -> None:
@@ -135,6 +147,12 @@ class FakeWindow:
     """The window that this is a dialog or menu of."""
     area: Area = Area(0, 0, 1920, 1080)
     """Where it is seen. Change it to move the window."""
+    maximised: bool = False
+    can_maximise: bool = True
+    smallest: tuple[int, int] = (1, 1)
+    """The least width and height that its App allows."""
+    sized_after: int = 0
+    """How often it can be asked for its size before it has a new one."""
     on_top: bool = False
     """Whether it is above the others even when it is not in front, as the taskbar is."""
 
@@ -159,6 +177,8 @@ class FakeAppsBackend:
         self._coming: FakeWindow | None = None
         self._wait = 0
         self._closing: dict[FakeWindow, int] = {}
+        self._before_maximised: dict[FakeWindow, Area] = {}
+        self._sizing: dict[FakeWindow, tuple[int, Area]] = {}
 
     def apps(self) -> Sequence[App]:
         return self._apps
@@ -231,13 +251,41 @@ class FakeAppsBackend:
         return self._at(window).minimised
 
     def visible_area(self, window: AppWindow) -> Area:
-        return self._at(window).area
+        asked = self._at(window)
+        if asked in self._sizing:
+            left, area = self._sizing.pop(asked)
+            if left:
+                self._sizing[asked] = left - 1, area
+            else:
+                asked.area = area
+        return asked.area
+
+    def is_maximised(self, window: AppWindow) -> bool:
+        return self._at(window).maximised
+
+    def maximise(self, window: AppWindow) -> None:
+        asked = self._at(window)
+        if asked.can_maximise and not asked.maximised:
+            self._before_maximised[asked] = asked.area
+            asked.maximised, asked.area = True, Area(0, 0, 1920, 1040)
+
+    def resize(self, window: AppWindow, width: int, height: int) -> None:
+        asked = self._at(window)
+        assert not asked.maximised, "Windows would then take it for maximised at any size"
+        width, height = max(width, asked.smallest[0]), max(height, asked.smallest[1])
+        left, top = asked.area.left, asked.area.top
+        self._sizing[asked] = asked.sized_after, Area(left, top, left + width, top + height)
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return self._at(window).administrator
 
     def restore(self, window: AppWindow) -> None:
-        self._at(window).minimised = False
+        asked = self._at(window)
+        if asked.minimised:
+            asked.minimised = False  # It can still be maximised.
+        elif asked.maximised:
+            asked.maximised = False
+            asked.area = self._before_maximised.pop(asked, asked.area)
 
     def bring_to_front(self, window: AppWindow) -> None:
         asked = self._at(window)

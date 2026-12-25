@@ -28,6 +28,7 @@ from ghostcrawler import (
     Point,
     SwitchAction,
     TypeAction,
+    WindowSize,
     perform_all,
 )
 from ghostcrawler.backend import real_mouse
@@ -368,6 +369,43 @@ def test_a_point_measured_from_the_window_hits_the_same_spot_after_it_has_moved(
     assert (before.error, after.error) == (None, None)
     assert before.end and after.end == Point(before.end.x + 300, before.end.y + 150)
     assert spot and first.clicked() == spot
+
+
+@pytest.mark.parametrize("minimised", [False, True])
+def test_a_window_is_maximised_and_then_given_a_width_and_height(
+    windows: tuple[OwnWindow, OwnWindow], minimised: bool
+) -> None:
+    first, second = windows
+    apps = OwnApps()
+    others = apps.visible_area(own(second, apps))
+    maximise = first.switch().model_copy(update={"size": "maximised"})
+    resize = first.switch().model_copy(update={"size": WindowSize(width=900, height=600)})
+    results = perform_all([maximise, resize, first.switch()], apps=apps)
+
+    assert next(results).error is None
+    assert apps.is_maximised(own(first, apps))
+    if minimised:
+        first.minimise()
+    for _ in range(2):  # The last Switch has no size, so the window stays as it is.
+        assert next(results).error is None
+        area = apps.visible_area(own(first, apps))
+        assert not apps.is_maximised(own(first, apps))
+        assert (area.width, area.height) == (900, 600)
+    assert apps.visible_area(own(second, apps)) == others
+
+
+def test_a_size_that_the_window_does_not_allow_is_a_failure(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    apps = OwnApps()
+    tiny = first.switch().model_copy(update={"size": WindowSize(width=1, height=1)})
+
+    [result] = perform_all([tiny], apps=apps)
+
+    area = apps.visible_area(own(first, apps))
+    assert area.width > 1
+    assert f"It is {area.width} by {area.height} pixels" in (result.error or "")
 
 
 def _show_a_window(title: str) -> None:

@@ -104,7 +104,8 @@ def _desktop_point(action: "MoveAction | ClickAction") -> Point | None:
 
 
 class MoveAction(_MovingAction):
-    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left.
+    """Take the pointer to (x, y), in physical pixels from the primary monitor's top-left,
+    or from the Working window's with from_.
 
     Or to what find describes, which is looked for when the Action is carried out.
     """
@@ -134,6 +135,7 @@ class MoveAction(_MovingAction):
 
 class ClickAction(_MovingAction):
     """Click a button at (x, y), moving there first, or where the pointer is without a point.
+    With from_, the point counts from the Working window's top-left.
 
     Or on what find describes, which is looked for when the Action is carried out.
     """

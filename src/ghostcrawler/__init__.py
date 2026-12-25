@@ -5,6 +5,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    OpenAction,
     SwitchAction,
     TypeAction,
 )
@@ -26,9 +27,10 @@ from ghostcrawler.screen import (
     ShownWindow,
     capture,
 )
-from ghostcrawler.settings import KeyboardSettings, MouseSettings
+from ghostcrawler.settings import AppsSettings, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
     SettingsFileError,
+    load_apps_settings,
     load_keyboard_settings,
     load_settings,
     save_settings,
@@ -43,6 +45,7 @@ __all__ = [
     "App",
     "AppWindow",
     "AppsBackend",
+    "AppsSettings",
     "Area",
     "ClickAction",
     "FakeAppsBackend",
@@ -67,6 +70,7 @@ __all__ = [
     "MoveAction",
     "NoPositionError",
     "NotFound",
+    "OpenAction",
     "Point",
     "Screen",
     "ScreenError",
@@ -83,6 +87,7 @@ __all__ = [
     "compare",
     "find",
     "list_apps",
+    "load_apps_settings",
     "load_keyboard_settings",
     "load_settings",
     "perform",

@@ -17,6 +17,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    OpenAction,
     SwitchAction,
     TypeAction,
     to_find,
@@ -34,10 +35,11 @@ from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
-from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
+from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings, Speed
 from ghostcrawler.settings_file import (
     SettingsFileError,
     list_settings,
+    load_apps_settings,
     load_keyboard_settings,
     load_settings,
     reset_settings,
@@ -87,6 +89,9 @@ def main(
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.section == "app" and args.command == "open":
+            opening = OpenAction(app=args.app, timeout_s=args.timeout)
+            return _perform(opening, mouse, apps=apps)
         if args.section == "app":
             return _perform(SwitchAction(app=args.app, title=args.title), mouse, apps=apps)
         if args.section == "keyboard":
@@ -202,11 +207,14 @@ def _run(
         piped = args.file == "-"
         actions = read_actions(sys.stdin.buffer.read() if piped else Path(args.file).read_bytes())
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
+        apps_settings = load_apps_settings()
         finder = target_finder(model_settings(args), screen)
         if args.check:
             return _check(actions, mouse, apps)
         started = True
-        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings, finder, apps)
+        results = perform_all(
+            actions, mouse, settings, keyboard, keyboard_settings, finder, apps, apps_settings
+        )
         for number, result in enumerate(results, start=1):
             if args.json:
                 print(result.model_dump_json(ensure_ascii=True), flush=True)
@@ -351,7 +359,15 @@ def _perform(
 ) -> int:
     try:
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
-        result = perform(action, mouse, settings, keyboard, keyboard_settings, apps=apps)
+        result = perform(
+            action,
+            mouse,
+            settings,
+            keyboard,
+            keyboard_settings,
+            apps=apps,
+            apps_settings=load_apps_settings(),
+        )
     except SettingsFileError as problem:
         return _fail(str(problem))
     except MouseStopped as stop:
@@ -376,6 +392,8 @@ def _describe(action: Action, result: ActionResult) -> str:
         case TypeAction():
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
+        case OpenAction():
+            return f"Opened {action.app}{f'. {result.note}' if result.note else ''}"
         case SwitchAction():
             return f"Switched to {action.app}"
         case _:
@@ -443,6 +461,25 @@ def _parser() -> argparse.ArgumentParser:
         nargs="?",
         default="",
         help="only list names that contain this; capitals do not matter",
+    )
+    opening = app_commands.add_parser(
+        "open",
+        help="start an App in a new window, and wait until it can be used",
+        description="In a file for `run`, the Actions after an Open are carried out in its window. "
+        "An App that allows only one window gives that one.",
+        epilog=SAVED_FIRST,
+    )
+    opening.add_argument(
+        "app",
+        metavar="APP",
+        help="its name in the Start menu, or its location if several Apps have that name",
+    )
+    opening.add_argument(
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        help="how long to wait for the window before giving up "
+        f"(default: {AppsSettings().open_timeout_s:g})",
     )
     switching = app_commands.add_parser(
         "switch",

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from ghostcrawler.action_error import ActionError, RefusedAction
 from ghostcrawler.action_order import check_order
-from ghostcrawler.actions import Action, SwitchAction
+from ghostcrawler.actions import Action, OpenAction, SwitchAction
 from ghostcrawler.window_point import check_window_points
 from ghostcrawler.working_window import WorkingWindow
 
@@ -18,7 +18,7 @@ def check_list(actions: Sequence[Action], working: WorkingWindow) -> None:
     check_order(actions)
     check_window_points(actions)
     for number, action in enumerate(actions, start=1):
-        if isinstance(action, SwitchAction):
+        if isinstance(action, OpenAction | SwitchAction):
             try:
                 working.find_app(action.app)
             except ActionError as problem:

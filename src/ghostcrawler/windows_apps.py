@@ -28,6 +28,7 @@ from ghostcrawler.windows_of_apps import (
     put_in_front,
     restore,
 )
+from ghostcrawler.windows_opening import is_responding, start
 
 COINIT_APARTMENTTHREADED = 0x2
 RPC_E_CHANGED_MODE = -0x7FFEFEFA
@@ -127,6 +128,13 @@ class WindowsAppsBackend:
                         shortcuts[app] = _shortcut(item)
         self._last_listed, self._programs = found, _telling_programs(shortcuts)
         return found
+
+    def open_app(self, app: App) -> None:
+        with _com():
+            start(app.id)
+
+    def is_responding(self, window: AppWindow) -> bool:
+        return is_responding(window.id)
 
     def windows(self, app: App) -> Sequence[AppWindow]:
         # Every App is needed, because a window can belong to another more exactly.

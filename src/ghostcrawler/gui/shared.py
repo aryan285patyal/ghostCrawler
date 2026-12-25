@@ -119,7 +119,8 @@ class RunEnd:
     """How a run ended."""
 
     how: Literal["finished", "failed", "stopped", "cancelled"]
-    """Stopped is by a Stop, or because the guard was asked to. Cancelled is during the countdown."""
+    """Stopped is by a Stop, or because the guard was asked to. Cancelled is the same before
+    the first Action: while the Apps are checked, or during the countdown."""
     reason: str = ""
     """For the user, and never with the text of a Type Action. Empty only if it finished."""
     number: int | None = None

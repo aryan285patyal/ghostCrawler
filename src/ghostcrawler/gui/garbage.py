@@ -20,7 +20,8 @@ def collected_in_main_thread() -> Iterator[None]:
     on or off.
 
     That leaves last references: a thread that holds a QObject must be waited for, by one that
-    holds it too. At the end no thread may still be working.
+    holds it too. At the end no thread may still be working, but for one that only asks Windows
+    something, holds no QObject and is a daemon.
     """
     was_on = gc.isenabled()
     gc.disable()

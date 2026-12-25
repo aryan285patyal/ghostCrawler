@@ -10,7 +10,7 @@ from PIL import Image
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"  # Read by Qt when the first window is made.
 
-from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from ghostcrawler import (
@@ -68,7 +68,9 @@ def no_hidden_errors(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def no_windows_left() -> Iterator[None]:
     yield
     for window in QApplication.topLevelWidgets():
-        window.deleteLater()
+        # A list that suggests names is destroyed by what opened it. Qt crashes if it is gone.
+        if window.windowType() != Qt.WindowType.Popup:
+            window.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 

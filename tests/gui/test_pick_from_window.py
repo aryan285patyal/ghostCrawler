@@ -398,7 +398,8 @@ def test_the_gui_stays_responsive_while_windows_lists_its_apps(
 
     assert said == ["Looking for the window of Notes..."]
     assert used.actions[1] == BLANK and screen.grabbed == []
-    [thread] = asked_in
+    # The form lists them too, to choose from.
+    [thread] = [each for each in asked_in if each.name == "look for a window"]
     thread.join(5)
     assert not thread.is_alive()
 

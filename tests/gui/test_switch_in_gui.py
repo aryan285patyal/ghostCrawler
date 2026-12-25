@@ -96,7 +96,8 @@ def test_the_form_fills_in_a_switch() -> None:
     assert summary(edits[-1]) == "Switch, app Notes, title list"
     # The saved waits are for the mouse and keyboard, and a Switch does not follow them.
     assert entry(form, "Wait before (s)").placeholderText() == "Not set"
-    assert not form.findChildren(QComboBox)
+    # It has no point, whose From is another list to choose from.
+    assert [each.accessibleName() for each in form.findChildren(QComboBox)] == ["Size"]
 
 
 def entry(form: QWidget, name: str) -> QLineEdit:

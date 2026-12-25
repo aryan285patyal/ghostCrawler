@@ -4,9 +4,10 @@ import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 from ghostcrawler.action_error import ActionError
-from ghostcrawler.apps import App, AppsBackend, Profile
+from ghostcrawler.apps import App, Profile
 
 _BROWSERS = {
     r"\google\chrome\application\chrome.exe": r"Google\Chrome\User Data",
@@ -18,7 +19,13 @@ _HARMLESS = re.compile(r'\s*(--source-shortcut-location(=("[^"]*"|\S*))?\s*)?')
 that was made into an App or a profile, it is not simply the browser."""
 
 
-def find_profile(name: str, app: App, apps: AppsBackend) -> Profile:
+class KnowsProfiles(Protocol):
+    """The part of an `AppsBackend` that finding a profile needs."""
+
+    def profiles(self, app: App) -> Sequence[Profile]: ...
+
+
+def find_profile(name: str, app: App, apps: KnowsProfiles) -> Profile:
     """The App's one profile with this name, though capitals do not matter.
 
     It can also be a profile's folder, as the message about several shows it.

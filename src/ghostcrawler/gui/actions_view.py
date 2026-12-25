@@ -31,6 +31,7 @@ COUNTDOWN_S = 3
 LONGEST_COUNTDOWN_S = 600
 SUMMARY_WIDTH = 260
 NUMBER, SUMMARY, RESULT = range(3)
+NOT_REACHED = "Not reached"
 
 DONE = QStyle.StandardPixmap.SP_DialogApplyButton
 FAILED = QStyle.StandardPixmap.SP_MessageBoxCritical
@@ -262,7 +263,7 @@ class ActionsView(QWidget):
             if blamed in self._actions.items:  # It may have been edited since.
                 where = f" in Action {self._actions.items.index(blamed) + 1}"
         for item in ran:
-            self._results.setdefault(item, ("Not reached", None))
+            self._results.setdefault(item, (NOT_REACHED, None))
         self._last_end = f"{how}{where}{reason}"
         self._show_list()
         if self._pressed:
@@ -306,7 +307,7 @@ class ActionsView(QWidget):
         words, icon = self._results.get(item, ("", None))
         if item.action is None:
             words, icon = "Has a mistake", MISTAKE
-        elif not words and (on_this_pc := self._apps.mistakes(item.fields)):
+        elif words in ("", NOT_REACHED) and (on_this_pc := self._apps.mistakes(item.fields)):
             field, problem = on_this_pc[0]
             what, *names = problem.splitlines()
             words, icon = " ".join([f"{field}: {what}", ", ".join(names)]).strip(), MISTAKE

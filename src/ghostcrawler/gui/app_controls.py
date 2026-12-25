@@ -3,10 +3,11 @@
 from collections import Counter
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QDir, QModelIndex, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QDir, QEvent, QModelIndex, QObject, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QFocusEvent, QKeyEvent, QStandardItem, QStandardItemModel, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QCompleter,
     QDialog,
@@ -37,7 +38,7 @@ class SearchLine(QLineEdit):
 
     entered = Signal(object)
     """What it has now, or None if it is blank."""
-    opened = Signal()
+    list_wanted = Signal()
     """The user wants to see the list. It may be old, or not be there yet."""
 
     def __init__(self) -> None:
@@ -47,6 +48,9 @@ class SearchLine(QLineEdit):
         self._entries: list[tuple[str, str]] = []
         self._waiting = False
         """Whether the user wants to see a list that is not there yet."""
+        self._all = False
+        """Whether the user asked for the list, and did not only type."""
+        self._popup_made: QAbstractItemView | None = None
         # Not with setCompleter, which would enter each name that the arrow keys pass.
         self._completer = QCompleter(self._names, self)
         self._completer.setWidget(self)
@@ -56,13 +60,13 @@ class SearchLine(QLineEdit):
         self._completer.activated[QModelIndex].connect(  # type: ignore[index]
             lambda index: self.setText(index.data(TO_ENTER))
         )
-        self.textEdited.connect(self._search)
+        self.textEdited.connect(lambda: self._search())
         self.textChanged.connect(lambda text: self.entered.emit(text or None))
         self.button = QToolButton()
         """Opens the list. The Down key does the same."""
         self.button.setArrowType(Qt.ArrowType.DownArrow)
         self.button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.button.clicked.connect(self._open)
+        self.button.clicked.connect(self._show_all)
 
     def fill(self, value: object) -> None:
         self.setText(str(value))
@@ -92,11 +96,11 @@ class SearchLine(QLineEdit):
             item.setData(entry, TO_ENTER)
             self._names.appendRow(item)
         if (was_open or self._waiting) and self.hasFocus():
-            self._search(self.text())
+            self._show_names()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Down:
-            self._open()
+            self._show_all()
         else:
             super().keyPressEvent(event)
 
@@ -108,29 +112,50 @@ class SearchLine(QLineEdit):
     @property
     def _popup(self) -> QAbstractItemView:
         """Made only once it is needed, because it is a window of its own."""
-        popup = self._completer.popup()
-        assert popup
-        return popup
+        if self._popup_made is None:
+            self._popup_made = self._completer.popup()
+            assert self._popup_made
+            self._popup_made.installEventFilter(self)
+        return self._popup_made
 
-    def _open(self) -> None:
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Tab enters the name that the arrow keys came to, as Enter does, and goes on."""
+        if isinstance(event, QKeyEvent) and event.type() == QEvent.Type.KeyPress:
+            chosen = self._popup.currentIndex()
+            if event.key() == Qt.Key.Key_Tab and chosen.isValid():
+                name = chosen.data(TO_ENTER)
+                self._popup.hide()
+                self.setText(name)
+                QApplication.sendEvent(self, event)
+                return True
+        return super().eventFilter(watched, event)
+
+    def _show_all(self) -> None:
         self.setFocus()
-        self.opened.emit()
-        text = self.text()
-        chosen = [at for at, (_, entry) in enumerate(self._entries) if entry == text]
-        self._search("" if chosen else text)
-        if chosen:
-            self._popup.setCurrentIndex(
-                self._completer.completionModel().index(chosen[0], 0)
-            )
+        self.list_wanted.emit()
+        self._all = True
+        self._show_names()
 
-    def _search(self, text: str) -> None:
+    def _search(self) -> None:
+        self._all = False
+        self._show_names()
+
+    def _show_names(self) -> None:
+        """Those with the text in them. All if the user asked for the list, and the text is a
+        whole name or in none of them."""
         self._waiting = not self._entries
         if self._waiting:
             return
-        popup = self._popup
+        popup, text = self._popup, self.text()
         self._completer.setCompletionPrefix(text)
-        only = self._completer.completionCount() == 1
-        if only and self._completer.currentCompletion().casefold() == text.casefold():
+        entered = [entry.casefold() for _, entry in self._entries]
+        same = entered.index(text.casefold()) if text.casefold() in entered else None
+        if self._all and (same is not None or not self._completer.completionCount()):
+            self._completer.setCompletionPrefix("")
+            self._completer.complete()
+            if same is not None:
+                popup.setCurrentIndex(self._completer.completionModel().index(same, 0))
+        elif same is not None and self._completer.completionCount() == 1:
             popup.hide()  # There is nothing left to choose.
         else:
             self._completer.complete()

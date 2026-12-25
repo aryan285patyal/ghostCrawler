@@ -49,7 +49,6 @@ class ActionRunner(Runner):
         self._guard = guard
         self._window = window
         self._apps = apps
-        self._countdown_s = 0.0
         self._apps_check = AppsCheck(apps)
         self._apps_check.ended.connect(self._after_check)
         self._countdown = Countdown()
@@ -63,10 +62,9 @@ class ActionRunner(Runner):
         app.aboutToQuit.connect(self._stop_at_once)
 
     def run(self, actions: Sequence[Action], countdown_s: float) -> None:
-        run = _Run(list(actions), _StoppableMouse(self._mouse))
+        run = _Run(list(actions), countdown_s, _StoppableMouse(self._mouse))
         self._guard.begin("a run", run.mouse.ask_to_stop)
         self._current = run
-        self._countdown_s = countdown_s
         self.started.emit()
         try:
             run.mouse.forget_escape()
@@ -89,7 +87,7 @@ class ActionRunner(Runner):
             run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
             run.apps_settings = load_apps_settings()
             self._window.minimise()
-            self._countdown.start(self._countdown_s, run.mouse.check)
+            self._countdown.start(run.countdown_s, run.mouse.check)
         except MouseStopped as stop:
             self._end(RunEnd("cancelled", str(stop)))
         except Exception as problem:
@@ -185,6 +183,7 @@ class _Run:
     """What is being run. The settings are read once, when it starts."""
 
     actions: list[Action]
+    countdown_s: float
     mouse: "_StoppableMouse"
     settings: MouseSettings = MouseSettings()
     keyboard_settings: KeyboardSettings = KeyboardSettings()

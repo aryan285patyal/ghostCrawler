@@ -29,6 +29,9 @@ class AppsOnPC(QObject):
         self.problem = ""
         """Why Windows did not list the Apps, if it did not, to show to the user."""
         self._backend = backend
+        self._called: dict[str, App | str] = {}
+        """What was found for each name so far: the App, or what is wrong with the name. Finding
+        similar names takes a few milliseconds, and a list can have many."""
         self._read_at = -float("inf")
         self._profiles: dict[App, Sequence[Profile] | OSError] = {}
         self._wanted: set[App] = set()
@@ -48,10 +51,8 @@ class AppsOnPC(QObject):
 
     def find(self, name: object) -> App | None:
         """The one App with this name or location, if it is known."""
-        try:
-            return find_app(str(name), self.apps or ())
-        except AppNameError:
-            return None
+        found = self._look_up(str(name))
+        return found if isinstance(found, App) else None
 
     def profiles(self, app: App) -> Sequence[Profile]:
         """Those of a browser. None at first, while they are being read. Raises OSError if they
@@ -69,10 +70,9 @@ class AppsOnPC(QObject):
         """The fields of an Action whose names mean nothing on this PC, each with what is wrong."""
         if not fields.get("app") or self.apps is None:
             return []
-        try:
-            app = find_app(str(fields["app"]), self.apps)
-        except AppNameError as problem:
-            return [("app", str(problem))]
+        app = self._look_up(str(fields["app"]))
+        if isinstance(app, str):
+            return [("app", app)]
         if fields.get("profile"):
             try:
                 self.profiles(app)
@@ -81,6 +81,14 @@ class AppsOnPC(QObject):
             except (ActionError, OSError) as problem:
                 return [("profile", str(problem))]
         return []
+
+    def _look_up(self, name: str) -> App | str:
+        if name not in self._called:
+            try:
+                self._called[name] = find_app(name, self.apps or ())
+            except AppNameError as problem:
+                self._called[name] = str(problem)
+        return self._called[name]
 
     def _read_wanted(self) -> None:
         if self._backend and self._wanted and not self._reading:
@@ -101,6 +109,7 @@ class AppsOnPC(QObject):
             self.problem = reading.problem
             if reading.apps is not None:
                 self.apps, self._read_at = reading.apps, monotonic()
+                self._called.clear()
         self._profiles.update(reading.profiles)
         self._wanted -= reading.profiles.keys()
         self._read_wanted()

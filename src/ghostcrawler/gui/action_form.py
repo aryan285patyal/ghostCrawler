@@ -213,7 +213,7 @@ class ActionForm(QWidget):
         column = QVBoxLayout(beside)
         column.setContentsMargins(0, 0, 0, 0)
         if isinstance(control, SearchLine):
-            control.opened.connect(self._apps.read)
+            control.list_wanted.connect(self._apps.read)
             row = QHBoxLayout()
             row.addWidget(control)
             row.addWidget(control.button)

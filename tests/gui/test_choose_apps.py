@@ -435,6 +435,55 @@ def test_one_tab_leaves_the_field_while_its_list_is_open(person: Person, apps: A
     assert person.item.action == OpenAction(app="note")
 
 
+def test_tab_enters_the_name_that_the_arrow_keys_chose(person: Person, apps: Apps) -> None:
+    person.add("Open")
+    person.tab_to("App")
+    person.type("not")
+    wait_for(lambda: person.names_offered == ["Notes"])
+    person.press(Qt.Key.Key_Down)
+
+    person.press(Qt.Key.Key_Tab)
+
+    assert person.names_offered == [] and person.item.action == OpenAction(app="Notes")
+    assert person.gui.focusWidget() is not person.find(SearchLine, "App")
+
+
+@pytest.mark.parametrize("known_first", [True, False])
+@pytest.mark.parametrize(
+    ("name", "offered"),
+    [
+        ("Nots", ["Google Chrome", "Notes"]),
+        ("google chrome", ["Google Chrome", "Notes"]),
+        ("not", ["Notes"]),
+    ],
+)
+def test_down_always_opens_a_list(
+    person: Person, apps: Apps, name: str, offered: list[str], known_first: bool
+) -> None:
+    apps.may_answer.clear()
+    person.load(SwitchAction(app=name))
+    person.find(SearchLine, "App").setFocus()
+    if known_first:
+        apps.may_answer.set()
+        wait_for(lambda: "Reading" not in person.find(SearchLine, "App").placeholderText())
+
+    person.press(Qt.Key.Key_Down)
+    apps.may_answer.set()
+
+    wait_for(lambda: person.names_offered == offered)
+
+
+def test_a_run_that_is_refused_leaves_the_other_mistakes_marked(
+    person: Person, apps: Apps
+) -> None:
+    person.load(SwitchAction(app="Bad"), SwitchAction(app="Worse"), SwitchAction(app="Notes"))
+    person.find(QPushButton, "Run all").click()
+    wait_for(lambda: person.column(2)[0].startswith("Failed"))
+
+    wait_for(lambda: 'no App called "Worse"' in person.column(2)[1])
+    assert person.column(2)[2] == "Not reached"
+
+
 def test_a_list_that_comes_late_does_not_open_over_another_field(
     person: Person, apps: Apps
 ) -> None:

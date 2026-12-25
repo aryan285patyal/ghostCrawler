@@ -5,8 +5,8 @@ from collections.abc import Callable
 
 from ghostcrawler.find import FindError, FindSettings, find
 from ghostcrawler.geometry import Point
-from ghostcrawler.model import ModelSettings
-from ghostcrawler.screen import Screen
+from ghostcrawler.model import ModelError, ModelSettings
+from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.stopping import GuardedMouse
 
 Finder = Callable[[str, int | None], Point]
@@ -26,8 +26,8 @@ def target_finder(model: ModelSettings = ModelSettings(), screen: Screen | None 
 
     def look(description: str, monitor: int | None) -> Point:
         result = find([description], monitor=monitor, settings=settings, screen=screen)
-        for missing in result.not_found:
-            raise FindError(str(missing))
+        if result.not_found:
+            raise FindError(str(result.not_found[0]))
         [sighting] = result.sightings
         assert sighting.desktop_position  # A screenshot's place is always known.
         return sighting.desktop_position
@@ -36,18 +36,20 @@ def target_finder(model: ModelSettings = ModelSettings(), screen: Screen | None 
 
 
 def look_for(description: str, monitor: int | None, finder: Finder, mouse: GuardedMouse) -> Point:
-    """Where the described thing is. Raises MouseStopped at once if the user wants the mouse.
+    """Where the described thing is.
 
-    A model can take a long time to answer, so it is asked in a thread of its own. After a Stop
-    that thread is left to finish alone, and its answer is not used.
+    Raises FindError if there is no answer to use, and MouseStopped at once if the user wants
+    the mouse. A model can take a long time to answer, so it is asked in a thread of its own.
+    After a Stop that thread is left to finish alone, and its answer is not used.
     """
+    monitors = mouse.monitors()
     found: list[Point] = []
-    failed: list[BaseException] = []
+    failed: list[Exception] = []
 
     def work() -> None:
         try:
             found.append(finder(description, monitor))
-        except BaseException as failure:
+        except Exception as failure:
             failed.append(failure)
 
     worker = threading.Thread(target=work, name="look", daemon=True)
@@ -56,5 +58,12 @@ def look_for(description: str, monitor: int | None, finder: Finder, mouse: Guard
         worker.join(STOP_CHECKED_EVERY_S)
         mouse.check()
     if failed:
-        raise failed[0]
+        [failure] = failed
+        if isinstance(failure, (FindError, ModelError, ScreenError, OSError)):
+            raise FindError(str(failure)) from failure
+        reason = f"{type(failure).__name__}: {failure}"
+        raise FindError(f"Could not look for {description}: {reason}") from failure
+    # The position could be somewhere else by now, even if it is still on a monitor.
+    if mouse.monitors() != monitors:
+        raise FindError(f"The monitors changed while looking for {description}. Try again")
     return found[0]

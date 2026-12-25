@@ -22,8 +22,8 @@ from ghostcrawler import (
     capture,
     find,
     perform_all,
+    target_finder,
 )
-from ghostcrawler.looking import target_finder
 from ghostcrawler.screen import real_screen
 
 if TYPE_CHECKING:

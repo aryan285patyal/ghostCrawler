@@ -11,7 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
-from ghostcrawler.actions import Action
+from ghostcrawler.actions import Action, to_find
 from ghostcrawler.validation import plain_message
 
 
@@ -31,9 +31,18 @@ def read_actions(text: str | bytes) -> list[Action]:
     if not isinstance(contents, dict):
         raise ActionFileError("The file must have a list called actions")
     try:
-        return _ActionFile.model_validate(contents).actions
+        actions = _ActionFile.model_validate(contents).actions
     except ValidationError as invalid:
         raise ActionFileError("\n".join(map(_explain, invalid.errors()))) from invalid
+    # Left blank, a Click would be wherever the pointer is, which is not what was meant.
+    blank = [
+        f"Action {number}: find: say what to find"
+        for number, action in enumerate(actions, start=1)
+        if "find" in action.model_fields_set and action.target is None and not to_find(action)
+    ]
+    if blank:
+        raise ActionFileError("\n".join(blank))
+    return actions
 
 
 def write_actions(actions: Sequence[Action], comments: Sequence[str | None] | None = None) -> str:

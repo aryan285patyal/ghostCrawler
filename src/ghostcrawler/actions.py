@@ -177,6 +177,13 @@ Action = Annotated[MoveAction | ClickAction | HoldAction | TypeAction, Field(dis
 """Every kind of Action. A kind added here also works in Action files."""
 
 
+def to_find(action: Action) -> tuple[str, int | None] | None:
+    """What an Action has yet to find and the monitor to find it on, if there is anything."""
+    if not isinstance(action, MoveAction | ClickAction) or action.find is None:
+        return None
+    return action.find, action.monitor
+
+
 class ActionResult(BaseModel):
     """What happened. A position is None only when the pointer could not be read."""
 
@@ -189,8 +196,8 @@ class ActionResult(BaseModel):
     """Time the Action itself took, without any waiting or looking."""
     waited_s: float = 0
     """Time spent in the waits before and after it."""
-    found_after_s: float = 0
-    """Time spent looking for what it names, found or not."""
+    looked_s: float = 0
+    """Time spent looking for what it is to find, found or not."""
     typed_characters: int = 0
     """How many characters were typed. Never which, because they may be a password."""
     error: str | None = None

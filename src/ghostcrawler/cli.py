@@ -18,6 +18,7 @@ from ghostcrawler.actions import (
     HoldAction,
     MoveAction,
     TypeAction,
+    to_find,
 )
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
@@ -252,9 +253,10 @@ def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
     else:
         check_targets(actions, mouse)
     for number, action in enumerate(actions, start=1):
-        if isinstance(action, MoveAction | ClickAction) and action.find is not None:
-            where = f"monitor {action.monitor}" if action.monitor else "the primary monitor"
-            print(f"Action {number} will look for {action.find} on {where}")
+        if wanted := to_find(action):
+            description, monitor = wanted
+            where = f"monitor {monitor}" if monitor else "the primary monitor"
+            print(f"Action {number} will look for {description} on {where}")
     print(f"No mistakes found in {len(actions)} Action{'' if len(actions) == 1 else 's'}")
     return 0
 

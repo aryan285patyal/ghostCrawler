@@ -21,10 +21,10 @@ from ghostcrawler import (
     Point,
     perform,
     perform_all,
+    target_finder,
 )
 from ghostcrawler.action_file import ActionFileError, read_actions, write_actions
 from ghostcrawler.cli import main
-from ghostcrawler.looking import target_finder
 from test_find import LEFT, PRIMARY, FakeModel, model, screen
 
 __all__ = ["model", "screen"]  # Fixtures.
@@ -158,7 +158,7 @@ def test_the_time_spent_looking_is_not_counted_as_the_action() -> None:
         finder=slow_finder,
     )
 
-    assert result.found_after_s >= 0.3
+    assert result.looked_s >= 0.3
     assert result.duration_s < 0.2
 
 
@@ -258,3 +258,51 @@ def test_the_run_command_refuses_a_remote_model_before_anything_moves(
     assert main(["run", str(file), "--address", "http://example.com/v1"], mouse) == 1
     assert "not on this PC" in capsys.readouterr().err
     assert mouse.calls == []
+
+
+@pytest.mark.parametrize("action", [ClickAction(find="x"), MoveAction(find="x", hold="left")])
+def test_moving_the_mouse_by_hand_stops_even_the_first_look(action: Action) -> None:
+    mouse = FakeMouseBackend()
+
+    def pushed_meanwhile(_: str, __: int | None) -> Point:
+        mouse.move_to(Point(900, 700))
+        threading.Event().wait(0.1)
+        return Point(5, 5)
+
+    with pytest.raises(MouseStopped, match="by hand"):
+        perform(action, mouse, finder=pushed_meanwhile)
+
+    assert [name for name, _ in mouse.calls] == ["move"]  # Only the one by hand.
+
+
+def test_a_position_is_not_used_if_the_monitors_changed_meanwhile() -> None:
+    monitors = [PRIMARY, LEFT]
+
+    class ChangingMouse(FakeMouseBackend):
+        def monitors(self) -> list[Area]:
+            return list(monitors)
+
+    def unplugged_meanwhile(_: str, __: int | None) -> Point:
+        monitors[1] = Area(-700, 0, 0, 600)
+        return Point(-600, 300)
+
+    mouse = ChangingMouse()
+    result = perform(ClickAction(find="x", monitor=2), mouse, finder=unplugged_meanwhile)
+
+    assert result.error == "The monitors changed while looking for x. Try again"
+    assert mouse.calls == []
+
+
+@pytest.mark.parametrize("blank", ["{type: click, find: }", '{"type": "click", "find": null}'])
+def test_a_find_left_blank_in_a_file_is_not_a_click_where_the_pointer_is(blank: str) -> None:
+    with pytest.raises(ActionFileError, match="^Action 2: find: say what to find$"):
+        read_actions("actions: [{type: hold, hold_s: 1}, " + blank + "]")
+
+
+def test_a_finder_that_breaks_fails_the_action() -> None:
+    def broken(_: str, __: int | None) -> Point:
+        raise ValueError("unexpected")
+
+    result = perform(ClickAction(find="x"), FakeMouseBackend(), finder=broken)
+
+    assert result.error == "Could not look for x: ValueError: unexpected"

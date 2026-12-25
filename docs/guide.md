@@ -298,12 +298,12 @@ Each thing is looked for just before its own Action, after any wait before it, s
 > **Nobody sees the position before it is clicked.** The two extra questions always have to be answered yes here, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
 
 - If something is not found, that Action fails and the run stops there. The Actions before it have already been carried out.
-- Esc stops it while it is still looking. On a laptop RTX 4060, looking takes about 12 seconds for each Action.
+- Esc or moving the mouse stops it while it is still looking. On a laptop RTX 4060, looking takes about 12 seconds for each Action.
 - `run --check` lists what will be looked for, without looking.
 - `run` has the same options for choosing the model as `find`, such as `--model`.
 - Keep the terminal and the Action file off the monitor it looks at. The model can take the words "the Search button" there for the button itself.
 
-From Python, use `perform(ClickAction(find="the Search button"))`. To use another model, add `finder=target_finder(ModelSettings(...))`, from `ghostcrawler.looking`.
+From Python, use `perform(ClickAction(find="the Search button"))`. To use another model, add `finder=target_finder(ModelSettings(...))`.
 
 ### Ask a model where something is
 

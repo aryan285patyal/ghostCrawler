@@ -12,15 +12,14 @@ from ghostcrawler.actions import (
     HoldAction,
     MoveAction,
     TypeAction,
+    to_find,
 )
 from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
 from ghostcrawler.looking import Finder, look_for, target_finder
-from ghostcrawler.model import ModelError
 from ghostcrawler.path import PathError, PointerPath, plan_path
-from ghostcrawler.screen import ScreenError
 from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
 
@@ -47,7 +46,7 @@ def perform(
     looked for with finder, or else with a model on this PC.
     Failures come back in the result rather than being raised.
     Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been
-    used, which is after any wait before the Action.
+    used, which is after any wait before the Action, and includes looking for something.
     """
     began = time.perf_counter()
     try:
@@ -68,7 +67,7 @@ def perform_guarded(
 ) -> ActionResult:
     """`perform` for a mouse that is used for more than one Action, so that no stop is missed."""
     began = time.perf_counter()
-    waited_s = found_after_s = 0.0
+    waited_s = looked_s = 0.0
     typed = 0
     start = end = None
     error = None
@@ -87,17 +86,17 @@ def perform_guarded(
         if waits.wait_before_s:
             waited_s += _wait(waits.wait_before_s, mouse)
             start = mouse.position()
-        if isinstance(action, MoveAction | ClickAction) and action.find is not None:
+        mouse.use_from(start)
+        if wanted := to_find(action):
             looked = time.perf_counter()
             try:
-                found = look_for(action.find, action.monitor, finder or target_finder(), mouse)
+                found = look_for(*wanted, finder or target_finder(), mouse)
             finally:
-                found_after_s = time.perf_counter() - looked
+                looked_s = time.perf_counter() - looked
             action = action.model_copy(
                 update={"x": found.x, "y": found.y, "find": None, "monitor": None}
             )
             start = mouse.position()
-        mouse.use_from(start)
         if isinstance(action, TypeAction):
             assert keyboard
             for typed in _type_out(action.text, keyboard_settings, keyboard, mouse):
@@ -108,16 +107,16 @@ def perform_guarded(
         end = action.target or start
         if waits.wait_after_s:
             waited_s += _wait(waits.wait_after_s, mouse)
-    except (ActionError, FindError, ModelError, ScreenError, OSError) as failure:
+    except (ActionError, FindError, OSError) as failure:
         error = str(failure)
         end = mouse.position_if_readable()
     return ActionResult(
         ok=error is None,
         start=start,
         end=end,
-        duration_s=time.perf_counter() - began - waited_s - found_after_s,
+        duration_s=time.perf_counter() - began - waited_s - looked_s,
         waited_s=waited_s,
-        found_after_s=found_after_s,
+        looked_s=looked_s,
         typed_characters=typed,
         error=error,
     )
@@ -156,7 +155,8 @@ def perform_all(
 
 
 def check_targets(actions: Sequence[Action], mouse: MouseBackend | GuardedMouse) -> None:
-    """Raise ActionError, naming the Action, if any target is on no monitor.
+    """Raise ActionError, naming the Action and with the plain reason as its cause, if any
+    target is on no monitor.
 
     What has yet to be found is not looked for, but the monitor to find it on must be there.
     """
@@ -167,12 +167,10 @@ def check_targets(actions: Sequence[Action], mouse: MouseBackend | GuardedMouse)
                 _require_on_a_monitor(action.target, monitors)
         except ActionError as problem:
             raise ActionError(f"Action {number}: x, y: {problem}") from problem
-        if isinstance(action, MoveAction | ClickAction) and action.monitor:
-            if action.monitor > len(monitors):
-                raise ActionError(
-                    f"Action {number}: monitor: There is no monitor {action.monitor}. "
-                    f"There are {len(monitors)}"
-                )
+        _, monitor = to_find(action) or (None, None)
+        if monitor and monitor > len(monitors):
+            reason = ActionError(f"There is no monitor {monitor}. The last one is {len(monitors)}")
+            raise ActionError(f"Action {number}: monitor: {reason}") from reason
 
 
 def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:

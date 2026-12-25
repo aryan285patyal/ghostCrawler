@@ -330,7 +330,13 @@ def test_a_store_app_opens_a_file(closing: list[App], tmp_path: Path) -> None:
     [result] = perform_all([OpenAction(app=app.location, with_=str(file))], apps=apps)
 
     assert result.error is None
-    assert any(file.stem in window.title for window in apps.windows(app))
+    # Its window can be there before the file is. No title is shown, as others may be the user's.
+    deadline = time.perf_counter() + 10
+    named = False
+    while not named and time.perf_counter() < deadline:
+        time.sleep(0.2)
+        named = any(file.stem in window.title for window in apps.windows(app))
+    assert named, f"none of {len(apps.windows(app))} windows has the file's name"
 
 
 def click(at: Point, **more: Any) -> ClickAction:

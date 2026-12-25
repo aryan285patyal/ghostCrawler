@@ -128,6 +128,7 @@ Each Action has a `type` and its own fields, and any that are left out use your 
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
 - `hold` needs `hold_s`, and can have `button`.
 - `type` needs `text`, and can have `words_per_minute`.
+- `open`, `switch` and `close` say [which App to work in](#work-in-one-app).
 - `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px`, `figure`, `figure_size_px`, `figure_at` and `seed`.
 - All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
 
@@ -146,6 +147,80 @@ print(result.ok, result.start, result.end, result.duration_s, result.error)
 
 Leave out `duration_s` to use the default. The speed is `speed`, the Curve is `curve_std`, and the Jitter options are `jitter_std_px`, `jitter_spacing_px` and `seed`. Figures use `figure`, `figure_size_px` and `figure_at`. To change the defaults, including how often the pointer is updated, pass `settings=MouseSettings(duration_s=1, sample_rate_hz=60)` to `perform`.
 
+### Work in one App
+
+An Open or a Switch says which window the Actions after it are meant for. That window is brought back to the front before each of them, and a Close ends it:
+
+```yaml
+actions:
+  - {type: open, app: Google Chrome, profile: Work, with: "https://example.com/form", size: maximised}
+  - {type: click, from: window, x: 640, y: 400}
+  - {type: type, text: "Hello"}
+  - {type: close}
+```
+
+- **`open`** starts an App in a new window and waits until it can be used.
+- **`switch`** goes to a window that is already there. If the App has several, `title` chooses one by any part of its title.
+- **`close`** asks the window to close, as its X button does. It has no fields of its own.
+
+An App is called by its name in the Start menu, and capitals do not matter. This lists the names, or only those with some text in them:
+
+```powershell
+uv run ghostcrawler app list
+uv run ghostcrawler app list note
+```
+
+If several Apps have the same name, give the location that the message shows instead.
+
+These fields can be left out:
+
+| Field | For | Meaning |
+|---|---|---|
+| `size` | `open`, `switch` | `maximised`, or a `width` and `height` in physical pixels, measured as you see the window. Without it, the window stays as it is |
+| `title` | `switch` | part of the title, to choose between several windows |
+| `profile` | `open` | for Chrome and Edge: a profile, by the name that the browser shows |
+| `with` | `open` | one thing to open in the App: an `http` or `https` address, or the full path of a file |
+| `timeout_s` | `open` | how long to wait for the window. The default is 30 seconds, which the setting `apps.open_timeout_s` changes |
+| `from` | `move`, `click` | `window` measures `x` and `y` from the top-left corner of the window instead of the primary monitor |
+
+**What keeps it in the right place:**
+
+- **Nothing is pressed outside the window.** Its own dialogs and menus count as part of it. Another App in the way does not, and neither does another window of the same App. The Action then fails, says what was there, and the run stops.
+- **The whole list is checked first.** An unknown App or profile, a file that is not there, or a Click straight after a Close is refused before anything starts.
+- **Without an Open or Switch,** Actions go to whatever is there, as before.
+
+**Good to know:**
+
+- **An App that allows only one window** gives the one it has, and the result says so. If no new window comes within a few seconds, the one that the App brings to the front is used.
+- **A Close never forces anything.** If the App asks something, such as whether to save, it stays open with its question and the Action fails after 5 seconds. You can answer with the keyboard meanwhile. Moving the mouse stops the run, as always.
+- **Apps stay open** when a run ends without a Close, also after a Stop.
+- **A size has to be reached exactly.** If the App does not allow it, the Action fails and says what size the window has.
+- **Apps that run as administrator** are refused, unless GhostCrawler does too. If Windows asks for permission to start one, that is left for you.
+- **An address can have a sign-in code in it.** Messages and lists only show its site, and only the name of a file. In an Action file it is plain text, as text to type is.
+- **Not every App can be given something to open.** Only browsers get an address. Files on another computer, such as `\\server\list.txt`, are refused, but those on a drive with a letter work.
+
+The same from the terminal, for one window at a time. `close` finds a window as `switch` does, and closes it:
+
+```powershell
+uv run ghostcrawler app open "Google Chrome" --profile Work --with "https://example.com/form"
+uv run ghostcrawler app switch Notepad --title shopping --size 1280x800
+uv run ghostcrawler app close Notepad --title shopping
+```
+
+From Python, use `OpenAction`, `SwitchAction` and `CloseAction` in one `perform_all`, because the window is forgotten after it. Python has its own meaning for two of the words, so there they are `with_` and `from_`:
+
+```python
+from ghostcrawler import ClickAction, CloseAction, OpenAction, perform_all
+
+actions = [
+    OpenAction(app="Google Chrome", profile="Work", with_="https://example.com/form"),
+    ClickAction(from_="window", x=640, y=400),
+    CloseAction(),
+]
+for result in perform_all(actions):
+    print(result.ok, result.note, result.error)
+```
+
 ### Use the window
 
 ```powershell
@@ -159,13 +234,13 @@ The list on the left of the window that opens switches between four Views:
 - **Screenshot:** take a screenshot of a monitor, look at it, and save it if you want to keep it.
 - **Bench:** run the [Bench](#confirm-that-it-works) and see which checks passed.
 
-To build a list, press **Add** and fill in the form. A field that you leave blank shows in grey what will be used instead. **Pick...** hides the window, takes a screenshot, and lets you click the point you want on it. Zoom in first for an exact pixel.
+To build a list, press **Add** and fill in the form. For an Open or Switch, type part of the App's name, or press Down to see them all. A name that is not on this PC is marked, but you can still save it for another one. A field that you leave blank shows in grey what will be used instead. **Pick...** hides the window, takes a screenshot, and lets you click the point you want on it. Zoom in first for an exact pixel.
 
 Below an Open or Switch, the point you pick counts from that App's window, which has to be open already and is outlined on the screenshot. The Action then still works after the window has moved. If there is no such window, or several fit, you are told why and can pick a point on the desktop instead. **From** shows which of the two a point counts from. Changing it keeps the numbers.
 
-**Run all** and **Run selected** minimise the window and count down, 3 seconds unless you change it, so that you can bring the right window to the front. The window comes back when the run ends, and shows how each Action went.
+**Run all** and **Run selected** minimise the window and count down, 3 seconds unless you change it, so that you can bring the right window to the front. That is not needed for a list that starts with an Open or Switch. Its Apps are checked first, which takes about a second. The window comes back when the run ends, and shows how each Action went.
 
-- **During the countdown,** Esc cancels the run. You can still move the mouse.
+- **While the Apps are checked and during the countdown,** Esc cancels the run. You can still move the mouse.
 - **During the run,** Esc or moving the mouse yourself stops it, as from the terminal. There is no Stop button, because reaching for it would already stop the run.
 - **Closing the window** during a run stops it first, and releases any button it was holding.
 
@@ -226,7 +301,7 @@ uv run ghostcrawler settings show
 uv run ghostcrawler settings reset
 ```
 
-`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse` and `keyboard` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them, and `keyboard_settings=load_keyboard_settings()` for typing.
+`show` lists every setting, whether it is saved or a default, and where the file is: `%APPDATA%\ghostcrawler\settings.toml` on Windows. Saved settings apply to every `mouse`, `keyboard` and `app` command and to Action files, in every copy of GhostCrawler you run. An option such as `--duration`, or a field in an Action file, still beats the saved value for that run only. `reset` forgets everything that was saved. The Bench always uses the defaults. From Python, pass `settings=load_settings()` to `perform` or `perform_all` to use them, `keyboard_settings=load_keyboard_settings()` for typing, and `apps_settings=load_apps_settings()` for Apps.
 
 ### Take a screenshot
 

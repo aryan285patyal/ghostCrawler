@@ -100,7 +100,8 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
 
     # None is changed, and no title is shown if this fails.
     front = apps.front_window()
-    asked = [apps.is_minimised, apps.has_more_rights, apps.is_blocked, apps.is_responding]
+    asked = [apps.is_minimised, apps.is_maximised, apps.has_more_rights, apps.is_blocked]
+    asked.append(apps.is_responding)
     answers = [ask(front) for ask in asked] if front else []
     assert all(isinstance(each, bool) for each in answers)
     if front and not apps.is_minimised(front):

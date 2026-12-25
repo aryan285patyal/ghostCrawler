@@ -199,7 +199,9 @@ def test_a_window_that_is_busy_does_not_respond() -> None:
     user32.CreateWindowExW.restype = wintypes.HWND
     user32.DestroyWindow.argtypes = [wintypes.HWND]
     only_for_messages = wintypes.HWND(-3)  # So it is on no screen, and in no list of windows.
-    window = user32.CreateWindowExW(0, "Static", "", 0, 0, 0, 0, 0, only_for_messages, None, None, None)
+    window = user32.CreateWindowExW(
+        0, "Static", "", 0, 0, 0, 0, 0, only_for_messages, None, None, None
+    )
     assert window
     try:
         with ThreadPoolExecutor() as threads:

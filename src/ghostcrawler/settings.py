@@ -9,6 +9,7 @@ from ghostcrawler.figures import FIGURE_CHOICES
 Seconds = Annotated[float, Field(ge=0, le=86_400, allow_inf_nan=False)]
 """At most a day, which no Action needs and every clock can wait."""
 OpenTimeout = Annotated[float, Field(gt=0, le=86_400, allow_inf_nan=False)]
+"""Above 0, because no window comes at once."""
 Button = Literal["left", "right"]
 """left is the main button, even if the buttons are swapped in Windows settings."""
 Speed = Literal["natural", "constant"]

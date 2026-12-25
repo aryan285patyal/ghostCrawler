@@ -57,7 +57,8 @@ def _wait_for_window(
             if not chosen or chosen.id != front.id:
                 chosen, chosen_since_s = front, passed_s
             stayed = was_in_front is not None and was_in_front.id == front.id
-            enough_s = WAS_IN_FRONT_S if stayed else CAME_TO_FRONT_S
+            # With a short limit, half of it has to be enough.
+            enough_s = WAS_IN_FRONT_S if stayed else min(CAME_TO_FRONT_S, limit_s / 2)
             if passed_s - chosen_since_s >= enough_s and _first_usable([front], apps):
                 if _is_brought_to_front(front, apps, mouse):
                     return front, ONE_WINDOW
@@ -74,11 +75,15 @@ def _first_usable(windows: Sequence[AppWindow], apps: AppsBackend) -> AppWindow 
 
 
 def _is_brought_to_front(window: AppWindow, apps: AppsBackend, mouse: GuardedMouse) -> bool:
-    """False if it has gone, as the picture that some Apps show while they start does."""
+    """False if it is not the one, or not ready after all, so that waiting goes on.
+
+    It may have gone, as the picture that some Apps show while they start does. Or it is busy
+    again, and Windows does not bring such a window to the front.
+    """
     try:
         bring_to_front(window, apps, mouse)
     except ActionError:
-        if apps.is_showing(window):
+        if apps.is_showing(window) and _first_usable([window], apps):
             raise
         return False
     return True

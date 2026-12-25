@@ -204,6 +204,42 @@ def test_a_window_that_goes_again_is_not_the_one(desk: Desk) -> None:
     assert desk.apps.front is main_window
 
 
+def test_a_window_that_gets_busy_again_is_waited_for(desk: Desk) -> None:
+    """Windows does not bring one that hangs to the front."""
+    new = FakeWindow(NOTES, "New", comes_to_front=False)
+
+    class BusyAgain(FakeAppsBackend):
+        def bring_to_front(self, window: AppWindow) -> None:
+            super().bring_to_front(window)
+            if not new.comes_to_front:
+                new.comes_to_front, new.responds_after = True, 50
+
+    desk.apps = BusyAgain([NOTES], [desk.browser])
+    desk.apps.opens = new
+
+    [result] = desk.run(OpenAction(app="Notes"))
+
+    assert result.ok
+    assert desk.apps.front is new
+
+
+def test_a_short_limit_still_gives_the_one_window(desk: Desk) -> None:
+    desk.apps.one_window = [NOTES]
+
+    [result] = desk.run(OpenAction(app="Notes", timeout_s=1))
+
+    assert result.ok and result.note == ONE_WINDOW
+
+
+def test_a_short_limit_does_not_take_a_window_that_only_was_in_front(desk: Desk) -> None:
+    desk.apps.front = desk.notes
+    desk.apps.opens_after = None
+
+    [result] = desk.run(OpenAction(app="Notes", timeout_s=1), CLICK)
+
+    assert not result.ok and not desk.pressed
+
+
 @pytest.mark.parametrize(
     ("window", "reason"),
     [

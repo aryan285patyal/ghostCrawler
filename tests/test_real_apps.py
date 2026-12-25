@@ -125,7 +125,7 @@ def test_the_window_is_brought_back_between_two_actions(
 ) -> None:
     first, second = windows
     apps = OwnApps()
-    actions = [first.switch(), CLICK, TypeAction(text="one", words_per_minute=600)]
+    actions: list[Action] = [first.switch(), CLICK, TypeAction(text="one", words_per_minute=600)]
 
     for result in perform_all(actions, apps=apps):
         assert result.ok, result.error

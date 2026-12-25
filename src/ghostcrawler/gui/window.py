@@ -89,7 +89,7 @@ def build_window(
         screen=screen,
         apps=apps,
         runner=ActionRunner(mouse, keyboard, guard, control, apps),
-        point_picker=ScreenshotPointPicker(screen, capture, control),
+        point_picker=ScreenshotPointPicker(screen, capture, control, apps),
         capture=capture,
         guard=guard,
         actions=ActionList(),

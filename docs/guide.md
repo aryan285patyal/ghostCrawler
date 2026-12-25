@@ -161,6 +161,8 @@ The list on the left of the window that opens switches between four Views:
 
 To build a list, press **Add** and fill in the form. A field that you leave blank shows in grey what will be used instead. **Pick...** hides the window, takes a screenshot, and lets you click the point you want on it. Zoom in first for an exact pixel.
 
+Below an Open or Switch, the point you pick counts from that App's window, which has to be open already and is outlined on the screenshot. The Action then still works after the window has moved. If there is no such window, or several fit, you are told why and can pick a point on the desktop instead. **From** shows which of the two a point counts from. Changing it keeps the numbers.
+
 **Run all** and **Run selected** minimise the window and count down, 3 seconds unless you change it, so that you can bring the right window to the front. The window comes back when the run ends, and shows how each Action went.
 
 - **During the countdown,** Esc cancels the run. You can still move the mouse.

@@ -24,6 +24,7 @@ from ghostcrawler.actions import ActionResult
 from ghostcrawler.gui.action_files import ActionFiles
 from ghostcrawler.gui.action_form import ActionForm, kinds_of_action, new_action, summary
 from ghostcrawler.gui.shared import Busy, ListedAction, RunEnd, Shared
+from ghostcrawler.gui.window_of_app import gives_window_to
 
 COUNTDOWN_S = 3
 LONGEST_COUNTDOWN_S = 600
@@ -57,7 +58,10 @@ class ActionsView(QWidget):
         self._listed = self._actions.items
         """The items when the list last changed."""
 
-        self._form = ActionForm(shared.point_picker)
+        self._form = ActionForm(
+            shared.point_picker,
+            lambda: gives_window_to(self._selected, self._actions.items) if self._selected else None,
+        )
         self._form.edited.connect(self._replace_selected)
         content = QSplitter()
         content.setChildrenCollapsible(False)

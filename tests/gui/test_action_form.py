@@ -296,7 +296,7 @@ def test_cancelling_the_picker_leaves_the_point_as_it_was(
 
 
 def test_a_point_picked_for_an_action_that_is_no_longer_shown_is_dropped() -> None:
-    class SlowPicker:
+    class SlowPicker(FakePointPicker):
         during: Callable[[], None]
 
         def pick(self) -> Point | None:

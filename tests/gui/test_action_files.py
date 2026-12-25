@@ -243,7 +243,7 @@ def test_every_mistake_in_a_file_is_listed_and_the_list_stays(
     items = used.actions.items
     bad = write(
         tmp_path / "bad.yaml",
-        "actions:\n- {type: move, x: ten}\n- {type: hold, hold_s: -1}\n- {type: click, z: 1}\n",
+        "actions:\n- {type: move, x: ten, y: up}\n- {type: hold, hold_s: -1}\n- {type: click, z: 1}\n",
     )
     dialogs.answer(bad, "Close")
 

@@ -50,7 +50,7 @@ flowchart LR
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
-| **Find things** | A vision model on your PC finds what you describe, and checks each answer. It can still be wrong, and doesn't move the mouse |
+| **Find things** | A vision model on your PC finds what you describe, and checks each answer. An Action file can click what it finds. It can still be wrong |
 | **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
 
 ### Being built

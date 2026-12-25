@@ -18,6 +18,7 @@ from ghostcrawler.actions import (
     HoldAction,
     MoveAction,
     TypeAction,
+    to_find,
 )
 from ghostcrawler.app_names import list_apps
 from ghostcrawler.apps import AppsBackend
@@ -26,6 +27,7 @@ from ghostcrawler.cli_vision import add_find_section, add_model_options, model_s
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
+from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
@@ -63,7 +65,7 @@ def main(
     if args.section == "gui":
         return _gui(mouse, screen, keyboard)
     if args.section == "run":
-        return _run(args.file, args.check, args.json, mouse, keyboard)
+        return _run(args, mouse, keyboard, screen)
     if args.section == "app":
         return _list_apps(args.search, apps)
     if args.section == "settings":
@@ -173,25 +175,26 @@ def _gui(
 
 
 def _run(
-    file: str,
-    check: bool,
-    as_json: bool,
+    args: argparse.Namespace,
     mouse: MouseBackend | None,
     keyboard: KeyboardBackend | None,
+    screen: Screen | None,
 ) -> int:
     from ghostcrawler.action_file import ActionFileError, read_actions
 
     number = 0
     started = False
     try:
-        actions = read_actions(sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes())
+        piped = args.file == "-"
+        actions = read_actions(sys.stdin.buffer.read() if piped else Path(args.file).read_bytes())
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
-        if check:
+        finder = target_finder(model_settings(args), screen)
+        if args.check:
             return _check(actions, mouse)
         started = True
-        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings)
+        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings, finder)
         for number, result in enumerate(results, start=1):
-            if as_json:
+            if args.json:
                 print(result.model_dump_json(ensure_ascii=True), flush=True)
             elif result.ok:
                 print(f"{number}. {_describe(actions[number - 1], result)}", flush=True)
@@ -199,6 +202,8 @@ def _run(
                 return _fail(f"Action {number} failed: {result.error}")
     except MouseStopped as stop:
         return _stopped(f"Stopped during Action {number + 1}: {stop}")
+    except ValidationError as invalid:
+        return _fail(explain(invalid))
     except (ActionFileError, ActionError, OSError, SettingsFileError) as problem:
         return _fail(str(problem))
     except KeyboardInterrupt:
@@ -264,6 +269,11 @@ def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
         print(f"Could not check that the targets are on a monitor: {failure}", file=sys.stderr)
     else:
         check_targets(actions, mouse)
+    for number, action in enumerate(actions, start=1):
+        if wanted := to_find(action):
+            description, monitor = wanted
+            where = f"monitor {monitor}" if monitor else "the primary monitor"
+            print(f"Action {number} will look for {description} on {where}")
     print(f"No mistakes found in {len(actions)} Action{'' if len(actions) == 1 else 's'}")
     return 0
 
@@ -334,9 +344,9 @@ def _describe(action: Action, result: ActionResult) -> str:
     match action:
         case MoveAction():
             holding = f" holding {action.hold}" if action.hold else ""
-            return f"Moved from {result.start} to {result.end}{holding}"
+            return f"Moved from {result.start} to {result.end}{holding}{_found(action)}"
         case ClickAction():
-            return f"Clicked {action.button} at {result.end}"
+            return f"Clicked {action.button} at {result.end}{_found(action)}"
         case HoldAction():
             return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
         case TypeAction():
@@ -344,6 +354,10 @@ def _describe(action: Action, result: ActionResult) -> str:
             return f"Typed {count} character{'' if count == 1 else 's'}"
         case _:
             assert_never(action)
+
+
+def _found(action: MoveAction | ClickAction) -> str:
+    return "" if action.find is None else f", on {action.find}"
 
 
 def _fail(message: str) -> int:
@@ -390,6 +404,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     modes.add_argument(
         "--json", action="store_true", help="print each result as a line of JSON, for programs"
+    )
+    add_model_options(
+        run.add_argument_group("the AI model, for Actions that say what to find instead of x and y")
     )
     app = sections.add_parser("app", help="see which Apps are on this PC")
     app_commands = app.add_subparsers(dest="command", required=True)

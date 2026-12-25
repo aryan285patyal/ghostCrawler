@@ -104,6 +104,7 @@ _Avoid_: screen, page, tab, window
 
 - An **Instruction** is achieved either by Claude planning fresh **Actions** or by replaying a matching **Procedure**
 - A **Sighting** supplies the target of a **Move** or **Click**, but never carries one out
+- A **Move** or **Click** can describe its target instead, and gets a **Sighting** of it just before it is carried out
 - An **App** has any number of windows, and at most one window at a time is the **Working window**
 - A successful fresh run of an **Instruction** can be saved as a **Procedure**
 - A **Procedure** that fails triggers an **Escalation**; the remapped version replaces the old **Procedure**

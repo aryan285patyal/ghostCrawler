@@ -50,13 +50,13 @@ flowchart LR
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
-| **Ask a model** | A vision model on your PC says where a described thing is. It is sometimes wrong, and doesn't move the mouse |
+| **Find things** | A vision model on your PC finds what you describe, and checks each answer. It can still be wrong, and doesn't move the mouse |
 | **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
 
 ### Being built
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
-- **Vision:** [find described things](https://github.com/aryan285patyal/ghostCrawler/issues/35) and turn them into [clicks](https://github.com/aryan285patyal/ghostCrawler/issues/36), [compare models](https://github.com/aryan285patyal/ghostCrawler/issues/38), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
+- **Vision:** turn found things into [clicks](https://github.com/aryan285patyal/ghostCrawler/issues/36), [compare models](https://github.com/aryan285patyal/ghostCrawler/issues/38), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
 
 ### Still to come
 

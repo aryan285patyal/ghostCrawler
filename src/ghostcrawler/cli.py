@@ -20,10 +20,11 @@ from ghostcrawler.actions import (
     TypeAction,
 )
 from ghostcrawler.backend import MouseBackend, real_mouse
+from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
-from ghostcrawler.model import AnswerScale, ModelError, ModelSettings, ask
+from ghostcrawler.model import ModelError, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
 from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings, Speed
@@ -64,6 +65,8 @@ def main(
         return _settings(args)
     if args.section == "screen":
         return _capture(args.monitor, args.output, screen)
+    if args.section == "find":
+        return run_find(args, screen)
     if args.section == "model":
         return _ask(args, screen)
     if args.command == "position":
@@ -213,9 +216,7 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
     from PIL import Image  # Loaded only when needed, because it is slow.
 
     try:
-        options = {name: getattr(args, name) for name in ModelSettings.model_fields}
-        given = {name: value for name, value in options.items() if value is not None}
-        settings = ModelSettings(**given)
+        settings = model_settings(args)
         if args.image:
             with Image.open(args.image) as image:
                 answer = ask(image, args.description, settings)
@@ -407,6 +408,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="where to save the picture, replacing any there (default: %(default)s)",
     )
+    add_find_section(sections)
     _add_model_section(sections)
     mouse = sections.add_parser(
         "mouse",
@@ -519,7 +521,6 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    defaults = ModelSettings()
     model = sections.add_parser("model", help="try the AI model that looks at the screen")
     asking = model.add_subparsers(dest="command", required=True).add_parser(
         "ask",
@@ -541,42 +542,7 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
         metavar="N",
         help="which monitor to take a screenshot of (default: %(default)s, the primary one)",
     )
-    asking.add_argument(
-        "--address",
-        metavar="URL",
-        help=f"where the model server is listening (default: {defaults.address}, Ollama)",
-    )
-    asking.add_argument(
-        "--allow-remote",
-        action="store_true",
-        default=None,
-        help="allow a model that is not on this PC, which will be sent the image",
-    )
-    asking.add_argument(
-        "--model",
-        dest="name",
-        metavar="NAME",
-        help=f"which model to use (default: {defaults.name})",
-    )
-    asking.add_argument(
-        "--answer-scale",
-        choices=get_args(AnswerScale),
-        help="what the model's numbers mean: 0 to 1000 across the image, or its pixels "
-        f"(default: {defaults.answer_scale})",
-    )
-    asking.add_argument(
-        "--prompt",
-        metavar="TEXT",
-        help="the question, with {description} where the thing to find goes, "
-        "and {scale} where the answer scale is explained",
-    )
-    asking.add_argument(
-        "--timeout",
-        dest="timeout_s",
-        type=float,
-        metavar="SECONDS",
-        help=f"how long the model may take to answer (default: {defaults.timeout_s:g})",
-    )
+    add_model_options(asking)
     asking.add_argument(
         "--json", action="store_true", help="print everything about the answer, for programs"
     )

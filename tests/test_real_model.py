@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from ghostcrawler import Area, ModelSettings, NoPositionError, Point, ask, capture
+from ghostcrawler import Area, FindSettings, ModelSettings, capture, find
 from ghostcrawler.screen import real_screen
 
 if TYPE_CHECKING:
@@ -31,13 +31,16 @@ BUTTONS = {
 MISSING = "Upload resume"
 
 
-def test_the_model_finds_known_buttons_on_every_monitor() -> None:
+def test_known_buttons_are_found_on_every_monitor() -> None:
     import tkinter  # Not every Python on Linux has it, and this only runs on Windows.
 
-    settings = ModelSettings(
-        name=os.environ.get("GHOSTCRAWLER_TEST_MODEL", "qwen3.5:9b"),
-        address=os.environ.get("GHOSTCRAWLER_TEST_ADDRESS", "http://localhost:11434/v1"),
+    settings = FindSettings(
+        model=ModelSettings(
+            name=os.environ.get("GHOSTCRAWLER_TEST_MODEL", "qwen3.5:9b"),
+            address=os.environ.get("GHOSTCRAWLER_TEST_ADDRESS", "http://localhost:11434/v1"),
+        )
     )
+    wrong = []
     missed = []
     # First, because it makes this process use physical pixels, and so the window too.
     monitors = len(real_screen().monitors())
@@ -49,32 +52,26 @@ def test_the_model_finds_known_buttons_on_every_monitor() -> None:
         for number in range(1, monitors + 1):
             area = capture(number).area
             places = _show_buttons(tk, area)
-            image = capture(number).image
             print(f"\nMonitor {number}, {area}")
             for name in [*BUTTONS, MISSING]:
                 began = time.perf_counter()
-                try:
-                    answer = ask(image, f"the {name} button", settings)
-                except NoPositionError as none:
-                    found, said = None, none.reply
-                else:
-                    said = f"{answer.x} {answer.y}"
-                    found = Point(
-                        area.left + round(answer.x / 1000 * area.width),
-                        area.top + round(answer.y / 1000 * area.height),
-                    )
+                finding = find([f"the {name} button"], monitor=number, settings=settings)
                 took = time.perf_counter() - began
-                if name == MISSING:
-                    # Not a failure: whether models notice this is measured, not promised.
-                    verdict = "good, it is not there" if found is None else "WRONG, it is not there"
-                elif found and found in places[name]:
-                    verdict = "on the button"
-                else:
-                    verdict = f"MISSED, it is at {places[name]}"
-                    missed.append(f"{name} on monitor {number}")
-                print(f"  {name}: {said} -> {found}, {verdict} ({took:.1f} s)")
+                for sighting in finding.sightings:
+                    place = sighting.desktop_position
+                    good = name != MISSING and place is not None and place in places[name]
+                    said = f"{place}, {'on the button' if good else 'WRONG'}"
+                    if not good:
+                        wrong.append(f"{name} on monitor {number}")
+                for nothing in finding.not_found:
+                    said = f"not found. {nothing.reason}"
+                    if name != MISSING:
+                        missed.append(f"{name} on monitor {number}")
+                print(f"  {name}: {said} ({took:.1f} s)")
     finally:
         tk.destroy()
+    # The worst that can happen, because it could end in a click on the wrong thing.
+    assert wrong == []
     assert missed == []
 
 

@@ -1,4 +1,4 @@
-"""Finds the position in what a vision model replied.
+"""Finds the position, or the yes, in what a vision model replied.
 
 It is strict: a position that was misread could end in a click on the wrong thing.
 """
@@ -46,8 +46,7 @@ def positions_in(reply: str) -> list[Position]:
 
     There are none if any part that looks like data cannot be read, or it says "not found".
     """
-    # Only what comes after the model's thinking counts, and it may never have finished.
-    answer = reply.rpartition("</think>")[2].partition("<think>")[0]
+    answer = _after_thinking(reply)
     # (512, 300) means the same as [512, 300], which is JSON.
     answer = _ROUND_BRACKETS.sub(r"[\1]", answer)
     try:
@@ -58,6 +57,17 @@ def positions_in(reply: str) -> list[Position]:
     if "not found" in words.lower():
         return []
     return list(dict.fromkeys(found))
+
+
+def says_yes(reply: str) -> bool:
+    """Whether the reply to a yes/no question is a clear yes. Anything else is a no."""
+    words = re.findall(r"\w+", _after_thinking(reply).lower())
+    return words[:1] == ["yes"] and not {"no", "not"} & set(words)
+
+
+def _after_thinking(reply: str) -> str:
+    """Only what comes after the model's thinking counts, and it may never have finished."""
+    return reply.rpartition("</think>")[2].partition("<think>")[0]
 
 
 def _split(text: str) -> tuple[list[Any], str]:

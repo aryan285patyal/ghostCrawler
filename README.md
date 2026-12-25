@@ -59,7 +59,6 @@ flowchart LR
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
 - **Vision:** write [an Action file from what was found](https://github.com/aryan285patyal/ghostCrawler/issues/36), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
-- **Apps:** Actions that open, switch to and close an App are in, but still have to be [confirmed on real windows](https://github.com/aryan285patyal/ghostCrawler/issues/91).
 
 ### Still to come
 

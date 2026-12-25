@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ghostcrawler.apps import AppsBackend, real_apps
 from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.bench_view import BenchView
@@ -32,22 +33,24 @@ def open_gui(
     mouse: MouseBackend | None = None,
     screen: Screen | None = None,
     keyboard: KeyboardBackend | None = None,
+    apps: AppsBackend | None = None,
 ) -> int:
     """Open the window, on the real PC unless given others, and return once it is closed.
 
     Raises OSError if this PC has no mouse, keyboard or screen that can be used.
     """
     # Before Qt starts, so that they set the DPI awareness that they need. Qt wants the same.
-    mouse, screen, keyboard = (
+    mouse, screen, keyboard, apps = (
         mouse or real_mouse(),
         screen or real_screen(),
         keyboard or real_keyboard(),
+        apps or real_apps(),
     )
     app = application()
     # The main window is hidden during a screenshot, and closing another must not end it all.
     app.setQuitOnLastWindowClosed(False)
     with collected_in_main_thread():
-        return _show_until_closed(app, mouse, keyboard, screen)
+        return _show_until_closed(app, mouse, keyboard, screen, apps)
 
 
 def application() -> QApplication:
@@ -59,16 +62,22 @@ def application() -> QApplication:
 
 
 def _show_until_closed(
-    app: QApplication, mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen
+    app: QApplication,
+    mouse: MouseBackend,
+    keyboard: KeyboardBackend,
+    screen: Screen,
+    apps: AppsBackend,
 ) -> int:
     """On its own, so that garbage is last collected with no reference left here."""
-    window = build_window(mouse, keyboard, screen)
+    window = build_window(mouse, keyboard, screen, apps)
     window.closed.connect(lambda: app.exit(0))
     window.show()
     return app.exec()
 
 
-def build_window(mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen) -> "MainWindow":
+def build_window(
+    mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen, apps: AppsBackend
+) -> "MainWindow":
     """The whole GUI, joined up but not shown yet."""
     guard = Guard()
     window = MainWindow(guard)
@@ -78,7 +87,8 @@ def build_window(mouse: MouseBackend, keyboard: KeyboardBackend, screen: Screen)
         mouse=mouse,
         keyboard=keyboard,
         screen=screen,
-        runner=ActionRunner(mouse, keyboard, guard, control),
+        apps=apps,
+        runner=ActionRunner(mouse, keyboard, guard, control, apps),
         point_picker=ScreenshotPointPicker(screen, capture, control),
         capture=capture,
         guard=guard,

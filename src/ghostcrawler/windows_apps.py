@@ -6,13 +6,28 @@ if sys.platform != "win32":
     raise ImportError("ghostcrawler.windows_apps only works on Windows")
 
 import ctypes
+import os
 import re
-from collections.abc import Iterator, Sequence
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from ctypes import wintypes
+from typing import NamedTuple
 from uuid import UUID
 
-from ghostcrawler.apps import App
+from ghostcrawler.apps import App, AppWindow
+from ghostcrawler.windows_list import is_there, ordinary_windows, title_of
+from ghostcrawler.windows_of_apps import (
+    PROPERTYKEY,
+    belongs,
+    front_window,
+    has_more_rights,
+    ids_of,
+    is_minimised,
+    property_key,
+    put_in_front,
+    restore,
+)
 
 COINIT_APARTMENTTHREADED = 0x2
 RPC_E_CHANGED_MODE = -0x7FFEFEFA
@@ -27,6 +42,9 @@ def _guid(text: str) -> ctypes.Array[ctypes.c_char]:
 BHID_EnumItems = _guid("94f60519-2850-4924-aa5a-d15e84868039")
 IID_IEnumShellItems = _guid("70629033-e363-4a28-a567-0db78006e6d7")
 IID_IShellItem = _guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")
+IID_IShellItem2 = _guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93")
+PKEY_Link_TargetParsingPath = property_key("b9b4b3fc-2b51-4a42-b5d8-324146afcf25", 2)
+PKEY_Link_Arguments = property_key("436f2667-14e2-4feb-b30a-146c53b5b674", 100)
 
 # Private handles, so these signatures do not affect other users of ctypes.windll.
 ole32 = ctypes.WinDLL("ole32")
@@ -54,6 +72,9 @@ shell32.SHGetKnownFolderPath.restype = ctypes.HRESULT
 
 # Methods of COM objects, by their place in the object's table. Those that give an HRESULT
 # raise OSError when it is a failure.
+_query_interface = ctypes.WINFUNCTYPE(
+    ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)
+)(0, "QueryInterface")
 _release = ctypes.WINFUNCTYPE(wintypes.ULONG)(2, "Release")
 _bind_to_handler = ctypes.WINFUNCTYPE(
     ctypes.HRESULT,
@@ -71,11 +92,20 @@ _next = ctypes.WINFUNCTYPE(
     ctypes.POINTER(ctypes.c_void_p),
     ctypes.POINTER(wintypes.ULONG),
 )(3, "Next")
+_get_string = ctypes.WINFUNCTYPE(
+    ctypes.HRESULT, ctypes.POINTER(PROPERTYKEY), ctypes.POINTER(ctypes.c_void_p)
+)(17, "GetString")
 
 
 class WindowsAppsBackend:
+    def __init__(self) -> None:
+        self._last_listed: Sequence[App] = ()
+        self._programs: dict[App, str] = {}
+        """The path of the program that each App starts, where that says which App it is."""
+
     def apps(self) -> Sequence[App]:
         found: list[App] = []
+        shortcuts: dict[App, _Shortcut] = {}
         with _com():
             # The folder behind the Start menu's own list, with ordinary and Store Apps alike.
             folder = ctypes.c_void_p()
@@ -92,8 +122,41 @@ class WindowsAppsBackend:
                     with _released(item):
                         app_id = _name(item, SIGDN_PARENTRELATIVEPARSING)
                         name = _name(item, SIGDN_NORMALDISPLAY)
-                        found.append(App(name, app_id, location(app_id)))
+                        app = App(name, app_id, location(app_id))
+                        found.append(app)
+                        shortcuts[app] = _shortcut(item)
+        self._last_listed, self._programs = found, _telling_programs(shortcuts)
         return found
+
+    def windows(self, app: App) -> Sequence[AppWindow]:
+        # Every App is needed, because a window can belong to another more exactly.
+        known = self._last_listed or self.apps()
+        program = self._programs.get(app, "")
+        with _com():
+            return [
+                AppWindow(window, title_of(window))
+                for window in ordinary_windows()
+                if belongs(ids_of(window), app, program, known)
+            ]
+
+    def front_window(self) -> AppWindow | None:
+        window = front_window()
+        return AppWindow(window, title_of(window)) if window else None
+
+    def is_showing(self, window: AppWindow) -> bool:
+        return is_there(window.id)
+
+    def is_minimised(self, window: AppWindow) -> bool:
+        return is_minimised(window.id)
+
+    def has_more_rights(self, window: AppWindow) -> bool:
+        return has_more_rights(window.id)
+
+    def restore(self, window: AppWindow) -> None:
+        restore(window.id)
+
+    def bring_to_front(self, window: AppWindow) -> None:
+        put_in_front(window.id)
 
 
 def location(app_id: str) -> str:
@@ -144,6 +207,44 @@ def _next_item(items: ctypes.c_void_p) -> ctypes.c_void_p | None:
 def _name(item: ctypes.c_void_p, kind: int) -> str:
     text = ctypes.c_void_p()
     _get_display_name(item, kind, ctypes.byref(text))
+    return _taken(text)
+
+
+class _Shortcut(NamedTuple):
+    program: str
+    """The path of the program it starts, or nothing if it is not one for a program."""
+    has_arguments: bool
+
+
+def _shortcut(item: ctypes.c_void_p) -> _Shortcut:
+    whole = ctypes.c_void_p()
+    _query_interface(item, IID_IShellItem2, ctypes.byref(whole))
+    with _released(whole):
+        return _Shortcut(
+            os.path.normcase(_text(whole, PKEY_Link_TargetParsingPath)),
+            bool(_text(whole, PKEY_Link_Arguments)),
+        )
+
+
+def _telling_programs(shortcuts: Mapping[App, _Shortcut]) -> dict[App, str]:
+    """The program of each App, except where it can be something else for another one.
+
+    With arguments one program can be several Apps, as the command prompt is.
+    """
+    users = Counter(shortcut.program for shortcut in shortcuts.values())
+    return {
+        app: shortcut.program
+        for app, shortcut in shortcuts.items()
+        if not shortcut.has_arguments or users[shortcut.program] == 1
+    }
+
+
+def _text(item: ctypes.c_void_p, key: PROPERTYKEY) -> str:
+    text = ctypes.c_void_p()
+    try:
+        _get_string(item, ctypes.byref(key), ctypes.byref(text))
+    except OSError:
+        return ""  # It has none.
     return _taken(text)
 
 

@@ -12,8 +12,10 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-from ghostcrawler.apps import real_apps
+from ghostcrawler.apps import App, AppWindow, real_apps
+from ghostcrawler.backend import real_mouse
 from ghostcrawler.windows_apps import location
+from ghostcrawler.windows_of_apps import WindowIds, belongs
 
 START_MENU = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json @(Get-StartApps)"
 
@@ -53,3 +55,47 @@ def test_the_list_is_the_one_in_the_start_menu() -> None:
 )
 def test_a_location_can_be_read_and_has_no_secrets(app_id: str, shown: str) -> None:
     assert location(app_id).casefold() == shown.casefold()
+
+
+NOTES = App("Notes", id="Example.Notes_abc!App", location="Example.Notes_abc!App")
+BROWSER = App("Browser", id="Browser", location="Browser")
+SITE = App("Site", id="Browser._crx_site", location="Browser._crx_site")
+TOOL = App("Tool", id=r"C:\Tools\tool.exe", location=r"C:\Tools\tool.exe")
+MADE = App("Made", id="Example.Generated.123", location="Example.Generated.123")
+PROGRAMS = {BROWSER: r"C:\Browser\browser.exe", MADE: r"C:\Made\made.exe"}
+
+
+@pytest.mark.parametrize(
+    ("ids", "app"),
+    [
+        (WindowIds(process="Example.Notes_abc!App", program=r"C:\Store\notes.exe"), NOTES),
+        (WindowIds(inside="example.notes_abc!app", program=r"C:\Windows\frame.exe"), NOTES),
+        (WindowIds(own="Browser.UserData.Profile1", program=r"C:\Browser\browser.exe"), BROWSER),
+        (WindowIds(own="Browser._crx_site.UserData.Profile1"), SITE),
+        (WindowIds(own="Browserlike", program=r"C:\Browser\browser.exe"), BROWSER),
+        (WindowIds(program=r"c:\tools\TOOL.EXE"), TOOL),
+        (WindowIds(own="Unheard.Of", program=r"C:\Made\made.exe"), MADE),
+        (WindowIds(own="Unheard.Of", program=r"C:\other.exe"), None),
+        (WindowIds(), None),
+    ],
+)
+def test_a_window_belongs_to_one_app(ids: WindowIds, app: App | None) -> None:
+    known = [NOTES, BROWSER, SITE, TOOL, MADE]
+
+    found = [each for each in known if belongs(ids, each, PROGRAMS.get(each, ""), known)]
+
+    assert found == ([app] if app else [])
+
+
+def test_the_windows_that_are_open_can_be_looked_at() -> None:
+    real_mouse()  # As before every Action. It has Windows give physical pixels.
+    apps = real_apps()
+
+    # None is changed, and no title is shown if this fails.
+    front = apps.front_window()
+    answers = [apps.is_minimised(front), apps.has_more_rights(front)] if front else []
+    assert all(isinstance(each, bool) for each in answers)
+    gone = AppWindow(id=0, title="None")
+    assert not apps.is_showing(gone) and apps.has_more_rights(gone)
+    assert not apps.is_minimised(gone)
+    apps.windows(apps.apps()[0])

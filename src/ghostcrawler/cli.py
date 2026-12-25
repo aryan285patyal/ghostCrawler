@@ -17,6 +17,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    SwitchAction,
     TypeAction,
     to_find,
 )
@@ -28,6 +29,7 @@ from ghostcrawler.cli_vision import add_find_section, add_model_options, model_s
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
+from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
@@ -44,6 +46,7 @@ from ghostcrawler.settings_file import (
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
+from ghostcrawler.working_window import WorkingWindow
 
 SAVED_FIRST = "Settings that you have saved replace the defaults shown here."
 STOPPED = 3
@@ -64,10 +67,10 @@ def main(
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)
     if args.section == "gui":
-        return _gui(mouse, screen, keyboard)
+        return _gui(mouse, screen, keyboard, apps)
     if args.section == "run":
-        return _run(args, mouse, keyboard, screen)
-    if args.section == "app":
+        return _run(args, mouse, keyboard, screen, apps)
+    if args.section == "app" and args.command == "list":
         return _list_apps(args.search, apps)
     if args.section == "settings":
         return _settings(args)
@@ -84,6 +87,8 @@ def main(
     if args.command == "position":
         return _position(mouse)
     try:
+        if args.section == "app":
+            return _perform(SwitchAction(app=args.app, title=args.title), mouse, apps=apps)
         if args.section == "keyboard":
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
@@ -167,14 +172,17 @@ def _bench(
 
 
 def _gui(
-    mouse: MouseBackend | None, screen: Screen | None, keyboard: KeyboardBackend | None
+    mouse: MouseBackend | None,
+    screen: Screen | None,
+    keyboard: KeyboardBackend | None,
+    apps: AppsBackend | None,
 ) -> int:
     if find_spec("PySide6") is None:
         return _fail("The GUI is not installed. To install it, run: uv sync --extra gui")
     from ghostcrawler.gui.window import open_gui
 
     try:
-        return open_gui(mouse, screen, keyboard)
+        return open_gui(mouse, screen, keyboard, apps)
     except OSError as failure:
         return _fail(str(failure))
 
@@ -184,6 +192,7 @@ def _run(
     mouse: MouseBackend | None,
     keyboard: KeyboardBackend | None,
     screen: Screen | None,
+    apps: AppsBackend | None,
 ) -> int:
     from ghostcrawler.action_file import ActionFileError, read_actions
 
@@ -195,9 +204,9 @@ def _run(
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
         finder = target_finder(model_settings(args), screen)
         if args.check:
-            return _check(actions, mouse)
+            return _check(actions, mouse, apps)
         started = True
-        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings, finder)
+        results = perform_all(actions, mouse, settings, keyboard, keyboard_settings, finder, apps)
         for number, result in enumerate(results, start=1):
             if args.json:
                 print(result.model_dump_json(ensure_ascii=True), flush=True)
@@ -267,13 +276,19 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
     return 0
 
 
-def _check(actions: Sequence[Action], mouse: MouseBackend | None) -> int:
+def _check(
+    actions: Sequence[Action], mouse: MouseBackend | None, apps: AppsBackend | None
+) -> int:
     try:
         mouse = mouse or real_mouse()
     except OSError as failure:
         print(f"Could not check that the targets are on a monitor: {failure}", file=sys.stderr)
     else:
         check_targets(actions, mouse)
+    try:
+        check_list(actions, WorkingWindow(apps))
+    except OSError as failure:
+        print(f"Could not check the Apps: {failure}", file=sys.stderr)
     for number, action in enumerate(actions, start=1):
         if wanted := to_find(action):
             description, monitor = wanted
@@ -329,10 +344,14 @@ def _preview(start: Point, action: MoveAction, output: Path) -> int:
 
 
 def _perform(
-    action: Action, mouse: MouseBackend | None, keyboard: KeyboardBackend | None = None
+    action: Action,
+    mouse: MouseBackend | None,
+    keyboard: KeyboardBackend | None = None,
+    apps: AppsBackend | None = None,
 ) -> int:
     try:
-        result = perform(action, mouse, load_settings(), keyboard, load_keyboard_settings())
+        settings, keyboard_settings = load_settings(), load_keyboard_settings()
+        result = perform(action, mouse, settings, keyboard, keyboard_settings, apps=apps)
     except SettingsFileError as problem:
         return _fail(str(problem))
     except MouseStopped as stop:
@@ -357,6 +376,8 @@ def _describe(action: Action, result: ActionResult) -> str:
         case TypeAction():
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
+        case SwitchAction():
+            return f"Switched to {action.app}"
         case _:
             assert_never(action)
 
@@ -413,7 +434,7 @@ def _parser() -> argparse.ArgumentParser:
     add_model_options(
         run.add_argument_group("the AI model, for Actions that say what to find instead of x and y")
     )
-    app = sections.add_parser("app", help="see which Apps are on this PC")
+    app = sections.add_parser("app", help="see which Apps are on this PC, and use their windows")
     app_commands = app.add_subparsers(dest="command", required=True)
     listing = app_commands.add_parser("list", help="print the names of the Apps in the Start menu")
     listing.add_argument(
@@ -422,6 +443,21 @@ def _parser() -> argparse.ArgumentParser:
         nargs="?",
         default="",
         help="only list names that contain this; capitals do not matter",
+    )
+    switching = app_commands.add_parser(
+        "switch",
+        help="bring a window that is already open to the front",
+        description="In a file for `run`, the Actions after a Switch are carried out in its window.",
+    )
+    switching.add_argument(
+        "app",
+        metavar="APP",
+        help="its name in the Start menu, or its location if several Apps have that name",
+    )
+    switching.add_argument(
+        "--title",
+        metavar="TEXT",
+        help="part of the window's title, to choose between several; capitals do not matter",
     )
     settings = sections.add_parser(
         "settings", help="keep your own settings, so that they need not be typed each time"

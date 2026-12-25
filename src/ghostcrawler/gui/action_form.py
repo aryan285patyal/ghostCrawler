@@ -485,11 +485,14 @@ def _fields(model: type[BaseModel]) -> dict[str, FieldInfo]:
 
 
 def _settings_followed(model: type[BaseModel]) -> Sequence[type[BaseModel]]:
-    """Which settings a kind uses for its blank fields. Both if that cannot be told.
+    """Which settings a kind uses for its blank fields. Both if that cannot be told, and none
+    if it is about an App.
 
     The models do not say, but a mouse Action nearly always has a point, a button or a setting
     that only the mouse has.
     """
+    if issubclass(model, actions.AppAction):
+        return []
     fields = model.model_fields
     mouse, keyboard = MouseSettings.model_fields.keys(), KeyboardSettings.model_fields.keys()
     if fields.keys() & {*(mouse - keyboard), *POINT} or any(

@@ -8,7 +8,14 @@ from PIL import Image, ImageChops
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QFileDialog, QLabel, QPushButton, QWidget
 
-from ghostcrawler import Area, FakeKeyboardBackend, FakeMouseBackend, FakeScreen, ScreenError
+from ghostcrawler import (
+    Area,
+    FakeAppsBackend,
+    FakeKeyboardBackend,
+    FakeMouseBackend,
+    FakeScreen,
+    ScreenError,
+)
 from ghostcrawler.cli import main
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.screenshot_view import ScreenshotView
@@ -115,7 +122,7 @@ def test_the_saved_png_is_the_same_as_from_the_command_line(
 def test_the_window_is_hidden_during_the_capture_and_shows_the_result(
     mouse: FakeMouseBackend, keyboard: FakeKeyboardBackend, screen: ChangingScreen
 ) -> None:
-    gui = build_window(mouse, keyboard, screen)
+    gui = build_window(mouse, keyboard, screen, FakeAppsBackend())
     [view] = gui.findChildren(ScreenshotView)
     gui.show()
     visible: list[bool] = []

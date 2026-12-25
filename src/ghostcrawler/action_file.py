@@ -11,7 +11,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
-from ghostcrawler.actions import Action, to_find
+from ghostcrawler.actions import Action, point_in_window, to_find
 from ghostcrawler.validation import plain_message
 
 
@@ -31,14 +31,16 @@ def read_actions(text: str | bytes) -> list[Action]:
     if not isinstance(contents, dict):
         raise ActionFileError("The file must have a list called actions")
     try:
-        actions = _ActionFile.model_validate(contents).actions
+        # Not by the names that Python uses, such as from_.
+        actions = _ActionFile.model_validate(contents, by_alias=True, by_name=False).actions
     except ValidationError as invalid:
         raise ActionFileError("\n".join(map(_explain, invalid.errors()))) from invalid
     # Left blank, a Click would be wherever the pointer is, which is not what was meant.
     blank = [
         f"Action {number}: find: say what to find"
         for number, action in enumerate(actions, start=1)
-        if "find" in action.model_fields_set and action.target is None and not to_find(action)
+        if "find" in action.model_fields_set
+        and not (action.target or to_find(action) or point_in_window(action))
     ]
     if blank:
         raise ActionFileError("\n".join(blank))
@@ -71,7 +73,8 @@ def _write_comment(comment: str) -> str:
 
 
 def _write_action(action: Action) -> str:
-    own = type(action).__annotations__
+    model = type(action)
+    own = {model.model_fields[name].alias or name for name in model.__annotations__}
     fields = action.model_dump(mode="json", exclude_unset=True)
     # The type may not have been set, and says the most. Inherited fields go last.
     ordered = {"type": action.type} | dict(sorted(fields.items(), key=lambda f: f[0] not in own))

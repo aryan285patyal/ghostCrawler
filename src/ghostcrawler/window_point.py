@@ -25,9 +25,9 @@ def check_window_points(actions: Sequence[Action]) -> None:
             raise RefusedAction(number, "from: No Open or Switch comes before it")
 
 
-def desktop_action[A: (MoveAction | ClickAction | HoldAction | TypeAction)](
-    action: A, working: WorkingWindow
-) -> A:
+def desktop_action(
+    action: MoveAction | ClickAction | HoldAction | TypeAction, working: WorkingWindow
+) -> MoveAction | ClickAction | HoldAction | TypeAction:
     """The Action with its point as one on the desktop. Raises ActionError if it has none there.
 
     Called once the Working window is in front, if there is one, and before anything moves.

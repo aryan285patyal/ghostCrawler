@@ -310,14 +310,18 @@ def test_no_repr_or_error_shows_it() -> None:
     with pytest.raises(ActionFileError) as from_file:
         read_actions(json.dumps({"actions": [{"type": "open", "app": "Browser", "with": bad}]}))
     assert "with" in str(from_file.value)
-    # Without quotes, the part after a comma becomes a field of its own.
-    with pytest.raises(ActionFileError) as unquoted:
-        read_actions(
-            f"actions: [{{type: open, app: Browser, with: https://example.com/a,b={SECRET}}}]"
-        )
-    assert "in quotes" in str(unquoted.value)
-    for problem in (from_python.value, from_file.value, unquoted.value):
+    for problem in (from_python.value, from_file.value):
         assert SECRET not in chain(problem)
+
+
+@pytest.mark.parametrize("rest", [f"b={SECRET}", SECRET, f"{SECRET}: 1", f"{SECRET},{SECRET}"])
+def test_an_address_without_quotes_is_not_repeated(rest: str) -> None:
+    """The part after a comma becomes a field of its own."""
+    with pytest.raises(ActionFileError) as unquoted:
+        read_actions(f"actions: [{{type: open, app: B, with: https://example.com/a,{rest}}}]")
+
+    assert "in quotes" in str(unquoted.value)
+    assert SECRET not in chain(unquoted.value)
 
 
 @pytest.mark.parametrize(
@@ -367,6 +371,49 @@ def test_a_window_named_after_its_address_does_not_show_it(
 
     assert "xample.com" in failed and "is not there any more" in failed
     assert SECRET not in failed
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        f"other.example/in?code={SECRET} - Browser",
+        f"bücher.example./in?code={SECRET}",
+        f'example.com/?a="b&code={SECRET}" - Browser',
+        f"localhost:8000/?code={SECRET}",
+    ],
+)
+def test_nor_does_one_named_after_another_address(
+    mouse: FakeMouseBackend, apps: FakeAppsBackend, title: str
+) -> None:
+    """The page may have sent the browser on to another site."""
+    apps.opens = FakeWindow(BROWSER, title, responds_after=None)
+
+    result = perform(
+        OpenAction(app="Browser", with_="http://localhost:8000/in"), mouse, apps=apps
+    )
+
+    assert "did not respond" in (result.error or "") and SECRET not in (result.error or "")
+
+
+def test_nor_does_a_later_command(
+    mouse: FakeMouseBackend, capsys: pytest.CaptureFixture[str]
+) -> None:
+    title = f"example.com/in?code={SECRET} - Browser"
+    apps = FakeAppsBackend([BROWSER], [FakeWindow(BROWSER, title), FakeWindow(BROWSER, "Other")])
+
+    assert main(["app", "close", "Browser"], mouse, apps=apps) == 1
+
+    shown = capsys.readouterr().err
+    assert "example.com" in shown and "Other" in shown and SECRET not in shown
+
+
+def test_other_titles_are_shown_as_they_are(
+    mouse: FakeMouseBackend, apps: FakeAppsBackend
+) -> None:
+    title = "3.5/10 and/or a/b.txt, #1 - Notes 2.0"
+    apps.opens = FakeWindow(NOTES, title, responds_after=None)
+
+    assert title in (perform(OpenAction(app="Notes"), mouse, apps=apps).error or "")
 
 
 def test_a_window_named_after_its_file_shows_only_the_files_name(

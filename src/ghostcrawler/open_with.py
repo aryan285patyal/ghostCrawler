@@ -30,6 +30,11 @@ _AS_IT_IS = "".join(set(string.punctuation) - set('"<>\\`'))
 that no program can take a part of the address for something else."""
 
 
+_REST = r'[/?#](?:[^\n]*(?=")|[^\n]*)'
+"""What follows a site in a message: all up to the last quotes in the line, because titles are shown
+in quotes and can have some of their own."""
+
+
 def checked(value: str) -> str:
     """The value itself. Raises ValueError unless it is a web address or the path of a file."""
     # Cc is control characters, and Cs is halves of a character.
@@ -40,6 +45,9 @@ def checked(value: str) -> str:
     if re.match("https?:", value, re.IGNORECASE):
         if not _ADDRESS.fullmatch(value):
             raise ValueError("is not a whole web address, such as https://example.com/page")
+    elif value.startswith((r"\\", "//")):
+        # Only looking whether it is there would sign in to that computer.
+        raise ValueError("must be a file on a drive with a letter, not on another computer")
     elif not _FILE.fullmatch(value):
         raise ValueError(
             "must be a web address that starts with http:// or https://, "
@@ -81,18 +89,25 @@ class Hidden(NamedTuple):
     """
 
     pattern: re.Pattern[str]
-    replacement: str
+    replacement: str | None
+    """The site that was found if None."""
 
     @classmethod
     def in_value(cls, value: str) -> "Hidden":
         if address := _ADDRESS.fullmatch(value):
             host = address["host"]
             # A title need not have the user or the port, and can have spaces instead of codes.
-            # So everything goes, up to the quotes that a title is shown in.
             site = rf"{re.escape(host)}(?::[0-9]*)?"
-            pattern = rf'[^\s"/]*@{site}(?:[/?#][^"\n]*)?|{site}[/?#][^"\n]*'
+            pattern = rf'(?:[^\s"/]*@{site}(?:{_REST})?|{site}{_REST})'
             return cls(re.compile(pattern, re.IGNORECASE), host)
         return cls(re.compile(re.escape(as_given(value)), re.IGNORECASE), shown(value))
 
     def out_of(self, text: str) -> str:
-        return self.pattern.sub(lambda _: self.replacement, text)
+        return self.pattern.sub(lambda found: self.replacement or found["site"], text)
+
+
+OTHER_ADDRESSES = Hidden(
+    re.compile(rf"(?P<site>\b(?:[\w-]+\.)+[^\W\d_]{{2,}})\.?(?::[0-9]*)?{_REST}"), None
+)
+"""For any address in a title. A page can send the browser on to another one, or be open from
+before. The site must end in letters, unlike the 3.5 in 3.5/10."""

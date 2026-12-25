@@ -15,7 +15,8 @@ from PySide6.QtWidgets import (
 )
 
 from ghostcrawler import App, FakeAppsBackend, FakeWindow, OpenAction, Profile
-from ghostcrawler.gui.action_files import _has_text_to_type
+from ghostcrawler.action_file import read_actions, write_actions
+from ghostcrawler.gui.action_files import _has_private_text
 from ghostcrawler.gui.action_form import ActionForm, new_action, summary
 from ghostcrawler.gui.actions_view import ActionsView
 from ghostcrawler.gui.shared import FakePointPicker, ListedAction
@@ -126,13 +127,11 @@ def test_the_list_shows_no_more_than_the_site_or_the_files_name(value: str, show
 
 
 def test_only_an_open_with_an_address_or_file_has_something_to_keep_secret() -> None:
-    assert not _has_text_to_type(OpenAction(app="Browser", profile="Work"))
-    assert _has_text_to_type(OpenAction(app="Browser", with_=ADDRESS))
+    assert not _has_private_text(OpenAction(app="Browser", profile="Work"))
+    assert _has_private_text(OpenAction(app="Browser", with_=ADDRESS))
 
 
 def test_a_file_that_is_loaded_and_saved_keeps_both(gui: MainWindow, tmp_path: Path) -> None:
-    from ghostcrawler.action_file import read_actions, write_actions
-
     action = OpenAction(app="Browser", profile="Work", with_=ADDRESS)
     [view] = gui.findChildren(ActionsView)
 

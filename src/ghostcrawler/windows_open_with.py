@@ -24,11 +24,17 @@ from ghostcrawler.open_with import is_address
 SHGFI_EXETYPE = 0x2000
 CLSCTX_LOCAL_SERVER = 4
 RUNS_WHAT_IT_IS_GIVEN = {
+    "control.exe",
     "explorer.exe",
     "hh.exe",
+    "javaw.exe",
     "mintty.exe",
+    "mmc.exe",
     "mshta.exe",
     "msiexec.exe",
+    "pythonw.exe",
+    "pyw.exe",
+    "regedit.exe",
     "regsvr32.exe",
     "rundll32.exe",
     "windowsterminal.exe",

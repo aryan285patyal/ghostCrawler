@@ -142,7 +142,7 @@ class ActionFiles(QWidget):
             self._tell(f"Could not save {path}: {failure}")
             return
         self._now_in(path)
-        self._note.setVisible(any(map(_has_text_to_type, actions)))
+        self._note.setVisible(any(map(_has_private_text, actions)))
         self._actions.mark_saved()
 
     def _now_in(self, path: Path | None) -> None:
@@ -291,7 +291,7 @@ def _swap_in(path: Path, contents: bytes) -> None:
             raise
 
 
-def _has_text_to_type(action: Action) -> bool:
+def _has_private_text(action: Action) -> bool:
     """Whether any field that has a value is kept out of the repr, as one that may be a password
     is."""
     fields = type(action).model_fields.items()

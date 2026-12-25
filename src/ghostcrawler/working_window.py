@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.app_names import AppNameError, find_app
 from ghostcrawler.apps import App, AppsBackend, AppWindow, real_apps
-from ghostcrawler.open_with import Hidden
+from ghostcrawler.open_with import Hidden, OTHER_ADDRESSES
 from ghostcrawler.settings import AppsSettings
 from ghostcrawler.stopping import GuardedMouse
 
@@ -39,7 +39,7 @@ class WorkingWindow:
 
     def to_show(self, message: str) -> str:
         """A message for the user, without what may be a sign-in code in a window's title."""
-        for each in self.hidden:
+        for each in [*self.hidden, OTHER_ADDRESSES]:
             message = each.out_of(message)
         return message
 

@@ -28,13 +28,14 @@ def open_app(action: OpenAction, working: WorkingWindow, mouse: GuardedMouse) ->
     """
     app = working.find_app(action.app)
     limit_s = working.settings.open_timeout_s if action.timeout_s is None else action.timeout_s
-    window, note = _wait_for_window(app, limit_s, working.apps, mouse, _how(action, app, working))
+    window, note = _wait_for_window(app, limit_s, working.apps, mouse, _starter(action, app, working))
     working.window = window
     return note
 
 
-def _how(action: OpenAction, app: App, working: WorkingWindow) -> Callable[[], None]:
-    """What asks for the App to be started. Checks again, as a long list may have come before."""
+def _starter(action: OpenAction, app: App, working: WorkingWindow) -> Callable[[], None]:
+    """What asks for the App to be started, once what it is given has been checked again: a long
+    list may have come before. The working window then keeps that out of messages."""
     apps, profile, value = working.apps, None, None
     if action.profile is not None:
         profile = find_profile(action.profile, app, apps)

@@ -33,6 +33,7 @@ def check_list(actions: Sequence[Action], working: WorkingWindow) -> None:
 
 
 def _check_files(actions: Sequence[Action]) -> None:
+    """Before the Apps are listed, because it does not need them."""
     for number, action in enumerate(actions, start=1):
         if isinstance(action, OpenAction) and action.with_ is not None:
             try:

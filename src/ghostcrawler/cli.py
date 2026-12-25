@@ -71,9 +71,9 @@ def main(
     args, unknown = parser.parse_known_args(argv)
     if unknown:
         # An address without quotes can end up here, and may have a sign-in code in it.
-        opening_app = args.section == "app" and args.command == "open"
-        given = "put quotes around each value" if opening_app else " ".join(unknown)
-        parser.error(f"unrecognized arguments: {given}")
+        if args.section == "app":
+            parser.error("There is more than was expected. Put quotes around each value")
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     if args.section == "bench":
         return _bench(mouse, keyboard, args.output)
     if args.section == "gui":

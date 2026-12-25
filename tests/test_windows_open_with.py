@@ -115,6 +115,7 @@ def test_nothing_else_has_profiles(started: list[Any], program: str, arguments: 
         (sys.executable, "", "run it as a command"),
         (str(SYSTEM / "explorer.exe"), "", "run it as a command"),
         (r"c:\nowhere\notes.exe", "", "run it as a command"),
+        (str(SYSTEM / "System32" / "control.exe"), "", "run it as a command"),
         (r"c:\tools\start.bat", "", "not a program"),
         (r"c:\tools\help.chm", "", "not a program"),
         (r"c:\tools\update.exe", "--start notes.exe", "options of its own"),

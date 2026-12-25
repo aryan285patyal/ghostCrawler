@@ -118,7 +118,7 @@ def _without_repeats(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
     fields: dict[str, Any] = {}
     for name, value in pairs:
         if name in fields:
-            raise ActionFileError(f"{name} is given twice in the same place")
+            raise ActionFileError(_twice(name))
         fields[name] = value
     return fields
 
@@ -139,7 +139,7 @@ class _Loader(yaml.SafeLoader):
                 continue  # Not a name at all, which is reported later.
             if name.value in seen:
                 raise yaml.MarkedYAMLError(
-                    problem=f"{name.value} is given twice in the same place",
+                    problem=_twice(name.value),
                     problem_mark=name.start_mark,
                 )
             seen.add(name.value)
@@ -173,7 +173,19 @@ _Dumper.add_representer(str, _represent_text)
 
 def _may_be_rest_of_text(problem: ErrorDetails) -> bool:
     """Whether a field is most likely the end of a text with a comma in it, which may be secret."""
-    return problem["type"] == "extra_forbidden" and problem["input"] is None
+    if problem["type"] != "extra_forbidden":
+        return False
+    return problem["input"] is None or not _is_like_a_field(problem["loc"][-1])
+
+
+def _is_like_a_field(name: object) -> bool:
+    return re.fullmatch("[a-z_]+", str(name)) is not None
+
+
+def _twice(name: str) -> str:
+    # Otherwise it is most likely the end of a text with a comma, as above.
+    shown = name if _is_like_a_field(name) else "Something that should be in quotes"
+    return f"{shown} is given twice in the same place"
 
 
 def _explain(problem: ErrorDetails) -> str:
@@ -186,7 +198,7 @@ def _explain(problem: ErrorDetails) -> str:
             place = [f"Action {index + 1}", *map(str, rest[1:])]
     if _may_be_rest_of_text(problem):
         place.pop()
-        message = "a field that does not exist has no value. Put text with a comma in quotes"
+        message = "has a field that does not exist. Put text with a comma in quotes"
     elif problem["type"] == "union_tag_not_found":
         place.append("type")
         message = "Field required"

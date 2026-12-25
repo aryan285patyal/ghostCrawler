@@ -10,7 +10,7 @@ Several agents work on this project at the same time. Each one follows these rul
 
 ## Fewer merge conflicts
 
-- Put new features in new files. Most conflicts come from the files that everyone adds to: `README.md`, `pyproject.toml`, `src/ghostcrawler/__init__.py` and `src/ghostcrawler/cli.py`. Keep changes there small, and next to the related lines rather than at the end of the file.
+- Put new features in new files. Most conflicts come from the files that everyone adds to: `docs/guide.md` (how to use each feature), `README.md` (the landing page: only update its progress lists), `pyproject.toml`, `src/ghostcrawler/__init__.py` and `src/ghostcrawler/cli.py`. Keep changes there small, and next to the related lines rather than at the end of the file.
 - Do not rename, move, reformat or tidy code outside your ticket.
 - Merge `origin/main` into your branch before you start, before you ask for a review and before you merge. Keep pull requests small and merge them soon.
 - When a conflict happens, keep what both sides meant, then run every check again. Never drop another agent's work, and never force-push a branch that is not yours.

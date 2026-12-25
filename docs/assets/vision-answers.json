@@ -1,0 +1,31 @@
+{
+ "model": "qwen3.5:9b",
+ "scale": "0-1000",
+ "recorded": "2026-12-24",
+ "answers": [
+  {
+   "description": "the Run all button",
+   "x": 296,
+   "y": 874,
+   "hit": false
+  },
+  {
+   "description": "the Settings item in the sidebar",
+   "x": 48,
+   "y": 136,
+   "hit": true
+  },
+  {
+   "description": "the Pick button",
+   "x": 928,
+   "y": 167,
+   "hit": true
+  },
+  {
+   "description": "the Save as button",
+   "x": 482,
+   "y": 97,
+   "hit": true
+  }
+ ]
+}

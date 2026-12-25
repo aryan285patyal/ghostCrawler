@@ -494,6 +494,24 @@ def test_a_window_is_maximised_and_then_given_a_width_and_height(
     assert apps.visible_area(own(second, apps)) == others
 
 
+def test_a_window_near_the_edge_is_moved_so_that_all_of_it_can_be_seen(
+    windows: tuple[OwnWindow, OwnWindow],
+) -> None:
+    first, _ = windows
+    first.move()
+    apps = OwnApps()
+    room = apps.room(own(first, apps))
+    # From where the window is now, this would reach past the right and the bottom.
+    size = WindowSize(width=room.width - 200, height=room.height - 100)
+
+    [result] = perform_all([first.switch().model_copy(update={"size": size})], apps=apps)
+
+    area = apps.visible_area(own(first, apps))
+    assert result.error is None
+    assert (area.width, area.height) == (size.width, size.height)
+    assert area == area.moved_into(room)
+
+
 def test_a_size_that_the_window_does_not_allow_is_a_failure(
     windows: tuple[OwnWindow, OwnWindow],
 ) -> None:

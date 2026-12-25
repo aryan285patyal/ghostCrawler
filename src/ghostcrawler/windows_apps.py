@@ -35,7 +35,7 @@ from ghostcrawler.windows_of_apps import (
 )
 from ghostcrawler.windows_open_with import require_takes, start_program, start_store_app
 from ghostcrawler.windows_opening import is_responding, start
-from ghostcrawler.windows_sizing import is_maximised, maximise, resize
+from ghostcrawler.windows_sizing import is_maximised, maximise, place, room_around
 
 COINIT_APARTMENTTHREADED = 0x2
 RPC_E_CHANGED_MODE = -0x7FFEFEFA
@@ -210,8 +210,11 @@ class WindowsAppsBackend:
     def maximise(self, window: AppWindow) -> None:
         maximise(window.id)
 
-    def resize(self, window: AppWindow, width: int, height: int) -> None:
-        resize(window.id, width, height)
+    def room(self, window: AppWindow) -> Area:
+        return room_around(window.id)
+
+    def place(self, window: AppWindow, area: Area) -> None:
+        place(window.id, area)
 
     def has_more_rights(self, window: AppWindow) -> bool:
         return has_more_rights(window.id)

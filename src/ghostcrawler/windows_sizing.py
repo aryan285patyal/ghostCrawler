@@ -8,16 +8,27 @@ if sys.platform != "win32":
 import ctypes
 from ctypes import wintypes
 
+from ghostcrawler.geometry import Area
 from ghostcrawler.windows_list import area_of
 
 GWL_STYLE = -16
 WS_MAXIMIZEBOX = 0x00010000
 WS_THICKFRAME = 0x00040000
 SW_MAXIMIZE = 3
-SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_ASYNCWINDOWPOS = 0x4000
+MONITOR_DEFAULTTONEAREST = 2
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", wintypes.RECT),
+        ("rcWork", wintypes.RECT),
+        ("dwFlags", wintypes.DWORD),
+    ]
+
 
 # A private handle, so these signatures do not affect other users of ctypes.windll.
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -39,6 +50,10 @@ user32.SetWindowPos.argtypes = [
     wintypes.UINT,
 ]
 user32.SetWindowPos.restype = wintypes.BOOL
+user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+user32.MonitorFromWindow.restype = wintypes.HMONITOR
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+user32.GetMonitorInfoW.restype = wintypes.BOOL
 
 
 def is_maximised(window: int) -> bool:
@@ -51,19 +66,30 @@ def maximise(window: int) -> None:
         user32.ShowWindowAsync(window, SW_MAXIMIZE)
 
 
-def resize(window: int, width: int, height: int) -> None:
-    """The size is as the window is seen. The process must already use physical pixels."""
+def room_around(window: int) -> Area:
+    """The part of the window's monitor that the taskbar leaves free."""
+    info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    monitor = user32.MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)
+    if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        raise OSError("Windows does not say how large the monitor is")
+    room = info.rcWork
+    return Area(room.left, room.top, room.right, room.bottom)
+
+
+def place(window: int, area: Area) -> None:
+    """The area is where the window is seen. The process must already use physical pixels."""
     # The same as above, for a window whose edges cannot be dragged.
     if not user32.GetWindowLongW(window, GWL_STYLE) & WS_THICKFRAME:
         return
-    whole, seen = wintypes.RECT(), area_of(window)
+    whole = wintypes.RECT()
     if not user32.GetWindowRect(window, ctypes.byref(whole)):
         raise ctypes.WinError(ctypes.get_last_error())
-    if seen:
-        # Windows counts the invisible border too. It is not the same for every window.
-        width += whole.right - whole.left - seen.width
-        height += whole.bottom - whole.top - seen.height
+    # Windows counts the invisible border too. It is not the same for every window.
+    seen = area_of(window) or Area(whole.left, whole.top, whole.right, whole.bottom)
+    left, top = area.left + whole.left - seen.left, area.top + whole.top - seen.top
+    width = area.width + whole.right - whole.left - seen.width
+    height = area.height + whole.bottom - whole.top - seen.height
     # ASYNC, because it would otherwise wait for a window that hangs.
-    flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
-    if not user32.SetWindowPos(window, None, 0, 0, width, height, flags):
+    flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
+    if not user32.SetWindowPos(window, None, left, top, width, height, flags):
         raise ctypes.WinError(ctypes.get_last_error())

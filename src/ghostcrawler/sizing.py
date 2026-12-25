@@ -2,6 +2,7 @@
 
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.apps import AppsBackend, AppWindow
+from ghostcrawler.geometry import Area
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.window_size import Size
 from ghostcrawler.working_window import wait_until
@@ -16,7 +17,9 @@ has reached another monitor."""
 def give_size(size: Size | None, window: AppWindow, apps: AppsBackend, mouse: GuardedMouse) -> None:
     """Returns only once the window has the size, and raises ActionError otherwise.
 
-    Without a size it stays as it is. The window must not be minimised.
+    Without a size it stays as it is. The window must not be minimised. With a width and height it
+    is also moved as far as it takes for the whole of it to be seen, because no point can be
+    clicked in a part that is on no monitor.
     """
     if size is None:
         return
@@ -30,7 +33,13 @@ def give_size(size: Size | None, window: AppWindow, apps: AppsBackend, mouse: Gu
             size.height,
         )
 
-    if has_it():
+    def wanted_place() -> Area:
+        assert size is not None and size != "maximised"
+        now = apps.visible_area(window)
+        place = Area(now.left, now.top, now.left + size.width, now.top + size.height)
+        return place.moved_into(apps.room(window))
+
+    if has_it() and (size == "maximised" or apps.visible_area(window) == wanted_place()):
         return
     for _ in range(TRIES):
         if size == "maximised":
@@ -40,7 +49,7 @@ def give_size(size: Size | None, window: AppWindow, apps: AppsBackend, mouse: Gu
                 apps.restore(window)
                 if not wait_until(lambda: not apps.is_maximised(window), SIZE_TIMEOUT_S, mouse):
                     continue
-            apps.resize(window, size.width, size.height)
+            apps.place(window, wanted_place())
         if wait_until(has_it, SIZE_TIMEOUT_S, mouse):
             return
     area = apps.visible_area(window)

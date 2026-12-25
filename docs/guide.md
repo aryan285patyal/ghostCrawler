@@ -176,7 +176,7 @@ These fields can be left out:
 
 | Field | For | Meaning |
 |---|---|---|
-| `size` | `open`, `switch` | `maximised`, or a `width` and `height` in physical pixels, measured as you see the window. Without it, the window stays as it is |
+| `size` | `open`, `switch` | `maximised`, or a `width` and `height` in physical pixels, measured as you see the window. It is moved if a part of it would be off the screen. Without it, the window stays as it is |
 | `title` | `switch` | part of the title, to choose between several windows |
 | `profile` | `open` | for Chrome and Edge: a profile, by the name that the browser shows |
 | `with` | `open` | one thing to open in the App: an `http` or `https` address, or the full path of a file |

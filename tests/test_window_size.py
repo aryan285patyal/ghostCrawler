@@ -73,6 +73,39 @@ def test_the_window_gets_a_width_and_height_and_keeps_its_corner(
     assert window.area == Area(-500, 40, 780, 840)
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # Cut off at the bottom, at the right, and at the left and top.
+        (Area(100, 700, 900, 1000), Area(100, 240, 1380, 1040)),
+        (Area(1500, 40, 2300, 640), Area(640, 40, 1920, 840)),
+        (Area(-100, -60, 700, 540), Area(0, 0, 1280, 800)),
+        # It has the size already.
+        (Area(-600, 700, 680, 1500), Area(0, 240, 1280, 1040)),
+    ],
+)
+def test_the_whole_window_can_be_seen_once_it_has_its_size(
+    desk: Desk, before: Area, after: Area
+) -> None:
+    desk.apps.monitor_room = Area(0, 0, 1920, 1040)
+    desk.notes.area = before
+
+    [result] = desk.run(SwitchAction(app="Notes", size=WindowSize(width=1280, height=800)))
+
+    assert result.error is None
+    assert desk.notes.area == after
+
+
+def test_a_size_larger_than_the_monitor_keeps_the_title_bar_on_it(desk: Desk) -> None:
+    desk.apps.monitor_room = Area(0, 40, 1920, 1080)
+    desk.notes.area = Area(300, 300, 900, 900)
+
+    [result] = desk.run(SwitchAction(app="Notes", size=WindowSize(width=2500, height=1400)))
+
+    assert result.error is None
+    assert desk.notes.area == Area(0, 40, 2500, 1440)
+
+
 def test_a_minimised_window_that_was_maximised_gets_the_size_too(desk: Desk) -> None:
     desk.notes.minimised = desk.notes.maximised = True
 

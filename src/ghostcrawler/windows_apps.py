@@ -16,6 +16,7 @@ from typing import NamedTuple
 from uuid import UUID
 
 from ghostcrawler.apps import App, AppWindow
+from ghostcrawler.windows_closing import ask_to_close, is_blocked
 from ghostcrawler.windows_list import is_there, ordinary_windows, title_of
 from ghostcrawler.windows_of_apps import (
     PROPERTYKEY,
@@ -157,6 +158,12 @@ class WindowsAppsBackend:
 
     def bring_to_front(self, window: AppWindow) -> None:
         put_in_front(window.id)
+
+    def is_blocked(self, window: AppWindow) -> bool:
+        return is_blocked(window.id)
+
+    def ask_to_close(self, window: AppWindow) -> None:
+        ask_to_close(window.id)
 
 
 def location(app_id: str) -> str:

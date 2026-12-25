@@ -11,10 +11,10 @@ from ghostcrawler.actions import Action, ActionResult
 from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, StopCheck
 from ghostcrawler.geometry import Area, Point
+from ghostcrawler.gui.apps_check import AppsCheck
 from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.shared import Guard, RunEnd, Runner, WindowControl
 from ghostcrawler.keyboard import KeyboardBackend
-from ghostcrawler.list_check import check_list
 from ghostcrawler.perform import ActionError, check_targets, perform_all
 from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
@@ -24,7 +24,6 @@ from ghostcrawler.settings_file import (
     load_settings,
 )
 from ghostcrawler.stopping import MouseStopped
-from ghostcrawler.working_window import WorkingWindow
 
 STOP_ASKED_EVERY_S = 0.05
 
@@ -50,6 +49,9 @@ class ActionRunner(Runner):
         self._guard = guard
         self._window = window
         self._apps = apps
+        self._countdown_s = 0.0
+        self._apps_check = AppsCheck(apps)
+        self._apps_check.ended.connect(self._after_check)
         self._countdown = Countdown()
         self._countdown.ended.connect(self._after_countdown)
         self._current: _Run | None = None
@@ -64,20 +66,34 @@ class ActionRunner(Runner):
         run = _Run(list(actions), _StoppableMouse(self._mouse))
         self._guard.begin("a run", run.mouse.ask_to_stop)
         self._current = run
+        self._countdown_s = countdown_s
         self.started.emit()
         try:
             run.mouse.forget_escape()
             early_end = _refused_target(run.actions, run.mouse)
             if not early_end:
-                check_list(run.actions, WorkingWindow(self._apps))
-                run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
-                run.apps_settings = load_apps_settings()
-                self._window.minimise()
-                self._countdown.start(countdown_s, run.mouse.check)
+                self._apps_check.start(
+                    run.actions, run.mouse.check, run.mouse.ask_to_stop, self._window.dialog_parent
+                )
         except Exception as problem:
             early_end = _failure(problem)
         if early_end:
             self._end(early_end)
+
+    def _after_check(self, why: Exception | None) -> None:
+        run = self._current
+        assert run
+        try:
+            if why:
+                raise why
+            run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
+            run.apps_settings = load_apps_settings()
+            self._window.minimise()
+            self._countdown.start(self._countdown_s, run.mouse.check)
+        except MouseStopped as stop:
+            self._end(RunEnd("cancelled", str(stop)))
+        except Exception as problem:
+            self._end(_failure(problem))
 
     def _stop_at_once(self) -> None:
         """The GUI is ending. Python would wait for the worker, which must not go on with the

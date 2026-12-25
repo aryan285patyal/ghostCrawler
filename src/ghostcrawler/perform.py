@@ -26,7 +26,13 @@ from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import Finder, look_for, target_finder
 from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.press_check import check_press
-from ghostcrawler.settings import CHARACTERS_PER_WORD, Button, KeyboardSettings, MouseSettings
+from ghostcrawler.settings import (
+    CHARACTERS_PER_WORD,
+    AppsSettings,
+    Button,
+    KeyboardSettings,
+    MouseSettings,
+)
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
 from ghostcrawler.window_point import desktop_action
 from ghostcrawler.working_window import WorkingWindow
@@ -44,6 +50,7 @@ def perform(
     keyboard_settings: KeyboardSettings = KeyboardSettings(),
     finder: Finder | None = None,
     apps: AppsBackend | None = None,
+    apps_settings: AppsSettings = AppsSettings(),
 ) -> ActionResult:
     """Carry out an Action, on the real mouse, keyboard and Apps unless given others.
 
@@ -59,7 +66,7 @@ def perform(
     except OSError as failure:
         took_s = time.perf_counter() - began
         return ActionResult(ok=False, start=None, end=None, duration_s=took_s, error=str(failure))
-    working = WorkingWindow(apps)
+    working = WorkingWindow(apps, apps_settings)
     return perform_guarded(
         action, guarded, settings, keyboard, keyboard_settings, finder, working
     )
@@ -83,7 +90,7 @@ def perform_guarded(
     waited_s = looked_s = 0.0
     typed = 0
     start = end = None
-    error = None
+    error = note = None
     try:
         mouse.check()
         mouse.start_action()
@@ -122,7 +129,7 @@ def perform_guarded(
             for typed in _type_out(action.text, keyboard_settings, keyboard, mouse, working):
                 pass
         elif isinstance(action, AppAction):
-            carry_out_app_action(action, working, mouse)
+            note = carry_out_app_action(action, working, mouse)
         else:
             _carry_out(action, start, mouse, settings, working)
         mouse.check()
@@ -141,6 +148,7 @@ def perform_guarded(
         looked_s=looked_s,
         typed_characters=typed,
         error=error,
+        note=note,
     )
 
 
@@ -159,6 +167,7 @@ def perform_all(
     keyboard_settings: KeyboardSettings = KeyboardSettings(),
     finder: Finder | None = None,
     apps: AppsBackend | None = None,
+    apps_settings: AppsSettings = AppsSettings(),
 ) -> Iterator[ActionResult]:
     """Carry out Actions in order, giving each result as it comes and stopping at a failure.
 
@@ -166,14 +175,14 @@ def perform_all(
     Every target and App and the order are checked first, so that a target on no monitor, an App
     that is unknown, or a Close in an impossible place cannot leave the Actions half done: it
     raises ActionError before anything moves.
-    Raises OSError without a mouse. The window of a Switch is the one that the Actions after it
-    are carried out in, and is brought to the front again before each.
+    Raises OSError without a mouse. The window of an Open or Switch is the one that the Actions
+    after it are carried out in, and is brought to the front again before each.
     Raises MouseStopped if the user presses Esc, or moves the mouse by hand once it has been
     used. That counts between Actions too.
     """
     guarded = GuardedMouse(mouse or real_mouse())
     check_targets(actions, guarded)
-    working = WorkingWindow(apps)
+    working = WorkingWindow(apps, apps_settings)
     check_list(actions, working)
     for action in actions:
         result = perform_guarded(

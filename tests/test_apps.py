@@ -79,10 +79,29 @@ def test_several_apps_with_the_name_are_listed_so_they_can_be_told_apart() -> No
         find_app("Notes", apps)
 
     assert str(refused.value) == (
-        'Several Apps are called "Notes":\n'
+        'Several Apps are called "Notes". Give the location of one instead of the name:\n'
         "notes: C:\\Blue\\notes.exe\n"
         "Notes: C:\\Red\\notes.exe"
     )
+
+
+def test_the_location_is_offered_if_it_tells_even_one_app_apart() -> None:
+    apps = [App("Notes", id=str(n), location=place) for n, place in enumerate("AAB")]
+
+    with pytest.raises(AppNameError, match="Give the location of one instead of the name"):
+        find_app("Notes", apps)
+
+
+def test_apps_that_share_a_location_are_not_said_to_be_told_apart_by_it() -> None:
+    apps = [
+        App("Mail", id="1", location="https://example.com"),
+        App("Calendar", id="2", location="https://example.com"),
+    ]
+
+    with pytest.raises(AppNameError) as refused:
+        find_app("https://example.com", apps)
+
+    assert str(refused.value).startswith('Several Apps are called "https://example.com":\n')
 
 
 @pytest.mark.parametrize(

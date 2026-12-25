@@ -8,6 +8,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    OpenAction,
     SwitchAction,
     TypeAction,
     point_in_window,
@@ -19,7 +20,7 @@ from ghostcrawler.working_window import WorkingWindow
 def check_window_points(actions: Sequence[Action]) -> None:
     """Raise RefusedAction if a point is measured from a window and there cannot be one."""
     for number, action in enumerate(actions, start=1):
-        if isinstance(action, SwitchAction):
+        if isinstance(action, OpenAction | SwitchAction):
             return  # A window that is closed later is for `check_order` to notice.
         if point_in_window(action):
             raise RefusedAction(number, "from: No Open or Switch comes before it")

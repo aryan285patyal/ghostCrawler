@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.app_names import AppNameError, find_app
 from ghostcrawler.apps import App, AppsBackend, AppWindow, real_apps
+from ghostcrawler.settings import AppsSettings
 from ghostcrawler.stopping import GuardedMouse
 
 FRONT_TIMEOUT_S = 0.7
@@ -17,8 +18,11 @@ POLL_S = 0.01
 class WorkingWindow:
     """Which window the Actions of one run are meant for. There is none at first."""
 
-    def __init__(self, apps: AppsBackend | None = None) -> None:
+    def __init__(
+        self, apps: AppsBackend | None = None, settings: AppsSettings = AppsSettings()
+    ) -> None:
         self._apps = apps
+        self.settings = settings
         self._known: Sequence[App] | None = None
         self.window: AppWindow | None = None
         """Set by an Open or Switch, and None again after a Close."""

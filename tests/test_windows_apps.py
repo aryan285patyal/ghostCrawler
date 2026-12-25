@@ -12,15 +12,17 @@ import json
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from ctypes import wintypes
 
 from ghostcrawler.apps import App, AppWindow, AtPoint, real_apps
 from ghostcrawler.backend import real_mouse
-from ghostcrawler import windows_of_apps
+from ghostcrawler import windows_of_apps, windows_opening
 from ghostcrawler.windows import INPUT, INPUT_MOUSE
 from ghostcrawler.geometry import Point
-from ghostcrawler.windows_apps import location
+from ghostcrawler.windows_apps import _com, location
 from ghostcrawler.windows_at_point import covered, name_of
 from ghostcrawler.windows_of_apps import WindowIds, belongs, put_in_front
+from ghostcrawler.windows_opening import SHELLEXECUTEINFOW, StartMenuItem, is_responding
 
 START_MENU = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json @(Get-StartApps)"
 
@@ -98,18 +100,15 @@ def test_the_windows_that_are_open_can_be_looked_at() -> None:
 
     # None is changed, and no title is shown if this fails.
     front = apps.front_window()
-    answers = (
-        [apps.is_minimised(front), apps.has_more_rights(front), apps.is_blocked(front)]
-        if front
-        else []
-    )
+    asked = [apps.is_minimised, apps.has_more_rights, apps.is_blocked, apps.is_responding]
+    answers = [ask(front) for ask in asked] if front else []
     assert all(isinstance(each, bool) for each in answers)
     if front and not apps.is_minimised(front):
         area = apps.visible_area(front)
         assert area.width > 0 and area.height > 0
     gone = AppWindow(id=0, title="None")
     assert not apps.is_showing(gone) and apps.has_more_rights(gone)
-    assert not apps.is_minimised(gone)
+    assert not apps.is_minimised(gone) and not apps.is_responding(gone)
     with pytest.raises(OSError, match="does not say where"):
         apps.visible_area(gone)
     apps.windows(apps.apps()[0])
@@ -151,6 +150,76 @@ def test_a_refusal_is_answered_once_with_an_input_that_does_nothing(
     put_in_front(1)
 
     assert windows.asked == asked
+
+
+def test_every_app_can_be_found_to_open_it() -> None:
+    apps = real_apps().apps()
+
+    missing = 0
+    with _com():
+        for app in apps:
+            try:
+                StartMenuItem(app.id).free()  # Without starting it.
+            except OSError:
+                missing += 1
+
+    assert missing == 0
+
+
+class NotStarting:
+    """Stands in for shell32. It finds the items, but notes what is to be started instead."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[object, ...]] = []
+        self.SHParseDisplayName = windows_opening.shell32.SHParseDisplayName
+
+    def ShellExecuteExW(self, asked: "ctypes._Pointer[SHELLEXECUTEINFOW]") -> int:
+        info = ctypes.cast(asked, ctypes.POINTER(SHELLEXECUTEINFOW)).contents
+        assert info.lpIDList and info.cbSize == ctypes.sizeof(SHELLEXECUTEINFOW)
+        self.asked.append((info.lpVerb, info.lpFile, info.lpParameters))
+        ctypes.set_last_error(1223)  # The user said no.
+        return 0
+
+
+def test_only_an_item_of_the_start_menu_is_ever_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    shell = NotStarting()
+    monkeypatch.setattr(windows_opening, "shell32", shell)
+    apps = real_apps()
+
+    with pytest.raises(OSError):
+        apps.open_app(App("None", id="GhostCrawler.Test.None", location="None"))
+    assert shell.asked == []
+
+    with pytest.raises(OSError) as refused:
+        apps.open_app(apps.apps()[0])
+    assert refused.value.winerror == 1223
+    assert shell.asked == [(None, None, None)]
+
+
+def test_a_window_that_is_busy_does_not_respond() -> None:
+    user32 = ctypes.WinDLL("user32")
+    user32.CreateWindowExW.argtypes = [
+        wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+        *[ctypes.c_int] * 4,
+        wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p,
+    ]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    only_for_messages = wintypes.HWND(-3)  # So it is on no screen, and in no list of windows.
+    window = user32.CreateWindowExW(
+        0, "Static", "", 0, 0, 0, 0, 0, only_for_messages, None, None, None
+    )
+    assert window
+    try:
+        with ThreadPoolExecutor() as threads:
+            assert not threads.submit(is_responding, window).result()  # While this one waits.
+            answer = threads.submit(is_responding, window)
+            message = wintypes.MSG()
+            while not answer.done():
+                user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)
+            assert answer.result()
+    finally:
+        user32.DestroyWindow(window)
 
 
 def test_what_is_at_every_part_of_the_screen_can_be_asked() -> None:

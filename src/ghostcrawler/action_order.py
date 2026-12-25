@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from ghostcrawler.action_error import RefusedAction
 from ghostcrawler.actions import Action, CloseAction
 
-GIVES_A_WINDOW = ("switch",)
-"""The types of Action after which there is a Working window. #83 adds "open"."""
+GIVES_A_WINDOW = ("open", "switch")
+"""The types of Action after which there is a Working window."""
 NOTHING_TO_CLOSE = "There is no window to close. An Open or Switch must come first"
 
 

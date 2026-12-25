@@ -50,6 +50,18 @@ class AppsBackend(Protocol):
         """Every App in the Start menu, in no particular order. Windows can take a second."""
         ...
 
+    def open_app(self, app: App) -> None:
+        """Ask for it to be started, in a new window if it allows several.
+
+        The window comes later. This can take as long as Windows is busy, or asks the user
+        something, and is called in a thread of its own.
+        """
+        ...
+
+    def is_responding(self, window: AppWindow) -> bool:
+        """Whether it takes input now. One that is busy, or has gone, does not."""
+        ...
+
     def windows(self, app: App) -> Sequence[AppWindow]:
         """The App's ordinary windows, also minimised ones, from the front to the back."""
         ...
@@ -113,6 +125,8 @@ class FakeWindow:
     """False if Windows says yes, but it never comes."""
     comes_after: int = 0
     """How often it can be asked what is in front before it has come."""
+    responds_after: int | None = 0
+    """How often it can be asked before it responds. None if it never does."""
     closes_after: int = 0
     """How often it can be asked whether it is showing before it has closed."""
     asks_before_closing: bool = False
@@ -130,6 +144,14 @@ class FakeAppsBackend:
 
     def __init__(self, apps: Sequence[App] = (), windows: Sequence[FakeWindow] = ()) -> None:
         self._apps = apps
+        self.opens: FakeWindow | None = None
+        """The next window that comes when an App is opened. A plain one if None."""
+        self.opens_after: int | None = 0
+        """How often an App can be asked for its windows before a new one is there. None if it
+        never comes."""
+        self.one_window: Sequence[App] = ()
+        """The Apps that bring the window they have to the front instead of opening another."""
+        self._opening: FakeWindow | None = None
         self.open: list[FakeWindow] = list(windows)
         """From the front to the back. Add one to have it open during a run."""
         self.front: FakeWindow | None = self.open[0] if self.open else None
@@ -141,7 +163,31 @@ class FakeAppsBackend:
     def apps(self) -> Sequence[App]:
         return self._apps
 
+    def open_app(self, app: App) -> None:
+        for window in self.open:
+            if app in self.one_window and window.app == app and window.showing:
+                window.minimised = False
+                self.front = window
+                return
+        self._opening = self.opens or FakeWindow(app, app.name)
+        self.opens = None
+
+    def is_responding(self, window: AppWindow) -> bool:
+        asked = self._at(window)
+        if asked.responds_after:
+            asked.responds_after -= 1
+            return False
+        return asked.responds_after == 0 and asked.showing
+
     def windows(self, app: App) -> Sequence[AppWindow]:
+        if self._opening and self._opening.app == app and self.opens_after is not None:
+            if self.opens_after:
+                self.opens_after -= 1
+            else:
+                self.open.insert(0, self._opening)
+                if self._opening.comes_to_front and not self._opening.comes_after:
+                    self.front = self._opening
+                self._opening = None
         return [
             self._seen(each)
             for each in self.open

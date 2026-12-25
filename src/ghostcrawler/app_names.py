@@ -36,7 +36,11 @@ def find_app(name: str, known: Sequence[App]) -> App:
         return found[0]
     if found:
         places = sorted((f"{app.name}: {app.location}" for app in found), key=str.casefold)
-        raise AppNameError("\n".join([f'Several Apps are called "{name}":', *places]))
+        problem = f'Several Apps are called "{name}"'
+        locations = [app.location.casefold() for app in found]
+        if any(locations.count(each) == 1 for each in locations):
+            problem += ". Give the location of one instead of the name"
+        raise AppNameError("\n".join([f"{problem}:", *places]))
     unknown = f'There is no App called "{name}".'
     if similar := _similar_names(name, known):
         raise AppNameError("\n".join([f"{unknown} Similar names:", *similar]))

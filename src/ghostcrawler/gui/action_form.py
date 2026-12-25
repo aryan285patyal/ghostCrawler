@@ -26,8 +26,13 @@ from PySide6.QtWidgets import (
 from ghostcrawler import actions
 from ghostcrawler.figures import FIGURE_CHOICES
 from ghostcrawler.gui.shared import ListedAction, PointPicker
-from ghostcrawler.settings import Button, FigureName, KeyboardSettings, MouseSettings
-from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
+from ghostcrawler.settings import AppsSettings, Button, FigureName, KeyboardSettings, MouseSettings
+from ghostcrawler.settings_file import (
+    SettingsFileError,
+    load_apps_settings,
+    load_keyboard_settings,
+    load_settings,
+)
 from ghostcrawler.validation import plain_message
 
 POINT = ("x", "y")
@@ -86,9 +91,10 @@ class ActionForm(QWidget):
         super().__init__()
         self._point_picker = point_picker
         self._item: ListedAction | None = None
-        self._settings: tuple[MouseSettings, KeyboardSettings] | None = (
+        self._settings: tuple[MouseSettings, KeyboardSettings, AppsSettings] | None = (
             MouseSettings(),
             KeyboardSettings(),
+            AppsSettings(),
         )
         """The saved ones, read each time the form shows. None if they cannot be read."""
         self._mistakes: Sequence[_Mistake] = ()
@@ -131,7 +137,7 @@ class ActionForm(QWidget):
         super().showEvent(event)
         problem = ""
         try:
-            self._settings = load_settings(), load_keyboard_settings()
+            self._settings = load_settings(), load_keyboard_settings(), load_apps_settings()
         except SettingsFileError as failure:
             self._settings = None
             problem = str(failure)
@@ -316,6 +322,8 @@ class ActionForm(QWidget):
                 grey = _shown(default)
             elif any(name in section.model_fields for section in followed):
                 grey = self._saved(name, followed)
+            elif model is actions.OpenAction and name == "timeout_s":
+                grey = self._saved("open_timeout_s", [AppsSettings])
             else:
                 grey = "Not set"
             control.setPlaceholderText(grey)

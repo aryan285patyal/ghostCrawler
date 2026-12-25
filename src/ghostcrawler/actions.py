@@ -15,6 +15,7 @@ from ghostcrawler.settings import (
     JitterStd,
     KeyboardSettings,
     MouseSettings,
+    OpenTimeout,
     Seconds,
     Speed,
     WordsPerMinute,
@@ -203,6 +204,19 @@ class AppAction(_AnyAction):
         return None
 
 
+class OpenAction(AppAction):
+    """Start an App in a new window, wait until it can be used, and make it the Working window.
+
+    An App that allows only one window gives that one, and the result has a note that says so.
+    """
+
+    type: Literal["open"] = "open"
+    app: Annotated[str, Field(min_length=1)]
+    """An App's name in the Start menu, or its location if several have that name."""
+    timeout_s: OpenTimeout | None = None
+    """How long to wait for the window. None uses the setting open_timeout_s."""
+
+
 class SwitchAction(AppAction):
     """Make a window that is already there the Working window, and bring it to the front."""
 
@@ -224,6 +238,7 @@ Action = Annotated[
     | ClickAction
     | HoldAction
     | TypeAction
+    | OpenAction
     | SwitchAction
     | CloseAction,
     Field(discriminator="type"),
@@ -263,3 +278,5 @@ class ActionResult(BaseModel):
     typed_characters: int = 0
     """How many characters were typed. Never which, because they may be a password."""
     error: str | None = None
+    note: str | None = None
+    """Something the user should know although it went well."""

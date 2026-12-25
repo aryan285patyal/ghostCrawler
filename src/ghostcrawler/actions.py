@@ -27,6 +27,9 @@ _AS_WRITTEN = ConfigDict(
     frozen=True,
     strict=True,
     hide_input_in_errors=True,  # It may be a password that is to be typed.
+    # A field that Python has no room for the name of has an alias, which is used everywhere else.
+    validate_by_name=True,
+    serialize_by_alias=True,
 )
 
 
@@ -72,6 +75,9 @@ def _something(description: str) -> str:
 Description = Annotated[str, AfterValidator(_something)]
 """What to find on the screen, such as "the Search button"."""
 MonitorNumber = Annotated[int, Field(ge=1)]
+MeasuredFrom = Annotated[Literal["window"] | None, Field(alias="from")]
+"""What x and y count from: the top-left corner of the Working window, or of the primary monitor
+if None. It is called from everywhere but in Python, where that is a reserved word."""
 
 
 def _check_place(action: "MoveAction | ClickAction") -> None:
@@ -83,6 +89,18 @@ def _check_place(action: "MoveAction | ClickAction") -> None:
             raise ValueError("x and y must be given together")
     elif action.x is not None or action.y is not None:
         raise ValueError("find takes the place of x and y")
+    if action.from_ is not None and action.x is None:
+        raise ValueError(
+            "from needs x and y"
+            if action.find is None
+            else "from is only for x and y, because find gives a place on the desktop"
+        )
+
+
+def _desktop_point(action: "MoveAction | ClickAction") -> Point | None:
+    if action.x is None or action.y is None or action.from_:
+        return None
+    return Point(action.x, action.y)
 
 
 class MoveAction(_MovingAction):
@@ -92,6 +110,7 @@ class MoveAction(_MovingAction):
     """
 
     type: Literal["move"] = "move"
+    from_: MeasuredFrom = None
     x: int | None = None
     y: int | None = None
     find: Description | None = None
@@ -109,8 +128,8 @@ class MoveAction(_MovingAction):
 
     @property
     def target(self) -> Point | None:
-        """None if it has yet to be found."""
-        return None if self.x is None or self.y is None else Point(self.x, self.y)
+        """None if it has yet to be found, or worked out from where the window is."""
+        return _desktop_point(self)
 
 
 class ClickAction(_MovingAction):
@@ -120,6 +139,7 @@ class ClickAction(_MovingAction):
     """
 
     type: Literal["click"] = "click"
+    from_: MeasuredFrom = None
     x: int | None = None
     y: int | None = None
     find: Description | None = None
@@ -135,8 +155,8 @@ class ClickAction(_MovingAction):
 
     @property
     def target(self) -> Point | None:
-        """None if it has yet to be found, or is where the pointer is."""
-        return None if self.x is None or self.y is None else Point(self.x, self.y)
+        """None if it has yet to be found or worked out, or is where the pointer is."""
+        return _desktop_point(self)
 
 
 class HoldAction(_AnyAction):
@@ -207,6 +227,14 @@ def to_find(action: Action) -> tuple[str, int | None] | None:
     if not isinstance(action, MoveAction | ClickAction) or action.find is None:
         return None
     return action.find, action.monitor
+
+
+def point_in_window(action: Action) -> Point | None:
+    """The point of an Action that measures it from the Working window, counted from there."""
+    if not isinstance(action, MoveAction | ClickAction) or not action.from_:
+        return None
+    assert action.x is not None and action.y is not None
+    return Point(action.x, action.y)
 
 
 class ActionResult(BaseModel):

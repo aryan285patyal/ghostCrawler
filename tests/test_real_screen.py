@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from ghostcrawler import Area, Screenshot, capture
+from ghostcrawler import Area, Point, Screenshot, ShownWindow, capture
 from ghostcrawler.cli import main
 from ghostcrawler.screen import real_screen
 
@@ -48,6 +48,30 @@ def test_a_known_window_is_at_the_same_pixels_in_the_image() -> None:
             assert _red_part(screenshot, Area(left, top, left + 90, top + 70)) == Area(
                 left + 30, top + 30, left + 60, top + 40
             )
+    finally:
+        tk.destroy()
+
+
+def test_the_front_window_is_listed_first_with_its_title_and_place() -> None:
+    import tkinter
+
+    screen = real_screen()
+    tk = tkinter.Tk()
+    try:
+        tk.title("GhostCrawler \N{GHOST}")
+        tk.overrideredirect(True)
+        tk.attributes("-topmost", True)
+        tk.geometry("90x70+100+120")
+        tk.update()
+
+        listed = screen.windows()
+        tk.withdraw()
+        tk.update()
+
+        window = ShownWindow("GhostCrawler \N{GHOST}", Area(100, 120, 190, 190))
+        assert window in listed
+        assert next(shown for shown in listed if Point(150, 150) in shown.area) == window
+        assert window not in screen.windows()
     finally:
         tk.destroy()
 

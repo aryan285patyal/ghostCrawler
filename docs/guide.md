@@ -247,6 +247,41 @@ x, y = 120, 45  # a pixel of screenshot.image
 perform(MoveAction(x=screenshot.area.left + x, y=screenshot.area.top + y))
 ```
 
+### Find things on the screen
+
+Describe what to find, and get its position in desktop pixels, as the mouse uses them. This needs a model on your PC, as set up in the next section. Nothing is moved or clicked:
+
+```powershell
+uv run ghostcrawler find "the Search button" "the Sign in link"
+uv run ghostcrawler find "the Search button" --monitor 2
+```
+
+It takes one screenshot and looks for everything in it. For each answer, the model is then asked two more questions about a close-up: is this the right thing, and is the position really on it? An answer it does not confirm counts as not found, so it is more likely to miss something than to point at the wrong thing. It can still be wrong.
+
+Things that were not found are named, with what the model said, and the exit code is then 1.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--monitor` | which monitor to look at | 1, the primary one |
+| `--image` | look in an image file instead. Positions are then in pixels of the image, unless `--monitor` says which whole monitor it shows | |
+| `--full-size` | send the model the whole image instead of half the size, which is slower | off |
+| `--no-check` | skip the two extra questions, which is faster but lets mistakes through | off |
+| `--json` | print everything, for programs: also the time, the window at each position and the model's own answer | off |
+
+The options for choosing the model are the same as in the next section, from `--model` to `--allow-remote`.
+
+From Python, `find` returns the same as validated data:
+
+```python
+from ghostcrawler import find
+
+result = find(["the Search button", "the Sign in link"])
+for sighting in result.sightings:
+    print(sighting.description, sighting.desktop_position)
+for missing in result.not_found:
+    print(missing.description, missing.reason)
+```
+
 ### Ask a model where something is
 
 An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
@@ -276,7 +311,7 @@ uv run ghostcrawler model ask "the Search button" --image screenshot.png
 
 This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
 
-On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a 2560 by 1440 screenshot, nearly all of it reading the image. On three monitors it found two of three test buttons each time, narrowly missed the third, and pointed somewhere for a button that wasn't there.
+On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole 2560 by 1440 screenshot, nearly all of it reading the image. `find` sends half the size and took about 12 seconds for each thing, with its two extra questions. On battery it was about three times slower.
 
 | Option | Meaning | Default |
 |---|---|---|

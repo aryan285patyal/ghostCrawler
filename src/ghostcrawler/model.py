@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 AnswerScale = Literal["0-1000", "pixels"]
 """What a model's numbers mean: 0 to 1000 across the image, or pixels of the image it was sent."""
 
-PROMPT = """Find this in the image: {description}
-Reply with only the position of its middle as JSON, like {"x": number, "y": number}, where {scale}.
+# Qwen models were trained to answer like this. Asked for JSON, qwen3.5:9b missed more.
+PROMPT = """Output the center point of {description} as [x, y], where {scale}. \
 If it is not in the image, reply only: not found"""
 
 
@@ -42,6 +42,7 @@ class NoPositionError(ModelError):
 
     def __init__(self, message: str, reply: str) -> None:
         super().__init__(f"{message}. It replied: {reply or '(nothing)'}")
+        self.reason = message
         self.reply = reply
 
 
@@ -135,8 +136,6 @@ def ask(
     Raises NoPositionError if its reply does not hold exactly one position, and ModelError if
     it did not reply at all.
     """
-    # Checked again, because model_copy does not, and it decides where the image may go.
-    settings = ModelSettings.model_validate(settings.model_dump())
     if not description.strip():
         raise ModelError("Describe what to find")
     scale = {
@@ -146,7 +145,7 @@ def ask(
     }[settings.answer_scale]
     # The description goes in last, so that nothing in it is replaced.
     prompt = settings.prompt.replace("{scale}", scale).replace("{description}", description)
-    reply = _send(image, prompt, settings)
+    reply = reply_to(image, prompt, settings)
     positions = positions_in(reply)
     if not positions:
         raise NoPositionError(f"The model gave no position for {description}", reply)
@@ -164,6 +163,12 @@ def ask(
         image_width=image.width,
         image_height=image.height,
     )
+
+
+def reply_to(image: "Image.Image", question: str, settings: ModelSettings) -> str:
+    """Everything the model says to a question about image. Raises ModelError if it says nothing."""
+    # Checked again, because model_copy does not, and it decides where the image may go.
+    return _send(image, question, ModelSettings.model_validate(settings.model_dump()))
 
 
 def _send(image: "Image.Image", prompt: str, settings: ModelSettings) -> str:

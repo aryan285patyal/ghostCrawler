@@ -51,12 +51,13 @@ flowchart LR
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
 | **Find things** | A vision model on your PC finds what you describe, and checks each answer. An Action file can click what it finds. It can still be wrong |
+| **Compare models** | See which vision model finds the most in screenshots you marked yourself |
 | **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
 
 ### Being built
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
-- **Vision:** turn found things into [clicks](https://github.com/aryan285patyal/ghostCrawler/issues/36), [compare models](https://github.com/aryan285patyal/ghostCrawler/issues/38), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
+- **Vision:** turn found things into [clicks](https://github.com/aryan285patyal/ghostCrawler/issues/36) and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
 
 ### Still to come
 

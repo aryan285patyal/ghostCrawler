@@ -11,6 +11,7 @@ from ghostcrawler.actions import (
 from ghostcrawler.app_names import list_apps
 from ghostcrawler.apps import App, AppsBackend, AppWindow, FakeAppsBackend, FakeWindow
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
+from ghostcrawler.compare import ModelReport, compare
 from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import FakeKeyboardBackend, KeyboardBackend, Window
@@ -33,6 +34,7 @@ from ghostcrawler.settings_file import (
     save_settings,
 )
 from ghostcrawler.stopping import MouseStopped
+from ghostcrawler.test_set import TestSetError
 
 __all__ = [
     "Action",
@@ -57,6 +59,7 @@ __all__ = [
     "KeyboardSettings",
     "ModelAnswer",
     "ModelError",
+    "ModelReport",
     "ModelSettings",
     "MouseBackend",
     "MouseSettings",
@@ -72,10 +75,12 @@ __all__ = [
     "ShownWindow",
     "Sighting",
     "SwitchAction",
+    "TestSetError",
     "TypeAction",
     "Window",
     "ask",
     "capture",
+    "compare",
     "find",
     "list_apps",
     "load_keyboard_settings",

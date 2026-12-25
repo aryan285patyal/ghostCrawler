@@ -50,6 +50,7 @@ from ghostcrawler.settings_file import (
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.validation import explain
+from ghostcrawler.window_size import Size, read_size
 from ghostcrawler.working_window import WorkingWindow
 
 SAVED_FIRST = "Settings that you have saved replace the defaults shown here."
@@ -99,13 +100,18 @@ def main(
     try:
         if args.section == "app" and args.command == "open":
             opening = OpenAction(
-                app=args.app, profile=args.profile, with_=args.with_, timeout_s=args.timeout
+                app=args.app,
+                profile=args.profile,
+                with_=args.with_,
+                size=args.size,
+                timeout_s=args.timeout,
             )
             return _perform(opening, mouse, apps=apps)
         if args.section == "app" and args.command == "close":
             return _close(SwitchAction(app=args.app, title=args.title), mouse, apps)
         if args.section == "app":
-            return _perform(SwitchAction(app=args.app, title=args.title), mouse, apps=apps)
+            switching = SwitchAction(app=args.app, title=args.title, size=args.size)
+            return _perform(switching, mouse, apps=apps)
         if args.section == "keyboard":
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
@@ -522,6 +528,7 @@ def _parser() -> argparse.ArgumentParser:
         help="how long to wait for the window before giving up "
         f"(default: {AppsSettings().open_timeout_s:g})",
     )
+    _add_size_option(opening)
     switching = app_commands.add_parser(
         "switch",
         help="bring a window that is already open to the front",
@@ -544,6 +551,7 @@ def _parser() -> argparse.ArgumentParser:
             metavar="TEXT",
             help="part of the window's title, to choose between several; capitals do not matter",
         )
+    _add_size_option(switching)
     settings = sections.add_parser(
         "settings", help="keep your own settings, so that they need not be typed each time"
     )
@@ -718,6 +726,23 @@ def _add_model_section(sections: "argparse._SubParsersAction[argparse.ArgumentPa
         "--json", action="store_true", help="print everything about the answer, for programs"
     )
     add_compare_commands(commands)
+
+
+def _size(text: str) -> Size:
+    try:
+        return read_size(text)
+    except ValueError as problem:
+        raise argparse.ArgumentTypeError(str(problem)) from None
+
+
+def _add_size_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--size",
+        type=_size,
+        metavar="SIZE",
+        help="maximised, or a width and height in physical pixels, such as 1280x800; without it "
+        "the window stays as it is",
+    )
 
 
 def _add_button_option(command: argparse.ArgumentParser) -> None:

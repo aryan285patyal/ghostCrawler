@@ -2,6 +2,7 @@
 
 from ghostcrawler.action_error import ActionError
 from ghostcrawler.actions import SwitchAction
+from ghostcrawler.sizing import give_size
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.working_window import WorkingWindow, bring_to_front
 
@@ -23,4 +24,5 @@ def switch(action: SwitchAction, working: WorkingWindow, mouse: GuardedMouse) ->
         titles = (window.title or "(no title)" for window in fitting or windows)
         raise ActionError("\n".join([problem, *titles]))
     bring_to_front(fitting[0], working.apps, mouse)
+    give_size(action.size, fitting[0], working.apps, mouse)
     working.window = fitting[0]

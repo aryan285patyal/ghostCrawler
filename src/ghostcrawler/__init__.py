@@ -38,6 +38,7 @@ from ghostcrawler.settings_file import (
 )
 from ghostcrawler.stopping import MouseStopped
 from ghostcrawler.test_set import TestSetError
+from ghostcrawler.window_size import WindowSize
 
 __all__ = [
     "Action",
@@ -86,6 +87,7 @@ __all__ = [
     "TestSetError",
     "TypeAction",
     "Window",
+    "WindowSize",
     "ask",
     "capture",
     "compare",

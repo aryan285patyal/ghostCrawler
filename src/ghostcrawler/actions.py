@@ -21,6 +21,7 @@ from ghostcrawler.settings import (
     Speed,
     WordsPerMinute,
 )
+from ghostcrawler.window_size import Size
 
 
 # Strict, so that a value of the wrong type is a mistake and not a guess: true is not 1.
@@ -225,6 +226,8 @@ class OpenAction(AppAction):
     profile: Annotated[str, Field(min_length=1)] | None = None
     """For Chrome and Edge: a profile, by the name that the browser shows."""
     with_: OpenedWith = None
+    size: Size | None = None
+    """The word maximised, or a WindowSize. None leaves the window as it is."""
     timeout_s: OpenTimeout | None = None
     """How long to wait for the window. None uses the setting open_timeout_s."""
 
@@ -237,6 +240,8 @@ class SwitchAction(AppAction):
     """An App's name in the Start menu, or its location if several have that name."""
     title: Annotated[str, Field(min_length=1)] | None = None
     """Any part of the window's title, to choose between several. Capitals do not matter."""
+    size: Size | None = None
+    """The word maximised, or a WindowSize. None leaves the window as it is."""
 
 
 class CloseAction(AppAction):

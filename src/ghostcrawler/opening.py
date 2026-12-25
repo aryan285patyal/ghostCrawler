@@ -9,6 +9,7 @@ from ghostcrawler.actions import OpenAction
 from ghostcrawler.apps import App, AppsBackend, AppWindow
 from ghostcrawler.browser_profiles import find_profile
 from ghostcrawler.open_with import Hidden, as_given, require_file
+from ghostcrawler.sizing import give_size
 from ghostcrawler.stopping import GuardedMouse
 from ghostcrawler.working_window import WorkingWindow, bring_to_front
 
@@ -29,6 +30,7 @@ def open_app(action: OpenAction, working: WorkingWindow, mouse: GuardedMouse) ->
     app = working.find_app(action.app)
     limit_s = working.settings.open_timeout_s if action.timeout_s is None else action.timeout_s
     window, note = _wait_for_window(app, limit_s, working.apps, mouse, _starter(action, app, working))
+    give_size(action.size, window, working.apps, mouse)
     working.window = window
     return note
 

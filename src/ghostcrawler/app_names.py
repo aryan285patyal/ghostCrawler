@@ -1,4 +1,4 @@
-"""Which Apps a name or a part of one means."""
+"""Which Apps a name, a part of one or a location means."""
 
 from collections.abc import Sequence
 from difflib import get_close_matches
@@ -26,9 +26,12 @@ def list_apps(search: str = "", apps: AppsBackend | None = None) -> Sequence[App
 def find_app(name: str, known: Sequence[App]) -> App:
     """The one of the known Apps with exactly this name, though capitals do not matter.
 
+    It can also be an App's location, as the message about several Apps shows it.
     Raises AppNameError if none has it, or several do.
     """
-    found = [app for app in known if app.name.casefold() == name.casefold()]
+    found = [app for app in known if app.name.casefold() == name.casefold()] or [
+        app for app in known if app.location.casefold() == name.casefold()
+    ]
     if len(found) == 1:
         return found[0]
     if found:

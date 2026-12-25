@@ -12,6 +12,7 @@ from ghostcrawler import (
     ActionResult,
     Area,
     ClickAction,
+    FakeAppsBackend,
     FakeKeyboardBackend,
     FakeMouseBackend,
     HoldAction,
@@ -73,7 +74,7 @@ class Run:
         self.window = QWidget()
         self.window.show()
         self.control = WatchedControl(self.window)
-        self.runner = ActionRunner(mouse, keyboard, guard, self.control)
+        self.runner = ActionRunner(mouse, keyboard, guard, self.control, FakeAppsBackend())
         self.reports: list[str | tuple[int, ActionResult] | RunEnd] = []
         self.calls_by_result: list[int] = []
         """How many inputs there had been when each result came."""
@@ -517,7 +518,7 @@ def test_closing_the_gui_during_a_hold_stops_it_and_then_closes(
     guard = Guard()
     window = MainWindow(guard)
     window.show()
-    runner = ActionRunner(mouse, keyboard, guard, WindowControl(window))
+    runner = ActionRunner(mouse, keyboard, guard, WindowControl(window), FakeAppsBackend())
     ends: list[RunEnd] = []
     runner.ended.connect(ends.append)
 

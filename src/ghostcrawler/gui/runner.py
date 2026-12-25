@@ -6,16 +6,20 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QCoreApplication, Qt, Signal
 
+from ghostcrawler.action_error import RefusedAction
 from ghostcrawler.actions import Action, ActionResult
+from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, StopCheck
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.shared import Guard, RunEnd, Runner, WindowControl
 from ghostcrawler.keyboard import KeyboardBackend
+from ghostcrawler.list_check import check_list
 from ghostcrawler.perform import ActionError, check_targets, perform_all
 from ghostcrawler.settings import Button, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import SettingsFileError, load_keyboard_settings, load_settings
 from ghostcrawler.stopping import MouseStopped
+from ghostcrawler.working_window import WorkingWindow
 
 STOP_ASKED_EVERY_S = 0.05
 
@@ -33,12 +37,14 @@ class ActionRunner(Runner):
         keyboard: KeyboardBackend,
         guard: Guard,
         window: WindowControl,
+        apps: AppsBackend,
     ) -> None:
         super().__init__()
         self._mouse = mouse
         self._keyboard = keyboard
         self._guard = guard
         self._window = window
+        self._apps = apps
         self._countdown = Countdown()
         self._countdown.ended.connect(self._after_countdown)
         self._current: _Run | None = None
@@ -58,6 +64,7 @@ class ActionRunner(Runner):
             run.mouse.forget_escape()
             early_end = _refused_target(run.actions, run.mouse)
             if not early_end:
+                check_list(run.actions, WorkingWindow(self._apps))
                 run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
                 self._window.minimise()
                 self._countdown.start(countdown_s, run.mouse.check)
@@ -98,7 +105,12 @@ class ActionRunner(Runner):
             if refused := _refused_target(run.actions, run.mouse):
                 return refused
             results = perform_all(
-                run.actions, run.mouse, run.settings, self._keyboard, run.keyboard_settings
+                run.actions,
+                run.mouse,
+                run.settings,
+                self._keyboard,
+                run.keyboard_settings,
+                self._apps,
             )
             for number, result in enumerate(results, start=1):
                 self._hand_over(number, result, run.mouse)
@@ -222,6 +234,8 @@ def _refused_target(actions: Sequence[Action], mouse: MouseBackend) -> RunEnd | 
 
 def _failure(problem: Exception, number: int | None = None) -> RunEnd:
     """number is the Action that was going on, if any."""
+    if isinstance(problem, RefusedAction):
+        return RunEnd("failed", problem.reason, problem.number)
     if isinstance(problem, (ActionError, OSError, SettingsFileError)):
         # Inside an Action these come in its result, so no Action is to blame for this one.
         return RunEnd("failed", _words(problem) or type(problem).__name__)

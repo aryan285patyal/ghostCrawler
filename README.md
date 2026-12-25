@@ -41,7 +41,7 @@ flowchart LR
 
 ### Works now
 
-| | |
+| Feature | What it does |
 |---|---|
 | **Move** | To any pixel on any monitor, over a time you choose, along a slightly curved and uneven path |
 | **Click and hold** | Left or right, in place, at a point, or held down for a whole Move to drag |
@@ -171,7 +171,7 @@ result = perform(MoveAction(x=800, y=400, duration_s=1.5))
 
 ## Learn more
 
-| | |
+| Page | What is in it |
 |---|---|
 | [Guide](docs/guide.md) | Every command, option and setting |
 | [Vocabulary](CONTEXT.md) | What Action, Move, Sighting, Procedure and the rest mean here |

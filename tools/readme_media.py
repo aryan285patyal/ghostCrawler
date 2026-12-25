@@ -47,12 +47,13 @@ def save_gif(name: str, frames: list[Image.Image], times_ms: list[int]) -> None:
     sheet = Image.new("RGB", (width, height * len(some)))
     for number, each in enumerate(some):
         sheet.paste(each, (0, height * number))
-    palette = sheet.quantize(240, dither=Image.Dither.NONE)
+    common = sheet.quantize(240, dither=Image.Dither.NONE)
     # Small spots of colour would otherwise be averaged away.
-    colours = (palette.getpalette() or [])[: 240 * 3]
+    colours = (common.getpalette() or [])[: 240 * 3]
     colours += [0] * (240 * 3 - len(colours))
     for colour in ("#c62828", "#18794e", "#1f5fd0", "#b9cbef", TRAIL, GREEN):
         colours += ImageColor.getrgb(colour)[:3]
+    palette = Image.new("P", (1, 1))  # A new one: the other still matches its old colours.
     palette.putpalette(colours)
     flat = [each.quantize(palette=palette, dither=Image.Dither.NONE) for each in frames]
     flat[0].save(
@@ -353,11 +354,12 @@ def vision() -> None:
         words = f"{'Hit' if answer['hit'] else 'Miss'}: \u201c{answer['description']}\u201d"
         wide = draw.textlength(words, font(21, True)) + 28
         left = min(max(x - 30, 60), image.width - wide - 14)
-        top = y + 48 if y < image.height / 2 else y - 118
-        draw.line([(x, y), (x, top + 20)], colour, 4)
+        top = 290 if y < image.height / 2 else y - 118
+        draw.line([(x, y + (15 if top > y else -15)), (x, top + 20)], colour, 4)
         draw.rounded_rectangle([left, top, left + wide, top + 42], 9, colour)
         draw.text((left + 14, top + 20), words, "white", font(21, True), "lm")
-        draw.circle((x, y), 13, colour, "white", 4)
+        draw.circle((x, y), 15, None, colour, 4)
+        draw.circle((x, y), 3, colour)
     image.save(ASSETS / "vision.png", optimize=True)
 
 

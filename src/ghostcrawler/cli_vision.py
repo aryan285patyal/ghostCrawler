@@ -9,7 +9,7 @@ from typing import get_args
 
 from pydantic import ValidationError
 
-from ghostcrawler.find import FindError, Finding, FindSettings, find
+from ghostcrawler.find import FindError, FindResult, FindSettings, find
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
 from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.validation import explain
@@ -128,20 +128,24 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
     return 1 if finding.not_found else 0
 
 
-def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> Finding:
+def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> FindResult:
     if args.image is None:
         return find(args.descriptions, monitor=args.monitor, settings=settings, screen=screen)
     from PIL import Image  # Loaded only when needed, because it is slow.
 
-    with Image.open(args.image) as image:
-        return find(
-            args.descriptions,
-            monitor=args.monitor,
-            image=image,
-            taken_at=datetime.fromtimestamp(args.image.stat().st_mtime, UTC),
-            settings=settings,
-            screen=screen,
-        )
+    try:
+        with Image.open(args.image) as file:
+            image = file.convert("RGB")
+    except (SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as broken:
+        raise FindError(f"Could not read the image {args.image}: {broken}") from broken
+    return find(
+        args.descriptions,
+        monitor=args.monitor,
+        image=image,
+        taken_at=datetime.fromtimestamp(args.image.stat().st_mtime, UTC),
+        settings=settings,
+        screen=screen,
+    )
 
 
 def _fail(message: str) -> int:

@@ -60,8 +60,9 @@ def positions_in(reply: str) -> list[Position]:
 
 
 def says_yes(reply: str) -> bool:
-    """Whether the reply to a yes/no question starts with yes. Anything unclear is a no."""
-    return re.match(r"\W*yes\b", _after_thinking(reply), re.IGNORECASE) is not None
+    """Whether the reply to a yes/no question is a clear yes. Anything else is a no."""
+    words = re.findall(r"\w+", _after_thinking(reply).lower())
+    return words[:1] == ["yes"] and not {"no", "not"} & set(words)
 
 
 def _after_thinking(reply: str) -> str:

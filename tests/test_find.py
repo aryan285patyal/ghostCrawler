@@ -15,7 +15,7 @@ from ghostcrawler import (
     FakeMouseBackend,
     FakeScreen,
     FindError,
-    Finding,
+    FindResult,
     FindSettings,
     ModelError,
     ModelSettings,
@@ -234,7 +234,15 @@ def test_the_answer_is_in_the_middle_of_its_close_up_even_in_a_corner(model: Fak
 
 
 @pytest.mark.parametrize("check", ["center", "dot"])
-@pytest.mark.parametrize("reply", ["no", "No, it is a yes-shaped logo", "", "<think>yes</think>no"])
+@pytest.mark.parametrize("reply", [
+        "no",
+        "No, it is a yes-shaped logo",
+        "Yes or no? No.",
+        "Yes, but the dot is beside it, so no",
+        "Yes, it is not on it",
+        "",
+        "<think>yes</think>no",
+    ])
 def test_an_answer_that_either_check_rejects_is_not_found(
     model: FakeModel, screen: FakeScreen, check: str, reply: str
 ) -> None:
@@ -390,7 +398,7 @@ def test_the_printed_json_can_be_loaded_again(
     printed = capsys.readouterr().out
     assert code == 1
     assert printed.isascii()
-    finding = Finding.model_validate_json(printed)
+    finding = FindResult.model_validate_json(printed)
     [sighting] = finding.sightings
     assert sighting.desktop_position == Point(500, 250)
     assert sighting.window == window
@@ -410,7 +418,7 @@ def test_the_command_can_look_in_an_image_file(
     assert capsys.readouterr().out == "the Search button: (150, 100) in the image\n"
 
     assert main(["find", "the Search button", *options, "--json"]) == 0
-    [sighting] = Finding.model_validate_json(capsys.readouterr().out).sightings
+    [sighting] = FindResult.model_validate_json(capsys.readouterr().out).sightings
     assert sighting.taken_at == datetime.fromtimestamp(file.stat().st_mtime, UTC)
 
 
@@ -443,3 +451,43 @@ def test_the_command_explains_what_went_wrong(
     printed = capsys.readouterr()
     assert printed.out == ""
     assert message in printed.err
+
+
+def test_a_pixel_just_past_the_edge_is_outside(model: FakeModel, screen: FakeScreen) -> None:
+    model.positions["the corner"] = "[500, 250]"
+    in_pixels = ModelSettings(address=model.address, name="fake", answer_scale="pixels")
+
+    result = find(["the corner"], settings=FindSettings(model=in_pixels), screen=screen)
+
+    assert "outside the image" in result.not_found[0].reason
+
+
+def test_several_positions_are_reported_as_that(model: FakeModel, screen: FakeScreen) -> None:
+    model.positions["the button"] = "[100, 100] [900, 400]"
+
+    [missing] = find(["the button"], settings=model.settings, screen=screen).not_found
+
+    assert missing.reason == "The model gave 2 different positions for the button"
+
+
+def test_a_time_without_a_time_zone_is_refused_first(model: FakeModel) -> None:
+    with pytest.raises(FindError, match="time zone"):
+        find(["x"], image=Image.new("RGB", (9, 9)), taken_at=datetime(2026, 1, 1))
+
+    assert model.asked == []
+
+
+def test_one_description_must_still_be_in_a_list(screen: FakeScreen) -> None:
+    with pytest.raises(FindError, match="in a list"):
+        find("the Search button", screen=screen)
+
+
+def test_the_command_explains_an_image_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "page.png"
+    Image.new("RGB", (300, 200)).save(file)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+    assert main(["find", "x", "--image", str(file)]) == 1
+    assert "Could not read the image" in capsys.readouterr().err

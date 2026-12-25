@@ -42,6 +42,7 @@ class NoPositionError(ModelError):
 
     def __init__(self, message: str, reply: str) -> None:
         super().__init__(f"{message}. It replied: {reply or '(nothing)'}")
+        self.reason = message
         self.reply = reply
 
 

@@ -275,10 +275,10 @@ From Python, `find` returns the same as validated data:
 ```python
 from ghostcrawler import find
 
-finding = find(["the Search button", "the Sign in link"])
-for sighting in finding.sightings:
+result = find(["the Search button", "the Sign in link"])
+for sighting in result.sightings:
     print(sighting.description, sighting.desktop_position)
-for missing in finding.not_found:
+for missing in result.not_found:
     print(missing.description, missing.reason)
 ```
 

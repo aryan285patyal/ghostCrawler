@@ -8,7 +8,7 @@ from ghostcrawler.actions import (
     TypeAction,
 )
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
-from ghostcrawler.find import FindError, Finding, FindSettings, NotFound, Sighting, find
+from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import FakeKeyboardBackend, KeyboardBackend, Window
 from ghostcrawler.model import ModelAnswer, ModelError, ModelSettings, NoPositionError, ask
@@ -41,7 +41,7 @@ __all__ = [
     "FakeScreen",
     "FindError",
     "FindSettings",
-    "Finding",
+    "FindResult",
     "HoldAction",
     "KeyboardBackend",
     "KeyboardSettings",

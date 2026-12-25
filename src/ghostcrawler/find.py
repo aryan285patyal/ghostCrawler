@@ -82,7 +82,7 @@ class NotFound(BaseModel):
     """What the model said that led to this."""
 
 
-class Finding(BaseModel):
+class FindResult(BaseModel):
     """What came of one request. Both parts are in the order asked."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -99,7 +99,7 @@ def find(
     taken_at: datetime | None = None,
     settings: FindSettings = FindSettings(),
     screen: Screen | None = None,
-) -> Finding:
+) -> FindResult:
     """Look for each described thing in one new screenshot, or in image.
 
     The screenshot is of the primary monitor unless monitor is given. With an image, monitor says
@@ -107,6 +107,10 @@ def find(
     Raises FindError if the request makes no sense, ModelError if the model does not reply, and
     ScreenError or OSError as `capture` does.
     """
+    if isinstance(descriptions, str):
+        raise FindError("Put the descriptions in a list, even if there is only one")
+    if taken_at and taken_at.tzinfo is None:
+        raise FindError("taken_at needs a time zone")
     if not descriptions or not all(description.strip() for description in descriptions):
         raise FindError("Describe what to find")
     area: Area | None = None
@@ -136,7 +140,7 @@ def find(
         try:
             answer = ask(sent, description, settings.model)
         except NoPositionError as nothing:
-            give_up(description, "The model gave no position", nothing.reply)
+            give_up(description, nothing.reason, nothing.reply)
             continue
         place = _pixel(answer, image)
         if place is None:
@@ -161,7 +165,7 @@ def find(
                 checked=settings.check,
             )
         )
-    return Finding(sightings=tuple(sightings), not_found=tuple(not_found))
+    return FindResult(sightings=tuple(sightings), not_found=tuple(not_found))
 
 
 def _half_size(image: "Image.Image") -> "Image.Image":
@@ -175,11 +179,13 @@ def _pixel(answer: ModelAnswer, image: "Image.Image") -> Point | None:
     """The pixel of image that the model meant, though it may have been sent a smaller one."""
     if answer.scale == "0-1000":
         width, height = 1000, 1000
+        # 1000 is still inside: it is the far edge of the last pixel.
+        inside = 0 <= answer.x <= 1000 and 0 <= answer.y <= 1000
     else:
         width, height = answer.image_width, answer.image_height
-    if not (0 <= answer.x <= width and 0 <= answer.y <= height):
+        inside = 0 <= answer.x < width and 0 <= answer.y < height
+    if not inside:
         return None
-    # The far edge belongs to the last pixel.
     return Point(
         min(int(answer.x * image.width / width), image.width - 1),
         min(int(answer.y * image.height / height), image.height - 1),

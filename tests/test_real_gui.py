@@ -54,6 +54,7 @@ from ghostcrawler import (
     MouseBackend,
     MoveAction,
     Point,
+    ShownWindow,
     TypeAction,
     capture,
     perform,
@@ -251,6 +252,9 @@ class RecordingScreen:
     def grab(self, area: Area) -> Image.Image:
         self.pictures[area] = self._screen.grab(area)
         return self.pictures[area]
+
+    def windows(self) -> Sequence[ShownWindow]:
+        return self._screen.windows()
 
 
 class User:

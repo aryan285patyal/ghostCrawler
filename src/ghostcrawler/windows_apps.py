@@ -33,7 +33,7 @@ from ghostcrawler.windows_of_apps import (
     put_in_front,
     restore,
 )
-from ghostcrawler.windows_open_with import activate_for_file, require_takes, start_program
+from ghostcrawler.windows_open_with import require_takes, start_program, start_store_app
 from ghostcrawler.windows_opening import is_responding, start
 from ghostcrawler.windows_sizing import is_maximised, maximise, resize
 
@@ -156,7 +156,7 @@ class WindowsAppsBackend:
             raise OSError("It has no profiles to choose from")
         elif not shortcut.program:
             with _com():
-                activate_for_file(app.id, value)
+                start_store_app(app.id, value)
         elif shortcut.arguments:
             raise OSError(
                 "It cannot be given anything to open, because its item in the Start menu starts "

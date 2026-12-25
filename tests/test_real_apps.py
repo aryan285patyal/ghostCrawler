@@ -313,9 +313,12 @@ def test_a_browser_opens_a_file_in_each_profile_also_while_it_runs_in_the_other(
     assert len(set(in_front)) == 3
     titles = [window.title for window in apps.windows(app)]
     assert sum("GhostCrawler page" in title for title in titles) == 3
-    # Each profile that was used has a folder of its own by now.
-    assert (tmp_path / "One" / "Preferences").exists()
-    assert (tmp_path / "Two" / "Preferences").exists()
+    # Each profile that was used gets a folder of its own, but the browser takes its time.
+    written = [tmp_path / folder / "Preferences" for folder in ("One", "Two")]
+    deadline = time.perf_counter() + 20
+    while not all(each.exists() for each in written) and time.perf_counter() < deadline:
+        time.sleep(0.5)
+    assert [each.parent.name for each in written if each.exists()] == ["One", "Two"]
 
 
 def test_a_store_app_opens_a_file(closing: list[App], tmp_path: Path) -> None:

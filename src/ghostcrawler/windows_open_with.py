@@ -17,12 +17,18 @@ import subprocess
 import winreg
 from collections.abc import Iterator, Sequence
 from ctypes import wintypes
-from uuid import UUID
 
 from ghostcrawler.open_with import is_address
+from ghostcrawler.windows_opening import (
+    SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC,
+    SHELLEXECUTEINFOW,
+    SW_SHOWNORMAL,
+    execute,
+)
 
 SHGFI_EXETYPE = 0x2000
-CLSCTX_LOCAL_SERVER = 4
+SEE_MASK_CLASSNAME = 0x1
 RUNS_WHAT_IT_IS_GIVEN = {
     "control.exe",
     "explorer.exe",
@@ -43,17 +49,7 @@ RUNS_WHAT_IT_IS_GIVEN = {
 }
 """Programs without a console that can take a path or an address for something to run."""
 
-
-def _guid(text: str) -> ctypes.Array[ctypes.c_char]:
-    return ctypes.create_string_buffer(UUID(text).bytes_le, 16)
-
-
-CLSID_ApplicationActivationManager = _guid("45ba127d-10a8-46ea-8ab7-56ea9078943c")
-IID_IApplicationActivationManager = _guid("2e941141-7f97-4756-ba1d-9decde894a3d")
-IID_IShellItem = _guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")
-IID_IShellItemArray = _guid("b63ea76d-1f85-456f-a19c-48159efa858b")
-
-# Private handles, so these signatures do not affect other users of ctypes.windll.
+# A private handle, so these signatures do not affect other users of ctypes.windll.
 shell32 = ctypes.WinDLL("shell32")
 shell32.SHGetFileInfoW.argtypes = [
     wintypes.LPCWSTR,
@@ -63,38 +59,6 @@ shell32.SHGetFileInfoW.argtypes = [
     wintypes.UINT,
 ]
 shell32.SHGetFileInfoW.restype = ctypes.c_size_t
-shell32.SHCreateItemFromParsingName.argtypes = [
-    wintypes.LPCWSTR,
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.POINTER(ctypes.c_void_p),
-]
-shell32.SHCreateItemFromParsingName.restype = ctypes.HRESULT
-shell32.SHCreateShellItemArrayFromShellItem.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.POINTER(ctypes.c_void_p),
-]
-shell32.SHCreateShellItemArrayFromShellItem.restype = ctypes.HRESULT
-ole32 = ctypes.WinDLL("ole32")
-ole32.CoCreateInstance.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    ctypes.c_void_p,
-    ctypes.POINTER(ctypes.c_void_p),
-]
-ole32.CoCreateInstance.restype = ctypes.HRESULT
-
-# Methods of COM objects, by their place in the object's table.
-_release = ctypes.WINFUNCTYPE(wintypes.ULONG)(2, "Release")
-_activate_for_file = ctypes.WINFUNCTYPE(
-    ctypes.HRESULT,
-    wintypes.LPCWSTR,
-    ctypes.c_void_p,
-    wintypes.LPCWSTR,
-    ctypes.POINTER(wintypes.DWORD),
-)(4, "ActivateForFile")
 
 
 def start_program(program: str, arguments: Sequence[str]) -> None:
@@ -122,45 +86,49 @@ def require_takes(program: str, value: str) -> None:
         raise OSError("It cannot be given a web address, because it is not a browser")
 
 
-def activate_for_file(app_id: str, file: str) -> None:
-    """Have a Store App open a file. This thread must already be prepared for using COM."""
+def start_store_app(app_id: str, file: str) -> None:
+    """Have a Store App open a file, as choosing it under "Open with" does. This thread must
+    already be prepared for using COM."""
     if is_address(file):
         raise OSError("It cannot be given a web address. Only browsers that are not from the Store can")
-    if "!" not in app_id or not opens_files_like(app_id, file):
+    kind = _kind_opened_by(app_id, file)
+    if kind is None:
         raise OSError("It cannot be given this kind of file")
-    made: list[ctypes.c_void_p] = []
-
-    def new() -> ctypes.c_void_p:
-        made.append(ctypes.c_void_p())
-        return made[-1]
-
-    try:
-        item, items, manager = new(), new(), new()
-        shell32.SHCreateItemFromParsingName(file, None, IID_IShellItem, ctypes.byref(item))
-        shell32.SHCreateShellItemArrayFromShellItem(item, IID_IShellItemArray, ctypes.byref(items))
-        ole32.CoCreateInstance(
-            CLSID_ApplicationActivationManager,
-            None,
-            CLSCTX_LOCAL_SERVER,
-            IID_IApplicationActivationManager,
-            ctypes.byref(manager),
+    execute(
+        SHELLEXECUTEINFOW(
+            cbSize=ctypes.sizeof(SHELLEXECUTEINFOW),
+            fMask=SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb="open",
+            lpFile=file,
+            lpClass=kind,
+            nShow=SW_SHOWNORMAL,
         )
-        _activate_for_file(manager, app_id, items, None, ctypes.byref(wintypes.DWORD()))
-    finally:
-        for each in filter(None, made):
-            _release(each)
+    )
 
 
-def opens_files_like(app_id: str, file: str) -> bool:
-    """Whether a Store App says that it opens such files, and gets their path as one value."""
-    ways = [
-        way
-        for ending in filter(None, ("*", ntpath.splitext(file)[1]))
+def _kind_opened_by(app_id: str, file: str) -> str | None:
+    """Windows' name for such files as this Store App opens them, if it says that it does and
+    gets their path as one value."""
+    ways = {
+        name: dict(_values(winreg.HKEY_CLASSES_ROOT, rf"{name}\Shell\open"))
+        for ending in filter(None, (ntpath.splitext(file)[1], "*"))
         for name, _ in _values(winreg.HKEY_CLASSES_ROOT, rf"{ending}\OpenWithProgids")
-        for way in [dict(_values(winreg.HKEY_CLASSES_ROOT, rf"{name}\Shell\open"))]
+    }
+    own = {
+        name: way
+        for name, way in ways.items()
         if str(way.get("AppUserModelID", "")).casefold() == app_id.casefold()
-    ]
-    return bool(ways) and all(_keeps_whole(way.get("Parameters")) for way in ways)
+    }
+    if all(_keeps_whole(way.get("Parameters")) and _is_handed_over(name) for name, way in own.items()):
+        return next(iter(own), None)
+    return None
+
+
+def _is_handed_over(kind: str) -> bool:
+    """Whether Windows passes the file to a part of itself that starts Store Apps, instead of
+    putting its path into a command."""
+    command = dict(_values(winreg.HKEY_CLASSES_ROOT, rf"{kind}\Shell\open\command"))
+    return bool(command.get("DelegateExecute"))
 
 
 def _keeps_whole(parameters: object) -> bool:

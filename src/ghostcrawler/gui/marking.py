@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from ghostcrawler.geometry import Area
 from ghostcrawler.gui.image_display import ImageDisplay
 from ghostcrawler.gui.window import application
+from ghostcrawler.gui.window_fit import open_within_screen
 from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.test_set import (
     IMAGE_TYPES,
@@ -98,7 +99,7 @@ class MarkingWindow(QWidget):
         layout = QHBoxLayout(self)
         layout.addLayout(main, stretch=4)
         layout.addLayout(side, stretch=1)
-        self.resize(1200, 800)
+        open_within_screen(self, 1200, 800)
         self._go(0)
 
     def _load(self) -> None:

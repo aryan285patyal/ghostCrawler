@@ -19,7 +19,8 @@ from ghostcrawler.apps import App, Profile, real_apps
 from ghostcrawler.browser_profiles import profiles_folder, read_profiles
 from ghostcrawler.open_with import as_given, checked
 from ghostcrawler.windows_apps import WindowsAppsBackend, _Shortcut
-from ghostcrawler.windows_open_with import opens_files_like, require_takes, start_program
+from ghostcrawler.windows_open_with import require_takes, start_program, start_store_app
+from ghostcrawler.windows_opening import SHELLEXECUTEINFOW
 
 CHROME = r"c:\program files\google\chrome\application\chrome.exe"
 EDGE = r"c:\program files (x86)\microsoft\edge\application\msedge.exe"
@@ -174,16 +175,40 @@ def test_a_store_app_gets_a_file_only_as_one_value(
     if parameters:
         way.append(("Parameters", parameters))
     registry: dict[str, list[tuple[str, object]]] = {
-        r".txt\OpenWithProgids": [("AppX1", "")],
+        r".txt\OpenWithProgids": [("AppX0", ""), ("AppX1", "")],
+        r"AppX0\Shell\open": [("AppUserModelID", "Another!App")],
         r"AppX1\Shell\open": way,
+        r"AppX1\Shell\open\command": [("DelegateExecute", "{1}")],
     }
+    asked: list[tuple[object, ...]] = []
+
+    def note(info: SHELLEXECUTEINFOW) -> None:
+        asked.append((info.lpVerb, info.lpFile, info.lpClass, info.lpParameters))
+
+    monkeypatch.setattr(windows_open_with, "execute", note)
     monkeypatch.setattr(
         windows_open_with, "_values", lambda hive, path: iter(registry.get(path, []))
     )
 
-    assert opens_files_like("example.notes_1!app", r"C:\a b.txt") == allowed
-    assert not opens_files_like("example.notes_1!app", r"C:\a b.png")
-    assert not opens_files_like("Other!App", r"C:\a b.txt")
+    if allowed:
+        start_store_app("example.notes_1!app", r"C:\a b.txt")
+        assert asked == [("open", r"C:\a b.txt", "AppX1", None)]
+        asked.clear()
+    else:
+        with pytest.raises(OSError, match="this kind of file"):
+            start_store_app("example.notes_1!app", r"C:\a b.txt")
+    # Without this, Windows would put the path into a command itself.
+    registry[r"AppX1\Shell\open\command"] = [("", '"C:\\a.exe" %1')]
+    for app, file in [
+        ("example.notes_1!app", r"C:\a b.txt"),
+        ("example.notes_1!app", r"C:\a b.png"),
+        ("Other!App", r"C:\a b.txt"),
+    ]:
+        with pytest.raises(OSError, match="this kind of file"):
+            start_store_app(app, file)
+    with pytest.raises(OSError, match="web address"):
+        start_store_app("example.notes_1!app", "https://example.com")
+    assert asked == []
 
 
 # Profiles, all invented

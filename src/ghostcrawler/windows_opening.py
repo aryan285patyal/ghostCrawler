@@ -65,6 +65,11 @@ user32.SendMessageTimeoutW.argtypes = [
 user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
 
 
+def execute(asked: SHELLEXECUTEINFOW) -> None:
+    if not shell32.ShellExecuteExW(ctypes.byref(asked)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 class StartMenuItem:
     """An App's item in the Start menu, by the App's id. Raises OSError if there is none.
 
@@ -91,8 +96,7 @@ class StartMenuItem:
             nShow=SW_SHOWNORMAL,
             lpIDList=self._list,
         )
-        if not shell32.ShellExecuteExW(ctypes.byref(asked)):
-            raise ctypes.WinError(ctypes.get_last_error())
+        execute(asked)
 
     def free(self) -> None:
         ole32.CoTaskMemFree(self._list)

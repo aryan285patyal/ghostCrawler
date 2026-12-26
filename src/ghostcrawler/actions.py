@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from ghostcrawler.geometry import Point
+from ghostcrawler.key_names import check_keys
 from ghostcrawler.open_with import checked
 from ghostcrawler.settings import (
     Button,
@@ -206,6 +207,18 @@ class AppAction(_AnyAction):
         return None
 
 
+class PressAction(_AnyAction):
+    """Press a key or shortcut into whatever window is in front."""
+
+    type: Literal["press"] = "press"
+    keys: Annotated[str, AfterValidator(check_keys)]
+    times: Annotated[int, Field(ge=1)] = 1
+
+    @property
+    def target(self) -> None:
+        return None
+
+
 OpenedWith = Annotated[
     # Not in the repr, because an address may have a sign-in code in it.
     Annotated[str, AfterValidator(checked)] | None, Field(alias="with", repr=False)
@@ -255,6 +268,7 @@ Action = Annotated[
     | ClickAction
     | HoldAction
     | TypeAction
+    | PressAction
     | OpenAction
     | SwitchAction
     | CloseAction,

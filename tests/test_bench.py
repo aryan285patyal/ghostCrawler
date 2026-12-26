@@ -89,6 +89,16 @@ class WatchedKeyboard(FakeKeyboardBackend):
         text = "".join(self.typed)
         self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
 
+    def press_chord(self, keys: tuple[str, ...]) -> None:
+        before = len(self.key_events)
+        super().press_chord(keys)
+        now = (time.perf_counter() + self.mouse.skipped_s) * 1000
+        for direction, key in self.key_events[before:]:
+            browser_key = "arrowleft" if key == "left" else key
+            self.mouse.seen.append(
+                {"kind": f"key{direction}", "x": 0, "y": 0, "t": now, "key": browser_key}
+            )
+
 
 class Browser:
     """Presses Start straight away and reports what the mouse did until the run is over."""

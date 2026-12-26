@@ -13,6 +13,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
     to_find,
 )
@@ -96,7 +97,7 @@ def perform_guarded(
         mouse.start_action()
         settings = action.settings_with(settings)
         waits: MouseSettings | KeyboardSettings = settings
-        if isinstance(action, TypeAction):
+        if isinstance(action, TypeAction | PressAction):
             waits = keyboard_settings = action.settings_with(keyboard_settings)
             keyboard = keyboard or real_keyboard()
         elif isinstance(action, AppAction):
@@ -122,12 +123,18 @@ def perform_guarded(
             )
             start = mouse.position()
             working.bring_to_front(mouse)  # Again, because looking can take many seconds.
-        if not isinstance(action, AppAction):
+        if isinstance(action, MoveAction | ClickAction):
             action = desktop_action(action, working)
         if isinstance(action, TypeAction):
             assert keyboard
             for typed in _type_out(action.text, keyboard_settings, keyboard, mouse, working):
                 pass
+        elif isinstance(action, PressAction):
+            assert keyboard
+            keys = tuple(action.keys.split("+"))
+            for _ in range(action.times):
+                mouse.check()
+                keyboard.press_chord(keys)
         elif isinstance(action, AppAction):
             note = carry_out_app_action(action, working, mouse)
         else:

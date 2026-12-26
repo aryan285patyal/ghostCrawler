@@ -22,7 +22,7 @@ class PageEvent(BaseModel):
     `Seen` holds copies whose positions have been converted to physical pixels.
     """
 
-    kind: Literal["move", "down", "up", "text"]
+    kind: Literal["move", "down", "up", "text", "keydown", "keyup"]
     x: float
     y: float
     t: float
@@ -31,6 +31,8 @@ class PageEvent(BaseModel):
     """The named part of the page it happened in."""
     text: str | None = None
     """Everything in the text box, after each change to it."""
+    key: str | None = None
+    """The key name from the browser for a keydown or keyup."""
 
 
 class Finding(NamedTuple):
@@ -187,6 +189,17 @@ class Seen:
     def pressed_nothing(self) -> Finding:
         kinds = ", ".join(event.kind for event in self._presses())
         return Finding(not kinds, f"unexpected: {kinds}" if kinds else "no buttons pressed")
+
+    def pressed_keys(self, keys: tuple[str, ...], times: int) -> Finding:
+        downs = [("keydown", key) for key in keys]
+        ups = [("keyup", key) for key in reversed(keys)]
+        got = [
+            (event.kind, event.key) for event in self.events if event.kind in ("keydown", "keyup")
+        ]
+        if got == (downs + ups) * times:
+            return Finding(True, f"pressed and released {'+'.join(keys)} {times} time(s)")
+        shown = ", ".join(f"{kind} {key}" for kind, key in got) or "nothing"
+        return Finding(False, f"saw {shown}")
 
     @staticmethod
     def _distance(event: PageEvent, point: Point) -> float:

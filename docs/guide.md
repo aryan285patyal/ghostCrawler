@@ -281,6 +281,28 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new()
 Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --wait-before 3
 ```
 
+### Press keys and shortcuts
+
+```powershell
+uv run ghostcrawler keyboard press ctrl+s --wait-before 3
+uv run ghostcrawler keyboard press tab --times 3 --wait-before 3
+```
+
+Join key names with `+`. Use `plus` for the plus key, as in `ctrl+plus`. Key names are case insensitive. Modifiers go first and release in reverse order. Esc is reserved for stopping GhostCrawler.
+
+In an Action file, use `type: press` and `keys`. Set `times` to repeat the whole shortcut. Add a wait before typing if the shortcut opens another window.
+
+```yaml
+actions:
+  - type: press
+    keys: win+r
+  - type: type
+    wait_before_s: 0.5
+    text: notepad
+```
+
+From Python, use `perform(PressAction(keys="ctrl+s"))`. Press and Type both use the saved keyboard wait settings.
+
 In an Action file, click the box and then type into it:
 
 ```yaml
@@ -501,7 +523,7 @@ From Python, use `for report in compare(Path("vision-tests"), [FindSettings(...)
 uv run ghostcrawler bench
 ```
 
-This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard for about 40 seconds. The page goes full screen and GhostCrawler Moves, Clicks, Holds and Types on it, while the page records the pointer's trail, every button press and everything typed. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
+This opens a web page in your browser. Press Start, then keep your hands off the mouse and keyboard until the checks finish. The page goes full screen and records GhostCrawler's mouse movement, clicks, typing and key presses. Each check passes only if what the page saw matches what was asked. Esc or moving the mouse stops the run.
 
 The results are on the page and in the terminal, and the command exits with a non-zero code if a check fails. `--output bench.json` also saves the full recording.
 

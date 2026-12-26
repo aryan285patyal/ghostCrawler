@@ -19,6 +19,7 @@ from ghostcrawler.actions import (
     HoldAction,
     MoveAction,
     OpenAction,
+    PressAction,
     SwitchAction,
     TypeAction,
     to_find,
@@ -113,6 +114,9 @@ def main(
             switching = SwitchAction(app=args.app, title=args.title, size=args.size)
             return _perform(switching, mouse, apps=apps)
         if args.section == "keyboard":
+            if args.command == "press":
+                pressing = PressAction(keys=args.keys, times=args.times, **_wait_fields(args))
+                return _perform(pressing, mouse, keyboard)
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
             text = _piped_text() if args.text == ["-"] else args.text[0]
@@ -427,6 +431,9 @@ def _describe(action: Action, result: ActionResult) -> str:
         case TypeAction():
             count = result.typed_characters
             return f"Typed {count} character{'' if count == 1 else 's'}"
+        case PressAction():
+            repeated = f" {action.times} times" if action.times > 1 else ""
+            return f"Pressed {action.keys}{repeated}"
         case OpenAction():
             given = "" if action.with_ is None else f" with {shown(action.with_)}"
             return f"Opened {action.app}{given}{f'. {result.note}' if result.note else ''}"
@@ -659,8 +666,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     keyboard = sections.add_parser(
         "keyboard",
-        help="type text",
-        description="Press Esc or move the mouse yourself to stop a command that is typing.",
+        help="type text or press a key or shortcut",
+        description="Press Esc or move the mouse yourself to stop keyboard input.",
     )
     keys = keyboard.add_subparsers(dest="command", required=True)
     typing = keys.add_parser(
@@ -691,6 +698,10 @@ def _parser() -> argparse.ArgumentParser:
         f"(default: {KeyboardSettings().words_per_minute:g})",
     )
     _add_wait_options(typing)
+    pressing = keys.add_parser("press", help="press a key or shortcut into the window in front")
+    pressing.add_argument("keys", help="key names joined by +, such as ctrl+s")
+    pressing.add_argument("--times", type=int, default=1, help="repeat the whole press")
+    _add_wait_options(pressing)
     for command in (move, click, hold, preview):
         command.epilog = SAVED_FIRST
     preview.set_defaults(duration=None, hold=None, wait_before=None, wait_after=None)

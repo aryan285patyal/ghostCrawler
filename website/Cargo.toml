@@ -1,0 +1,50 @@
+[package]
+name = "ghostcrawler-site"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "GhostCrawler's showcase page: one Rune app, drawn on the GPU."
+publish = false
+
+# On its own: the rest of the repo is Python.
+[workspace]
+
+[lib]
+name = "ghostcrawler_site"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "site"
+path = "src/main.rs"
+
+# Both Rune lines must name the same commit. No `jspi`: with it only Chrome 137 and later can load the page.
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "a11y-tree",
+    "animated",
+    "layer-effects",
+    "text-full",
+    "uber-shaders",
+    "web-browser",
+] }
+
+# The browser decodes the page's pictures, so the web build carries no decoders.
+# Native builds check the page headless and write its static HTML.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["tooling"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[lints.rust]
+unsafe_code = "forbid"

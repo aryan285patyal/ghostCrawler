@@ -26,7 +26,7 @@ class KeyboardBackend(Protocol):
 
 
 @runtime_checkable
-class ShortcutKeyboard(Protocol):
+class ShortcutKeyboard(KeyboardBackend, Protocol):
     """Optional keyboard backend capability for Press Actions."""
 
     def press_chord(self, keys: tuple[str, ...]) -> None:
@@ -53,7 +53,7 @@ class FakeKeyboardBackend:
         self.key_events.extend(("up", key) for key in reversed(keys))
 
 
-def real_keyboard() -> KeyboardBackend:
+def real_keyboard() -> ShortcutKeyboard:
     """The keyboard of the PC this is running on. Raises OSError anywhere but Windows."""
     if sys.platform != "win32":
         raise OSError("Controlling the real keyboard only works on Windows")

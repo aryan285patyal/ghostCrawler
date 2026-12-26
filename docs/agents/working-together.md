@@ -4,9 +4,15 @@ Several agents work on this project at the same time. Each one follows these rul
 
 ## Your own worktree and branch
 
-- Work only in a worktree of your own, on a branch of your own. A separate clone, such as a cloud session's, counts as one. To make one: `git worktree add ../ghostCrawler-<topic> -b claude/<topic> origin/main`.
+- Work only in a worktree of your own, on a branch of your own. A separate clone, such as a cloud session's, counts as one. Run `git fetch origin main` and `git worktree list` first. For example, Codex can run `git worktree add --no-track -b codex/topic ../ghostCrawler-codex-topic origin/main`. Replace `topic` with a short task name. Claude uses `claude/topic` and `../ghostCrawler-claude-topic`.
 - Never switch branches, edit files or run a formatter in a worktree that another agent or the user is using. `git worktree list` shows them all.
 - Take one ticket at a time, and check that no other branch or open pull request covers it. If your work would overlap with another agent's, ask the user who takes it.
+
+## Switching agents
+
+In the handoff, include the task or issue, branch, worktree path, current commit, uncommitted changes, checks run and remaining steps. Say whether a real desktop test is still running. Keep the handoff in the conversation unless the user requests another destination.
+
+The receiving agent checks `git status --short --branch` and the diff in the named worktree. Resume there only after the previous session has released it. For parallel work, start a separate worktree from the agreed base and divide ownership first.
 
 ## Fewer merge conflicts
 

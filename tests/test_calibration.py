@@ -89,6 +89,28 @@ def test_calibration_requires_separate_check_markers() -> None:
         fit_calibration(markers, [markers[0]])
 
 
+def test_diagonal_markers_cannot_distinguish_swapped_axes() -> None:
+    diagonal = [
+        MarkerAnswer(label, (position, position), Point(position, position))
+        for label, position in zip("ABC", (0, 100, 200), strict=True)
+    ]
+    off_diagonal = MarkerAnswer("D", (50, 100), Point(100, 50))
+    with pytest.raises(ValueError, match="off a single line"):
+        fit_calibration(diagonal, [off_diagonal])
+
+
+def test_rms_remains_finite_when_squaring_the_errors_would_overflow() -> None:
+    fit = [
+        MarkerAnswer(str(i * 3 + j), (i * 1e-148, j * 1e-148), Point(i * 100, j * 100))
+        for i in range(3)
+        for j in range(3)
+    ]
+    check = MarkerAnswer("J", (1_000_000, 1_000_000), Point(50, 50))
+    calibration = fit_calibration(fit, [check])
+    assert calibration.typical_error_px == pytest.approx(1.414213562e156)
+    assert calibration.typical_error_px == calibration.largest_error_px
+
+
 def test_noisy_answers_report_pixel_error_close_to_the_noise_added() -> None:
     rng = Random(19)
 

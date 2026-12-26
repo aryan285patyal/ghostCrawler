@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from math import hypot, isfinite, sqrt
-from statistics import StatisticsError, linear_regression, mean
+from statistics import StatisticsError, linear_regression
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -43,7 +43,14 @@ class Calibration(BaseModel):
 
     def position(self, answer: Position) -> Point:
         """Convert a raw answer to the nearest physical screen pixel."""
-        return Point(round(self.x.apply(answer[0])), round(self.y.apply(answer[1])))
+        return _position(self.x, self.y, answer)
+
+
+def _position(x: AxisCalibration, y: AxisCalibration, answer: Position) -> Point:
+    screen_x, screen_y = x.apply(answer[0]), y.apply(answer[1])
+    if not isfinite(screen_x) or not isfinite(screen_y):
+        raise ValueError("The corrected position must be finite")
+    return Point(round(screen_x), round(screen_y))
 
 
 def fit_calibration(
@@ -61,17 +68,15 @@ def fit_calibration(
         raise ValueError("Marker answers must be finite")
 
     x, y, ignored = _choose_fit(fit_markers)
-    errors = [
-        hypot(
-            round(x.apply(marker.answer[0])) - marker.centre.x,
-            round(y.apply(marker.answer[1])) - marker.centre.y,
-        )
-        for marker in check_markers
-    ]
+    errors = []
+    for marker in check_markers:
+        fitted = _position(x, y, marker.answer)
+        errors.append(hypot(fitted.x - marker.centre.x, fitted.y - marker.centre.y))
+    divisor = sqrt(len(errors))
     return Calibration(
         x=x,
         y=y,
-        typical_error_px=sqrt(mean(error**2 for error in errors)),
+        typical_error_px=hypot(*(error / divisor for error in errors)),
         largest_error_px=max(errors),
         ignored_marker=ignored,
     )
@@ -95,6 +100,8 @@ def _choose_fit(
     height = max(m.centre.y for m in markers) - min(m.centre.y for m in markers)
     if not width or not height:
         raise ValueError("Fit Marker centres must span both screen axes")
+    if not _centres_span_plane(markers):
+        raise ValueError("Fit Marker centres must be off a single line to check both axes")
 
     def error(marker: MarkerAnswer, fit: tuple[AxisCalibration, AxisCalibration]) -> float:
         x, y = fit
@@ -110,6 +117,8 @@ def _choose_fit(
     if len(markers) > 3:
         for index, omitted in enumerate(markers):
             kept = [marker for i, marker in enumerate(markers) if i != index]
+            if not _centres_span_plane(kept):
+                continue
             fit = _fit_axes(kept)
             if fit is None:
                 continue
@@ -125,6 +134,15 @@ def _choose_fit(
     if full is not None and max(error(marker, full) for marker in markers) <= _MAX_MARKER_ERROR:
         return (*full, None)
     raise ValueError("Marker answers do not follow a line on both axes. Check for swapped axes.")
+
+
+def _centres_span_plane(markers: Sequence[MarkerAnswer]) -> bool:
+    first, second = markers[0].centre, markers[1].centre
+    dx, dy = second.x - first.x, second.y - first.y
+    return any(
+        dx * (marker.centre.y - first.y) != dy * (marker.centre.x - first.x)
+        for marker in markers[2:]
+    )
 
 
 def _fit_axes(

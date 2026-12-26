@@ -97,6 +97,7 @@ class Browser:
         self.mouse = mouse
         self.height = height
         self.focused = focused
+        self.closed = threading.Event()
         self.views: list[dict[str, Any]] = [{"ping": 0, "phase": "ready"}]
 
     def open(self, url: str) -> bool:
@@ -108,7 +109,7 @@ class Browser:
 
     def _talk(self) -> None:
         finished = False
-        while not finished:
+        while not finished and not self.closed.is_set():
             finished = self.views[-1]["phase"] in ("done", "stopped")
             count = len(self.mouse.seen)
             events, self.mouse.seen[:count] = self.mouse.seen[:count], []
@@ -312,7 +313,7 @@ def test_closing_the_page_part_way_says_when(
     class ClosingMouse(WatchedMouse):
         def press(self, button: Button) -> None:
             super().press(button)
-            browser.views.append({"ping": 0, "phase": "done"})
+            browser.closed.set()
 
     mouse = ClosingMouse()
     browser = Browser(mouse)

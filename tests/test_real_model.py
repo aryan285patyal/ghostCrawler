@@ -26,7 +26,7 @@ from ghostcrawler import (
     perform_all,
     target_finder,
 )
-from ghostcrawler.screen import real_screen
+from ghostcrawler.screen import area_of, real_screen
 
 if TYPE_CHECKING:
     import tkinter
@@ -141,7 +141,7 @@ def test_find_exports_two_clicks_and_run_clicks_the_right_buttons(tmp_path: Path
     from ghostcrawler.action_file import read_actions
     from ghostcrawler.cli import main
 
-    area = real_screen().monitors()[0]
+    area = area_of(1, real_screen())
     output = tmp_path / "buttons.yaml"
     root = tkinter.Tk()
     clicked: list[str] = []

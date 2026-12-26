@@ -64,6 +64,10 @@ uv run ghostcrawler run found.yaml
 
 The file uses fixed desktop pixels. Run `find` again if a window moves before you run the file.
 
+Find saves the original image, a numbered copy and a JSON record under
+`%LOCALAPPDATA%\ghostcrawler\sightings` on Windows. These folders can contain private screenshots
+and window titles. Add `--no-save` to skip saving.
+
 ### Being built
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).

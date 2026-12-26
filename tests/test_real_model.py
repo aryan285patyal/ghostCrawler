@@ -180,7 +180,7 @@ def test_find_exports_two_clicks_and_run_clicks_the_right_buttons(tmp_path: Path
         model = _model()
         requests = [f"the {name} button" for name in names]
         # Check against the actual button bounds before any real input.
-        options = ["--model", model.name, "--address", model.address, "--no-check"]
+        options = ["--model", model.name, "--address", model.address, "--no-check", "--no-save"]
         assert run_cli(["find", *requests, *options, "--output", str(output), "--as", "click"]) == 0
         actions = read_actions(output.read_bytes())
         assert len(actions) == len(places)

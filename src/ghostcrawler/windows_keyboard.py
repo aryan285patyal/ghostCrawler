@@ -48,6 +48,8 @@ class WindowsKeyboardBackend:
         # Keep each shortcut in a single SendInput call so errors or interrupts cannot
         # interrupt it between down and up. A short send still needs explicit cleanup.
         with _sending:
+            if not _exit_handler_installed:
+                raise OSError("Windows did not install the shortcut cleanup handler")
             if _ending:
                 raise OSError("Windows is closing the keyboard session")
             _release_pending()
@@ -142,7 +144,11 @@ _ending = False
 
 
 def _release_pending() -> None:
-    if _pending:
+    # A short SendInput can also happen during cleanup. Retry the unsent
+    # suffix without pressing any keys again.
+    for _ in range(3):
+        if not _pending:
+            return
         del _pending[:_send(_pending)]
 
 
@@ -162,4 +168,6 @@ def _release_at_console_exit(event: int) -> bool:
 
 
 _exit_handler = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)(_release_at_console_exit)
-ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(_exit_handler, True)
+_exit_handler_installed = bool(
+    ctypes.WinDLL("kernel32").SetConsoleCtrlHandler(_exit_handler, True)
+)

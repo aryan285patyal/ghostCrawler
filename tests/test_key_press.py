@@ -6,12 +6,18 @@ from pathlib import Path
 import pytest
 
 from ghostcrawler import (
+    App,
+    FakeAppsBackend,
     FakeKeyboardBackend,
     FakeMouseBackend,
+    FakeWindow,
     MouseStopped,
     PressAction,
+    SwitchAction,
+    TypeAction,
     Window,
     perform,
+    perform_all,
 )
 from ghostcrawler.cli import main
 
@@ -81,6 +87,48 @@ def test_a_stop_after_a_press_prevents_more_repetitions() -> None:
     assert keyboard.key_events == [("down", "tab"), ("up", "tab")]
 
 
+def test_press_stops_repeating_if_the_working_window_loses_focus() -> None:
+    notes = App("Notes", id="notes", location=r"C:\Tools\notes.exe")
+    browser = App("Browser", id="browser", location=r"C:\Tools\browser.exe")
+    note_window = FakeWindow(notes, "My notes")
+    browser_window = FakeWindow(browser, "Example page")
+    apps = FakeAppsBackend([notes, browser], [note_window, browser_window])
+
+    class FocusSwitchingKeyboard(FakeKeyboardBackend):
+        def press_chord(self, keys: tuple[str, ...]) -> None:
+            super().press_chord(keys)
+            apps.front = browser_window
+
+    keyboard = FocusSwitchingKeyboard()
+    switched, pressed = perform_all(
+        [SwitchAction(app="Notes"), PressAction(keys="tab", times=3)],
+        FakeMouseBackend(),
+        keyboard=keyboard,
+        apps=apps,
+    )
+    assert switched.ok
+    assert not pressed.ok and "My notes" in (pressed.error or "")
+    assert keyboard.key_events == [("down", "tab"), ("up", "tab")]
+
+
+def test_typing_only_backend_still_works_and_reports_unsupported_press() -> None:
+    class TypingKeyboard:
+        def __init__(self) -> None:
+            self.typed: list[str] = []
+
+        def type_character(self, character: str) -> None:
+            self.typed.append(character)
+
+        def front_window(self) -> Window:
+            return Window(1, "Notes")
+
+    keyboard = TypingKeyboard()
+    assert perform(TypeAction(text="hi"), FakeMouseBackend(), keyboard=keyboard).ok
+    result = perform(PressAction(keys="tab"), FakeMouseBackend(), keyboard=keyboard)
+    assert not result.ok and "does not support Press Actions" in (result.error or "")
+    assert keyboard.typed == ["h", "i"]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 SendInput adapter")
 @pytest.mark.parametrize(("accepted", "release"), [
     (0, []), (1, [0x11]), (2, [0x53, 0x11]), (3, [0x11]),
@@ -108,3 +156,29 @@ def test_windows_releases_only_the_keys_left_down_after_a_short_send(
     assert batches[0] == [(0x11, 0), (0x53, 0), (0x53, KEYEVENTF_KEYUP), (0x11, KEYEVENTF_KEYUP)]
     cleanup = [(key, KEYEVENTF_KEYUP) for key in release]
     assert batches[1:] == ([cleanup] if cleanup else [])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 SendInput adapter")
+def test_windows_retries_a_short_cleanup_without_pressing_keys_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ctypes
+
+    from ghostcrawler.windows import INPUT
+    from ghostcrawler.windows_keyboard import KEYEVENTF_KEYUP, WindowsKeyboardBackend, user32
+
+    accepted = iter([2, 0, 1, 1])
+    batches: list[list[tuple[int, int]]] = []
+
+    def send(length: int, batch: ctypes.Array[INPUT], _size: int) -> int:
+        batches.append([(entry.ki.wVk, entry.ki.dwFlags) for entry in batch])
+        return next(accepted)
+
+    monkeypatch.setattr(user32, "SendInput", send)
+    result = perform(
+        PressAction(keys="ctrl+s"), FakeMouseBackend(), keyboard=WindowsKeyboardBackend()
+    )
+
+    assert not result.ok
+    both = [(0x53, KEYEVENTF_KEYUP), (0x11, KEYEVENTF_KEYUP)]
+    assert batches[1:] == [both, both, [(0x11, KEYEVENTF_KEYUP)]]

@@ -22,7 +22,7 @@ from ghostcrawler.apps import AppsBackend
 from ghostcrawler.backend import MouseBackend, pause, real_mouse
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Area, Point
-from ghostcrawler.keyboard import KeyboardBackend, real_keyboard
+from ghostcrawler.keyboard import KeyboardBackend, ShortcutKeyboard, real_keyboard
 from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import Finder, look_for, target_finder
 from ghostcrawler.path import PathError, PointerPath, plan_path
@@ -130,10 +130,12 @@ def perform_guarded(
             for typed in _type_out(action.text, keyboard_settings, keyboard, mouse, working):
                 pass
         elif isinstance(action, PressAction):
-            assert keyboard
+            if not isinstance(keyboard, ShortcutKeyboard):
+                raise ActionError("This keyboard backend does not support Press Actions")
             keys = tuple(action.keys.split("+"))
             for _ in range(action.times):
                 mouse.check()
+                working.require_in_front()
                 keyboard.press_chord(keys)
         elif isinstance(action, AppAction):
             note = carry_out_app_action(action, working, mouse)

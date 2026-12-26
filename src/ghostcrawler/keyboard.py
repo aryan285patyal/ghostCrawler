@@ -1,7 +1,7 @@
 """The boundary between GhostCrawler and the real keyboard."""
 
 import sys
-from typing import Literal, NamedTuple, Protocol
+from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 
 class Window(NamedTuple):
@@ -23,6 +23,11 @@ class KeyboardBackend(Protocol):
     def front_window(self) -> Window | None:
         """The window that typing goes to now, if there is one."""
         ...
+
+
+@runtime_checkable
+class ShortcutKeyboard(Protocol):
+    """Optional keyboard backend capability for Press Actions."""
 
     def press_chord(self, keys: tuple[str, ...]) -> None:
         """Press all the named keys in order and release them in reverse."""

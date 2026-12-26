@@ -51,14 +51,23 @@ flowchart LR
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
-| **Find things** | A vision model on your PC finds what you describe, and checks each answer. An Action file can click what it finds. It can still be wrong |
+| **Find things** | A vision model on your PC finds what you describe and checks each answer. Save the positions to an Action file to move or click later. The model can still be wrong |
 | **Compare models** | See which vision model finds the most in screenshots you marked yourself |
 | **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
+
+With a vision model set up, save what it finds to an Action file and inspect it before running it.
+
+```powershell
+uv run ghostcrawler find "the Search button" "the Sign in link" --as click --output found.yaml
+uv run ghostcrawler run found.yaml
+```
+
+The file uses fixed desktop pixels. Run `find` again if a window moves before you run the file.
 
 ### Being built
 
 - **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
-- **Vision:** write [an Action file from what was found](https://github.com/aryan285patyal/ghostCrawler/issues/36), and [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
+- **Vision:** [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
 
 ### Still to come
 

@@ -12,6 +12,7 @@ from PIL import Image
 
 from ghostcrawler import (
     Area,
+    ClickAction,
     FakeMouseBackend,
     FakeScreen,
     FindError,
@@ -19,11 +20,13 @@ from ghostcrawler import (
     FindSettings,
     ModelError,
     ModelSettings,
+    MoveAction,
     Point,
     ScreenError,
     ShownWindow,
     find,
 )
+from ghostcrawler.action_file import read_actions
 from ghostcrawler.cli import main
 
 LEFT = Area(-800, 0, 0, 600)
@@ -96,6 +99,68 @@ def test_a_found_thing_has_its_place_in_the_image_and_on_the_desktop(
     assert sighting.desktop_position == Point(-600, 300)
     assert sighting.monitor == LEFT
 
+
+@pytest.mark.parametrize("click", [False, True])
+def test_find_exports_an_ordered_action_file(
+    model: FakeModel, screen: FakeScreen, tmp_path: Path, click: bool
+) -> None:
+    description = '"Label" #1\n- type: click'
+    model.positions = {description: "[250, 500]", "second label": "[750, 500]"}
+    result = find(list(model.positions), monitor=2, settings=model.settings, screen=screen)
+    output = tmp_path / "found.yaml"
+    mouse = FakeMouseBackend(monitors=[PRIMARY, LEFT])
+    args = ["find", *model.positions, "--address", model.address, "--monitor", "2",
+            "--output", str(output)]
+    if click:
+        args += ["--as", "click"]
+
+    assert main(args, mouse=mouse, screen=screen) == 0
+    assert mouse.calls == []
+    content = output.read_text(encoding="utf-8")
+    action = ClickAction if click else MoveAction
+    assert read_actions(content) == [action(x=-600, y=300), action(x=-200, y=300)]
+    assert result.to_actions("click" if click else "move") == read_actions(content)
+    assert '  # "Label" #1\n  # - type: click\n' in content
+    assert main(["run", str(output), "--check"], mouse=mouse) == 0
+    assert main(["run", str(output)], mouse=mouse) == 0
+    places = [point for call, point in mouse.calls if call == "move"]
+    assert places.index(Point(-600, 300)) < places.index(Point(-200, 300))
+    assert len([call for call, _ in mouse.calls if call == "press"]) == (2 if click else 0)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_missing_sighting_leaves_the_output_alone(
+    model: FakeModel, screen: FakeScreen, tmp_path: Path, existing: bool
+) -> None:
+    model.positions = {"present": "[250, 500]", "missing": "not found"}
+    result = find(list(model.positions), settings=model.settings, screen=screen)
+    with pytest.raises(FindError, match="some were not found"):
+        result.to_actions()
+
+    output = tmp_path / "found.yaml"
+    earlier = b"actions:\n  - type: press\n    keys: tab\n"
+    if existing:
+        output.write_bytes(earlier)
+    args = ["find", *model.positions, "--address", model.address, "--output", str(output)]
+    assert main(args, screen=screen) == 1
+    if existing:
+        assert output.read_bytes() == earlier
+    else:
+        assert not output.exists()
+
+
+def test_output_with_an_unplaced_image_is_refused_before_asking_the_model(
+    model: FakeModel, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    picture = tmp_path / "photo.png"
+    Image.new("RGB", (100, 100)).save(picture)
+    output = tmp_path / "found.yaml"
+    args = ["find", "present", "--image", str(picture), "--output", str(output),
+            "--address", model.address]
+    assert main(args) == 1
+    assert "Add --monitor" in capsys.readouterr().err
+    assert not model.asked
+    assert not output.exists()
 
 def test_the_model_is_sent_half_the_size_unless_told_otherwise(
     model: FakeModel, screen: FakeScreen

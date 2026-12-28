@@ -74,6 +74,11 @@ $('#text').addEventListener('input', e => {
   // Windows types an emoji as two halves, and the first is not a character yet.
   if (e.target.value.isWellFormed()) outbox.push({kind:'text', x:0, y:0, t:e.timeStamp, text:e.target.value, section:'Text'});
 });
+for (const kind of ['keydown', 'keyup']) {
+  $('#text').addEventListener(kind, e => {
+    if (state.phase === 'running') outbox.push({kind, x:0, y:0, t:e.timeStamp, key:e.key.toLowerCase()});
+  });
+}
 addEventListener('contextmenu', e => e.preventDefault());
 
 $('#start').onclick = async () => {

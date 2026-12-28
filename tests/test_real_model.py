@@ -8,6 +8,8 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -24,7 +26,7 @@ from ghostcrawler import (
     perform_all,
     target_finder,
 )
-from ghostcrawler.screen import real_screen
+from ghostcrawler.screen import area_of, real_screen
 
 if TYPE_CHECKING:
     import tkinter
@@ -129,6 +131,69 @@ def test_actions_click_the_buttons_they_name_and_stop_at_a_missing_one() -> None
         print(f"\n  {action.model_dump(exclude_unset=True)}: {result}")
     assert [result.ok for result in results] == [True, False]
     assert clicked == ["Cancel"]
+
+
+def test_find_exports_two_clicks_and_run_clicks_the_right_buttons(tmp_path: Path) -> None:
+    import tkinter
+
+    from test_real_gui import OwnMouse
+
+    from ghostcrawler.action_file import read_actions
+    from ghostcrawler.cli import main
+
+    area = area_of(1, real_screen())
+    output = tmp_path / "buttons.yaml"
+    root = tkinter.Tk()
+    clicked: list[str] = []
+
+    def run_cli(args: list[str], mouse: OwnMouse | None = None) -> int:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(main, args, mouse)
+            while not result.done():
+                root.update()
+                time.sleep(0.01)
+            root.update()
+        return result.result()
+
+    try:
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.configure(background="#f3f3f3")
+        root.geometry(f"{area.width}x{area.height}{area.left:+}{area.top:+}")
+        places: list[Area] = []
+        names = ("Cancel", "Search")
+        width, height = area.width // 5, area.height // 6
+        for name in names:
+            across, down, colour = BUTTONS[name]
+            x, y = int(across * area.width), int(down * area.height)
+            button = tkinter.Label(
+                root, text=name, background=colour, foreground="white", font=("Segoe UI", -34)
+            )
+            button.place(x=x, y=y, width=width, height=height)
+            button.bind("<Button-1>", lambda _, name=name: clicked.append(name))  # type: ignore[misc]
+            places.append(
+                Area(area.left + x, area.top + y, area.left + x + width, area.top + y + height)
+            )
+        root.update()
+        time.sleep(0.5)
+        root.update()
+        model = _model()
+        requests = [f"the {name} button" for name in names]
+        # Check against the actual button bounds before any real input.
+        options = ["--model", model.name, "--address", model.address, "--no-check"]
+        assert run_cli(["find", *requests, *options, "--output", str(output), "--as", "click"]) == 0
+        actions = read_actions(output.read_bytes())
+        assert len(actions) == len(places)
+        for action, place in zip(actions, places, strict=True):
+            assert isinstance(action, ClickAction) and action.target is not None
+            assert action.target in place
+        mouse = OwnMouse([os.getpid()])
+        assert run_cli(["run", str(output), "--check"], mouse=mouse) == 0
+        assert run_cli(["run", str(output)], mouse=mouse) == 0
+        root.update()
+        assert tuple(clicked) == names
+    finally:
+        root.destroy()
 
 
 def _model() -> ModelSettings:

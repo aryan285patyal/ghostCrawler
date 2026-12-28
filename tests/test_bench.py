@@ -89,6 +89,16 @@ class WatchedKeyboard(FakeKeyboardBackend):
         text = "".join(self.typed)
         self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
 
+    def press_chord(self, keys: tuple[str, ...]) -> None:
+        before = len(self.key_events)
+        super().press_chord(keys)
+        now = (time.perf_counter() + self.mouse.skipped_s) * 1000
+        for direction, key in self.key_events[before:]:
+            browser_key = "arrowleft" if key == "left" else key
+            self.mouse.seen.append(
+                {"kind": f"key{direction}", "x": 0, "y": 0, "t": now, "key": browser_key}
+            )
+
 
 class Browser:
     """Presses Start straight away and reports what the mouse did until the run is over."""
@@ -97,6 +107,7 @@ class Browser:
         self.mouse = mouse
         self.height = height
         self.focused = focused
+        self.closed = threading.Event()
         self.views: list[dict[str, Any]] = [{"ping": 0, "phase": "ready"}]
 
     def open(self, url: str) -> bool:
@@ -108,7 +119,7 @@ class Browser:
 
     def _talk(self) -> None:
         finished = False
-        while not finished:
+        while not finished and not self.closed.is_set():
             finished = self.views[-1]["phase"] in ("done", "stopped")
             count = len(self.mouse.seen)
             events, self.mouse.seen[:count] = self.mouse.seen[:count], []
@@ -312,7 +323,7 @@ def test_closing_the_page_part_way_says_when(
     class ClosingMouse(WatchedMouse):
         def press(self, button: Button) -> None:
             super().press(button)
-            browser.views.append({"ping": 0, "phase": "done"})
+            browser.closed.set()
 
     mouse = ClosingMouse()
     browser = Browser(mouse)

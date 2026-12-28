@@ -5,10 +5,12 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import get_args
 
 from pydantic import ValidationError
 
+from ghostcrawler.action_file import ActionFileError, write_actions
 from ghostcrawler.find import FindError, FindResult, FindSettings, find
 from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
@@ -56,6 +58,11 @@ def add_find_section(sections: "argparse._SubParsersAction[argparse.ArgumentPars
     )
     add_model_options(finding)
     finding.add_argument("--json", action="store_true", help="print everything, for programs")
+    finding.add_argument("--output", type=Path, metavar="FILE", help="save all Sightings as YAML")
+    finding.add_argument(
+        "--as", dest="action_kind", choices=("move", "click"), default="move",
+        help="which Actions to save with --output (default: move)",
+    )
 
 
 def add_model_options(command: argparse._ActionsContainer, several: bool = False) -> None:
@@ -116,15 +123,23 @@ def model_settings(args: argparse.Namespace) -> ModelSettings:
 
 def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
     try:
+        if args.output is not None and args.image is not None and args.monitor is None:
+            raise FindError("Add --monitor to use --output with an image file")
         settings = FindSettings(
             model=model_settings(args), full_size=args.full_size, check=not args.no_check
         )
         finding = _find(args, settings, screen)
+        if args.output is not None and not finding.not_found:
+            contents = write_actions(
+                finding.to_actions(args.action_kind),
+                [sighting.description for sighting in finding.sightings],
+            )
+            _save_output(args.output, contents)
     except ValidationError as invalid:
         return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
-    except (FindError, ImageFileError, ModelError, ScreenError, OSError) as failure:
+    except (ActionFileError, FindError, ImageFileError, ModelError, ScreenError, OSError) as failure:
         return _fail(str(failure))
     if args.json:
         # Only plain characters, because Windows cannot pipe every other one.
@@ -136,6 +151,21 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
         for missing in finding.not_found:
             _fail(str(missing))
     return 1 if finding.not_found else 0
+
+
+def _save_output(path: Path, contents: str) -> None:
+    path = path.resolve()
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="\n", dir=path.parent, suffix=".new", delete=False
+    ) as unfinished:
+        temporary = Path(unfinished.name)
+        try:
+            unfinished.write(contents)
+            unfinished.close()
+            temporary.replace(path)
+        finally:
+            unfinished.close()
+            temporary.unlink(missing_ok=True)
 
 
 def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> FindResult:

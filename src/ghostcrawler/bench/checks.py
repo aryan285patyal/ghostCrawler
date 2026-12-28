@@ -10,6 +10,7 @@ from ghostcrawler.actions import (
     ClickAction,
     HoldAction,
     MoveAction,
+    PressAction,
     TypeAction,
 )
 from ghostcrawler.bench.judging import Finding, Seen
@@ -70,6 +71,21 @@ def _reported(result: ActionResult) -> Finding:
 def _refused(seen: Seen, result: ActionResult) -> list[Finding]:
     refusal = Finding("not on any monitor" in (result.error or ""), result.error or "was not refused")
     return [refusal, seen.stayed_still(), seen.pressed_nothing()]
+
+
+def _keys(name: str, asks: str, keys: str, browser_keys: tuple[str, ...], times: int = 1) -> Check:
+    return Check(
+        name,
+        asks,
+        "Text",
+        lambda _: PressAction(keys=keys, times=times),
+        lambda seen, result: [
+            _reported(result),
+            seen.pressed_keys(browser_keys, times),
+            seen.stayed_still(),
+            seen.pressed_nothing(),
+        ],
+    )
 
 
 CHECKS = [
@@ -215,6 +231,9 @@ CHECKS = [
             seen.pressed_nothing(),
         ],
     ),
+    _keys("Press a key", "Press Home once", "home", ("home",)),
+    _keys("Press a shortcut", "Press Shift+End", "shift+end", ("shift", "end")),
+    _keys("Repeat a key", "Press the left arrow three times", "left", ("arrowleft",), times=3),
     Check(
         "Reach the left edge",
         "The very first column of pixels",

@@ -2,10 +2,11 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
+from ghostcrawler.actions import Action, ClickAction, MoveAction
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.model import ModelAnswer, ModelSettings, NoPositionError, ask, reply_to
 from ghostcrawler.reply import says_yes
@@ -93,6 +94,24 @@ class FindResult(BaseModel):
 
     sightings: tuple[Sighting, ...]
     not_found: tuple[NotFound, ...]
+
+    def to_actions(self, kind: Literal["move", "click"] = "move") -> list[Action]:
+        """Turn a complete result into Actions at the recorded desktop positions."""
+        if kind not in ("move", "click"):
+            raise FindError("Choose move or click for the Action type")
+        if self.not_found or not self.sightings:
+            raise FindError("An Action is needed for every description, but some were not found")
+        actions: list[Action] = []
+        action = ClickAction if kind == "click" else MoveAction
+        for sighting in self.sightings:
+            point = sighting.desktop_position
+            if point is None or sighting.monitor is None or point not in sighting.monitor:
+                raise FindError(
+                    f"{sighting.description!r} has no position on its monitor. "
+                    "For an image file, add --monitor."
+                )
+            actions.append(action(x=point.x, y=point.y))
+        return actions
 
 
 def find(

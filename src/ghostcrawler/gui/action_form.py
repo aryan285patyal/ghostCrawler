@@ -625,7 +625,7 @@ def _settings_followed(model: type[BaseModel]) -> Sequence[type[BaseModel]]:
         _without_none(info.annotation) == Button for info in fields.values()
     ):
         return [MouseSettings]
-    if fields.keys() & (keyboard - mouse):
+    if issubclass(model, actions.PressAction) or fields.keys() & (keyboard - mouse):
         return [KeyboardSettings]
     return [MouseSettings, KeyboardSettings]
 

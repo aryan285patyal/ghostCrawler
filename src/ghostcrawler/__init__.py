@@ -7,6 +7,7 @@ from ghostcrawler.actions import (
     HoldAction,
     MoveAction,
     OpenAction,
+    PressAction,
     SwitchAction,
     TypeAction,
 )
@@ -75,6 +76,7 @@ __all__ = [
     "NoPositionError",
     "NotFound",
     "OpenAction",
+    "PressAction",
     "Point",
     "Profile",
     "Screen",

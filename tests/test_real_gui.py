@@ -201,6 +201,10 @@ class OwnKeyboard:
         self.require_own_window()
         self._keyboard.type_character(character)
 
+    def press_chord(self, keys: tuple[str, ...]) -> None:
+        self.require_own_window()
+        self._keyboard.press_chord(keys)
+
     def front_window(self) -> Window | None:
         return self._keyboard.front_window()
 

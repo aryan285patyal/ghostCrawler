@@ -366,12 +366,23 @@ Things that were not found are named, with what the model said, and the exit cod
 | `--full-size` | send the model the whole image instead of half the size, which is slower | off |
 | `--no-check` | skip the two extra questions, which is faster but lets mistakes through | off |
 | `--json` | print everything, for programs: also the time, the window at each position and the model's own answer | off |
+| `--no-save` | skip saving the Find record and images | off |
 | `--output FILE` | write an Action file when every description is found | off |
 | `--as move\|click` | choose the type of Action saved by `--output` | `move` |
 
 Each Action has its description in a comment. Read and edit the file before running it. The coordinates are fixed, so run `find` again if a window moves. If anything is missing, `find` leaves the output file alone. When using `--image` with `--output`, pass `--monitor` to identify the whole monitor the image shows.
 
 In Python, call `find(...).to_actions()` for Moves or `find(...).to_actions("click")` for Clicks. Pass the list to `perform_all` when you are ready to act. `to_actions` raises `FindError` for a missing Sighting or an image without desktop coordinates.
+
+Each Find request that gets a result saves `image.png`, `marked.png` and `request.json` in a new
+folder under `%LOCALAPPDATA%\ghostcrawler\sightings` on Windows. On other systems, image-file
+requests use `$XDG_DATA_HOME/ghostcrawler/sightings` or `~/.local/share/ghostcrawler/sightings`.
+The path is printed to stderr so `--json` remains readable on stdout. Reports include missing
+descriptions. These files can contain private screenshots and window titles. They stay on this
+computer and are kept until you remove them. This is separate from choosing a remote model with
+`--allow-remote`.
+
+Load `request.json` in Python with `ghostcrawler.find_record.FindRecord.model_validate_json`.
 
 The options for choosing the model are the same as in the next section, from `--model` to `--allow-remote`.
 

@@ -85,6 +85,98 @@ def screen() -> FakeScreen:
     return FakeScreen(Image.new("RGB", (1800, 600), "navy"), [PRIMARY, LEFT])
 
 
+@pytest.fixture(autouse=True)
+def local_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "local-data"
+    monkeypatch.setenv("LOCALAPPDATA", str(folder))
+    monkeypatch.setenv("XDG_DATA_HOME", str(folder))
+    return folder / "ghostcrawler" / "sightings"
+
+
+def test_find_saves_the_image_marks_and_a_loadable_record_even_if_one_is_missing(
+    model: FakeModel, local_data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ghostcrawler.find_record import FindRecord
+
+    image = Image.new("RGB", (320, 225), "navy")
+    image.putpixel((160, 112), (255, 20, 147))
+    replies = {"top left": "[0, 0]", "hidden": "not found", "bottom right": "[1000, 1000]"}
+    model.positions = replies
+    args = ["find", *replies, "--address", model.address, "--json", "--no-check", "--full-size"]
+
+    assert main(args, screen=FakeScreen(image)) == 1
+    [folder] = local_data.iterdir()
+    printed = capsys.readouterr()
+    assert str(folder) in printed.err
+    result = FindResult.model_validate_json(printed.out)
+    record = FindRecord.model_validate_json((folder / "request.json").read_bytes())
+    assert record.descriptions == tuple(replies)
+    assert record.result == result
+    assert [item.description for item in record.result.not_found] == ["hidden"]
+    with Image.open(folder / "image.png") as original:
+        assert original.size == image.size
+        assert original.tobytes() == image.tobytes()
+        assert all(sent.tobytes() == original.tobytes() for _, sent in model.asked)
+    with Image.open(folder / "marked.png") as marked:
+        assert marked.size == image.size
+        for point in ((0, 0), (319, 224)):
+            assert marked.getpixel(point) == (255, 230, 0)
+        # At 225% scaling, both inward labels retain white lettering on black.
+        scaled = marked.resize((142, 100), Image.Resampling.LANCZOS)
+        for box in ((0, 0, 26, 22), (116, 78, 142, 100)):
+            pixels = [
+                pixel for pixel in scaled.crop(box).get_flattened_data() if isinstance(pixel, tuple)
+            ]
+            assert any(min(pixel) > 200 for pixel in pixels)
+            assert any(max(pixel) < 30 for pixel in pixels)
+
+
+def test_tiny_image_has_room_for_each_number_without_covering_the_dot(
+    model: FakeModel, local_data: Path
+) -> None:
+    model.positions = {"first": "[0, 0]", "second": "[0, 0]"}
+    screen = FakeScreen(Image.new("RGB", (1, 1), "navy"))
+    assert main(["find", *model.positions, "--address", model.address, "--no-check",
+                 "--full-size"], screen=screen) == 0
+    [folder] = local_data.iterdir()
+    with Image.open(folder / "marked.png") as marked:
+        assert marked.getpixel((0, 0)) == (255, 230, 0)
+        assert marked.width > 1
+        for y in (0, marked.height // 2):
+            label = marked.crop((5, y, marked.width, y + marked.height // 2))
+            assert (255, 255, 255) in label.get_flattened_data()
+            assert (0, 0, 0) in label.get_flattened_data()
+
+
+def test_two_requests_in_the_same_second_keep_separate_records(
+    model: FakeModel, screen: FakeScreen, local_data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Clock:
+        @staticmethod
+        def now(tz: object) -> datetime:
+            return datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC)
+
+    monkeypatch.setattr("ghostcrawler.find_record.datetime", Clock)
+    model.positions = {"first": "[500, 500]", "second": "[900, 900]"}
+    for description in model.positions:
+        assert main(["find", description, "--address", model.address], screen=screen) == 0
+
+    folders = list(local_data.iterdir())
+    assert len(folders) == 2
+    assert all(folder.name.startswith("20261225-120000-") for folder in folders)
+    assert {
+        json.loads((folder / "request.json").read_bytes())["descriptions"][0] for folder in folders
+    } == {"first", "second"}
+
+
+def test_no_save_does_not_create_local_data(
+    model: FakeModel, screen: FakeScreen, local_data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model.positions = {"Search": "[500, 500]"}
+    assert main(["find", "Search", "--no-save", "--address", model.address], screen=screen) == 0
+    assert not local_data.parents[1].exists()
+    assert "Saved Sightings" not in capsys.readouterr().err
+
 def test_a_found_thing_has_its_place_in_the_image_and_on_the_desktop(
     model: FakeModel, screen: FakeScreen
 ) -> None:

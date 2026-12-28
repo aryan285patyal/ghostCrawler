@@ -130,6 +130,22 @@ def find(
     Raises FindError if the request makes no sense, ModelError if the model does not reply, and
     ScreenError or OSError as `capture` does.
     """
+    result, _ = find_with_image(
+        descriptions, monitor=monitor, image=image, taken_at=taken_at, settings=settings, screen=screen
+    )
+    return result
+
+
+def find_with_image(
+    descriptions: Sequence[str],
+    *,
+    monitor: int | None = None,
+    image: "Image.Image | None" = None,
+    taken_at: datetime | None = None,
+    settings: FindSettings = FindSettings(),
+    screen: Screen | None = None,
+) -> tuple[FindResult, "Image.Image"]:
+    """Find descriptions and return the full-resolution RGB image used to locate them."""
     if isinstance(descriptions, str):
         raise FindError("Put the descriptions in a list, even if there is only one")
     if taken_at and taken_at.tzinfo is None:
@@ -188,7 +204,7 @@ def find(
                 checked=settings.check,
             )
         )
-    return FindResult(sightings=tuple(sightings), not_found=tuple(not_found))
+    return FindResult(sightings=tuple(sightings), not_found=tuple(not_found)), image
 
 
 def _half_size(image: "Image.Image") -> "Image.Image":

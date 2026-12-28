@@ -52,7 +52,7 @@ flowchart LR
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
-| **Find things** | A vision model on your PC finds what you describe and checks each answer. Save the positions to an Action file to move or click later. The model can still be wrong |
+| **Find things** | A vision model finds what you describe. It can still be wrong. Find saves images, numbered marks and a record under `%LOCALAPPDATA%\ghostcrawler\sightings`. These can contain private screenshots and window titles. Use `--no-save` to skip this |
 | **Compare models** | See which vision model finds the most in screenshots you marked yourself |
 | **Bench** | A test page that checks that Moves, clicks, typing and key presses really did what was asked |
 

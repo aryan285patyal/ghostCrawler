@@ -6,16 +6,20 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import get_args
+from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
 from ghostcrawler.action_file import ActionFileError, write_actions
-from ghostcrawler.find import FindError, FindResult, FindSettings, find
+from ghostcrawler.find import FindError, FindResult, FindSettings, find_with_image
+from ghostcrawler.find_record import save_find_record
 from ghostcrawler.image_file import ImageFileError, open_image
 from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
 from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.validation import explain
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 
 def add_find_section(sections: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -58,6 +62,7 @@ def add_find_section(sections: "argparse._SubParsersAction[argparse.ArgumentPars
     )
     add_model_options(finding)
     finding.add_argument("--json", action="store_true", help="print everything, for programs")
+    finding.add_argument("--no-save", action="store_true", help="skip saving the image and Sightings")
     finding.add_argument("--output", type=Path, metavar="FILE", help="save all Sightings as YAML")
     finding.add_argument(
         "--as", dest="action_kind", choices=("move", "click"), default="move",
@@ -128,7 +133,10 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
         settings = FindSettings(
             model=model_settings(args), full_size=args.full_size, check=not args.no_check
         )
-        finding = _find(args, settings, screen)
+        finding, image = _find(args, settings, screen)
+        if not args.no_save:
+            folder = save_find_record(args.descriptions, finding, image)
+            print(f"Saved Sightings to {folder}", file=sys.stderr)
         if args.output is not None and not finding.not_found:
             contents = write_actions(
                 finding.to_actions(args.action_kind),
@@ -168,11 +176,15 @@ def _save_output(path: Path, contents: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _find(args: argparse.Namespace, settings: FindSettings, screen: Screen | None) -> FindResult:
+def _find(
+    args: argparse.Namespace, settings: FindSettings, screen: Screen | None
+) -> tuple[FindResult, "Image.Image"]:
     if args.image is None:
-        return find(args.descriptions, monitor=args.monitor, settings=settings, screen=screen)
+        return find_with_image(
+            args.descriptions, monitor=args.monitor, settings=settings, screen=screen
+        )
     image = open_image(args.image)
-    return find(
+    return find_with_image(
         args.descriptions,
         monitor=args.monitor,
         image=image,

@@ -46,6 +46,7 @@ flowchart LR
 | **Move** | To any pixel on any monitor, over a time you choose, along a slightly curved and uneven path |
 | **Click and hold** | Left or right, in place, at a point, or held down for a whole Move to drag |
 | **Type** | Any text, emoji included, at a chosen speed. Stops if another window comes to the front |
+| **Keys and shortcuts** | Press a key or a shortcut such as Ctrl+S, once or several times. Esc is kept for stopping GhostCrawler |
 | **Take back control** | Press Esc or move the mouse, and everything stops and lets go |
 | **Work in one App** | Opens an App, or goes to a window that is already there, keeps to that window, and closes it |
 | **Action files** | List several Actions in YAML or JSON, and run them in order |
@@ -53,7 +54,7 @@ flowchart LR
 | **Screenshot** | Any monitor, at full resolution |
 | **Find things** | A vision model finds what you describe. It can still be wrong. Find saves images, numbered marks and a record under `%LOCALAPPDATA%\ghostcrawler\sightings`. These can contain private screenshots and window titles. Use `--no-save` to skip this |
 | **Compare models** | See which vision model finds the most in screenshots you marked yourself |
-| **Bench** | A test page that checks that Moves, clicks and typing really did what was asked |
+| **Bench** | A test page that checks that Moves, clicks, typing and key presses really did what was asked |
 
 With a vision model set up, save what it finds to an Action file and inspect it before running it.
 
@@ -66,7 +67,7 @@ The file uses fixed desktop pixels. Run `find` again if a window moves before yo
 
 ### Being built
 
-- **Keyboard:** press [keys and shortcuts](https://github.com/aryan285patyal/ghostCrawler/issues/49), then type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
+- **Keyboard:** type with [a person's rhythm](https://github.com/aryan285patyal/ghostCrawler/issues/50) and [the odd corrected typo](https://github.com/aryan285patyal/ghostCrawler/issues/51).
 - **Vision:** [measure and correct](https://github.com/aryan285patyal/ghostCrawler/issues/19) how far off a model's answers are.
 
 ### Still to come

@@ -131,6 +131,23 @@ def test_find_saves_the_image_marks_and_a_loadable_record_even_if_one_is_missing
             assert any(max(pixel) < 30 for pixel in pixels)
 
 
+def test_tiny_image_has_room_for_each_number_without_covering_the_dot(
+    model: FakeModel, local_data: Path
+) -> None:
+    model.positions = {"first": "[0, 0]", "second": "[0, 0]"}
+    screen = FakeScreen(Image.new("RGB", (1, 1), "navy"))
+    assert main(["find", *model.positions, "--address", model.address, "--no-check",
+                 "--full-size"], screen=screen) == 0
+    [folder] = local_data.iterdir()
+    with Image.open(folder / "marked.png") as marked:
+        assert marked.getpixel((0, 0)) == (255, 230, 0)
+        assert marked.width > 1
+        for y in (0, marked.height // 2):
+            label = marked.crop((5, y, marked.width, y + marked.height // 2))
+            assert (255, 255, 255) in label.get_flattened_data()
+            assert (0, 0, 0) in label.get_flattened_data()
+
+
 def test_two_requests_in_the_same_second_keep_separate_records(
     model: FakeModel, screen: FakeScreen, local_data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

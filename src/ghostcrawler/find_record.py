@@ -53,11 +53,10 @@ def _data_folder() -> Path:
 
 
 def _mark(image: "Image.Image", points: Sequence[Point]) -> "Image.Image":
-    from PIL import ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont
 
-    marked = image.copy()
-    draw = ImageDraw.Draw(marked)
-    width, height = marked.size
+    width, height = image.size
+    draw = ImageDraw.Draw(image)
     font_size = max(28, min(64, round(min(width, height) / 48)))
     font = ImageFont.load_default(size=font_size)
     radius = max(5, font_size // 5)
@@ -65,16 +64,28 @@ def _mark(image: "Image.Image", points: Sequence[Point]) -> "Image.Image":
         Area(p.x - radius, p.y - radius, p.x + radius + 1, p.y + radius + 1) for p in points
     ]
     labels: list[tuple[str, float, float, Area]] = []
+    margin_width = margin_height = 0
     for number, point in enumerate(points, 1):
         label = str(number)
         left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
         box_width, box_height = ceil(right - left) + 10, ceil(bottom - top) + 8
         box = _label_box(point, radius + 3, box_width, box_height, width, height, placed)
-        if point not in box:
-            end = box.nearest(point)
-            draw.line(((point.x, point.y), (end.x, end.y)), fill="black", width=2)
+        if box is None:
+            # A tiny image or crowded group may need extra room for the labels.
+            box = Area(width + 4, margin_height, width + 4 + box_width, margin_height + box_height)
+            margin_width = max(margin_width, box_width + 4)
+            margin_height = box.bottom + 2
         labels.append((label, left, top, box))
         placed.append(box)
+    if margin_width:
+        marked = Image.new("RGB", (width + margin_width, max(height, margin_height)), "white")
+        marked.paste(image)
+    else:
+        marked = image.copy()
+    draw = ImageDraw.Draw(marked)
+    for point, (_, _, _, box) in zip(points, labels, strict=True):
+        end = box.nearest(point)
+        draw.line(((point.x, point.y), (end.x, end.y)), fill="black", width=2)
     for label, left, top, box in labels:
         draw.rectangle((box.left, box.top, box.right - 1, box.bottom - 1), fill="black")
         draw.text((box.left + 5 - left, box.top + 4 - top), label, font=font, fill="white")
@@ -86,7 +97,7 @@ def _mark(image: "Image.Image", points: Sequence[Point]) -> "Image.Image":
 def _label_box(
     point: Point, gap: int, width: int, height: int, image_width: int, image_height: int,
     placed: Sequence[Area],
-) -> Area:
+) -> Area | None:
     room = Area(0, 0, image_width, image_height)
     candidates = [
         Area(x, y, x + width, y + height).moved_into(room)
@@ -102,10 +113,10 @@ def _label_box(
         if x + width <= image_width and y + height <= image_height
     )
     for box in chain(candidates, further):
-        if all(
+        if box.right <= image_width and box.bottom <= image_height and all(
             box.right <= other.left or box.left >= other.right
             or box.bottom <= other.top or box.top >= other.bottom
             for other in placed
         ):
             return box
-    return candidates[0]
+    return None

@@ -29,6 +29,10 @@ website/build.sh --dev    # quicker to build, and much larger
 
 `dist` works on any static host that serves `.wasm` as `application/wasm`. Set `SITE_URL` to the page's address, which link previews need.
 
+## Publish it
+
+Merge to `main`. `.github/workflows/site.yml` tests, builds and publishes the page whenever something in `website/` changes, and leaves the old page up if a step fails. Pull requests are tested and built, not published. To go back to an earlier version, revert the pull request.
+
 ## Change it
 
 | To change | Edit |

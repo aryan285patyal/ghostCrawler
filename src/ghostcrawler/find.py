@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
@@ -34,16 +34,25 @@ CLICK_QUESTION = (
     "If I click exactly on the yellow dot, do I click {description}? Reply with only yes or no."
 )
 
-CHECKS = (
-    (DOT_QUESTION, CLOSE_UP),
-    (MIDDLE_QUESTION, CLOSE_UP),
-    (DOT_QUESTION, WIDE_CLOSE_UP),
-    (CLICK_QUESTION, WIDE_CLOSE_UP),
-)
-"""Each question, with the close-up it is asked about. Every one of them turns away some right
-answers and accepts some wrong ones, but seldom the same."""
 
-NEEDED = 3
+class Check(NamedTuple):
+    """A question about a close-up, with or without a yellow dot at the position."""
+
+    question: str
+    size: tuple[int, int]
+    dot: bool
+
+
+CHECKS = (
+    Check(DOT_QUESTION, CLOSE_UP, dot=True),
+    Check(MIDDLE_QUESTION, CLOSE_UP, dot=False),
+    Check(DOT_QUESTION, WIDE_CLOSE_UP, dot=True),
+    Check(CLICK_QUESTION, WIDE_CLOSE_UP, dot=True),
+)
+"""Each of them turns away some right answers and accepts some wrong ones. The dot notices a near
+miss, and the others notice the wrong thing. The pull request for #128 has the measurements."""
+
+YES_NEEDED = 3
 """How many of the checks must say yes."""
 
 
@@ -84,7 +93,7 @@ class Sighting(BaseModel):
     answer: ModelAnswer
     """What the model answered, unconverted."""
     checked: bool
-    """Whether the model confirmed its answer on a close-up."""
+    """Whether enough checks on close-ups confirmed the answer."""
 
 
 class NotFound(BaseModel):
@@ -249,22 +258,22 @@ def _pixel(answer: ModelAnswer, image: "Image.Image") -> Point | None:
 def _doubt(
     image: "Image.Image", place: Point, description: str, settings: ModelSettings
 ) -> str | None:
-    """What the model said if it does not confirm that the described thing is at place."""
+    """The model's last doubt if too few checks confirm that the described thing is at place."""
     confirmed = 0
     doubts: list[str] = []
-    for question, size in CHECKS:
-        close_up = _close_up(image, place, size)
-        if question != MIDDLE_QUESTION:
+    for check in CHECKS:
+        close_up = _close_up(image, place, check.size)
+        if check.dot:
             close_up = _with_dot(close_up)
-        reply = reply_to(close_up, question.replace("{description}", description), settings)
+        reply = reply_to(close_up, check.question.replace("{description}", description), settings)
         if says_yes(reply):
             confirmed += 1
         else:
             doubts.append(reply)
         # The rest could not change it, and each one takes time.
-        if confirmed == NEEDED:
+        if confirmed == YES_NEEDED:
             return None
-        if len(doubts) > len(CHECKS) - NEEDED:
+        if len(doubts) > len(CHECKS) - YES_NEEDED:
             return doubts[-1]
     raise AssertionError("one of the two has happened by the last check")
 

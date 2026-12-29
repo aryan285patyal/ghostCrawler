@@ -33,7 +33,7 @@ LEFT = Area(-800, 0, 0, 600)
 PRIMARY = Area(0, 0, 1000, 500)
 
 
-CHECKS = ("very center", "dot with", "If I click")
+CHECK_WORDS = ("very center", "dot with", "If I click")
 """Words that are only in the questions of each kind of check. The dot is asked about twice."""
 
 
@@ -43,8 +43,8 @@ class FakeModel:
     def __init__(self) -> None:
         self.positions: dict[str, str] = {}
         """What it replies when asked where each described thing is."""
-        self.checks: dict[str, str] = dict.fromkeys(CHECKS, "yes")
-        """What it replies to a question with this word in it."""
+        self.checks: dict[str, str] = dict.fromkeys(CHECK_WORDS, "yes")
+        """What it replies to a question with these words in it."""
         self.asked: list[tuple[str, Image.Image]] = []
         """Each question, with the image that came with it."""
         fake = self
@@ -445,7 +445,7 @@ def test_no_more_is_asked_than_it_takes_to_decide(
     model: FakeModel, screen: FakeScreen, reply: str, checks: int
 ) -> None:
     model.positions["the Search button"] = "[500, 500]"
-    model.checks = dict.fromkeys(CHECKS, reply)
+    model.checks = dict.fromkeys(CHECK_WORDS, reply)
 
     find(["the Search button"], settings=model.settings, screen=screen)
 
@@ -457,7 +457,7 @@ def test_a_check_can_say_yes_in_different_ways(
     model: FakeModel, screen: FakeScreen, reply: str
 ) -> None:
     model.positions["the Search button"] = "[500, 500]"
-    model.checks = dict.fromkeys(CHECKS, reply)
+    model.checks = dict.fromkeys(CHECK_WORDS, reply)
 
     assert find(["the Search button"], settings=model.settings, screen=screen).sightings
 

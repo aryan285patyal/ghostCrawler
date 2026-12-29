@@ -168,6 +168,11 @@ def test_common_reply_shapes_are_understood(
         "The answer has the format [x, y].",
         "In the format [x, y]: [512, y]",
         "In the format [x, y]: not found",
+        # Shows its working, but the position is a corner.
+        "The top-left corner is [100, 300]. Center x = (100 + 200) / 2 = 150, y = 320",
+        "In the format [x, y]: the corner is [100, 300], so the center is x = 150, y = 320.",
+        "The corner is [100, 300], so x is (100 + 200)",
+        "[51[x, y]2, 300]",
         "<think>Maybe (9, 9)",
         "<think>Maybe (9, 9)? No.</think>not found",
     ],

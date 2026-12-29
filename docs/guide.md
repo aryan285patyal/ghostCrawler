@@ -411,7 +411,7 @@ actions:
 
 Each thing is looked for just before its own Action, after any wait before it, so it is found even if a window has moved or an earlier click opened a new page. Give a page time to load with `wait_before_s`. `monitor` says which monitor to look at, and is the primary one if you leave it out.
 
-> **Nobody sees the position before it is clicked.** The extra questions are always asked here, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
+> **Nobody sees the position before it is clicked.** The extra questions are always asked here, and three must be answered yes, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
 
 - If something is not found, that Action fails and the run stops there. The Actions before it have already been carried out.
 - Esc or moving the mouse stops it while it is still looking. On a laptop RTX 4060, looking takes about 7 seconds for each Action.

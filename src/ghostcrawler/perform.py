@@ -34,7 +34,7 @@ from ghostcrawler.settings import (
     MouseSettings,
 )
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
-from ghostcrawler.typing_plan import typing_gaps
+from ghostcrawler.typing_plan import typing_plan
 from ghostcrawler.window_point import desktop_action
 from ghostcrawler.working_window import WorkingWindow
 
@@ -239,21 +239,24 @@ def _type_out(
     The mouse never moves: it waits between characters and notices a Stop. Raises ActionError if another window comes in front.
     """
     text = action.text
-    gaps = typing_gaps(text, settings, action.seed)
+    if not isinstance(keyboard, ShortcutKeyboard):
+        if action.typos or (settings.typos and settings.typos != KeyboardSettings().typos):
+            raise ActionError("This keyboard backend cannot correct typos. Set typos to 0")
+        settings = settings.model_copy(update={"typos": 0})
     window = keyboard.front_window()
     if window is None:
         raise ActionError("No window is in front to type into")
     working.require_in_front()  # Another may have come just before the window was noted.
     late_s = 0.0
-    last = time.perf_counter()
-    for count, character in enumerate(text):
-        if count:
-            gap_s = gaps[count - 1]
+    last: float
+    count = 0
+    for gap_s, key in typing_plan(text, settings, action.seed):
+        if gap_s:
             # Shorter when behind, because every wait lasts a little longer than asked.
             mouse.wait(max(0.0, gap_s - late_s))
             now = time.perf_counter()
             late_s = max(0.0, late_s + now - last - gap_s)
-            last = now
+        last = time.perf_counter()
         mouse.check()
         front = keyboard.front_window()
         if front is None or front.id != window.id:
@@ -261,8 +264,13 @@ def _type_out(
                 "no window is in front any more"
             )
             raise ActionError(f"Typed only {count} of {len(text)} characters, because {reason}")
-        keyboard.type_character(character)
-        yield count + 1
+        if key.character is None:
+            assert isinstance(keyboard, ShortcutKeyboard)
+            keyboard.press_chord(("backspace",))
+        else:
+            keyboard.type_character(key.character)
+        count = key.typed
+        yield count
 
 
 def _carry_out(

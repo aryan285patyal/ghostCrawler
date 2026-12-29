@@ -100,6 +100,9 @@ class WatchedKeyboard(FakeKeyboardBackend):
 
     def type_character(self, character: str) -> None:
         super().type_character(character)
+        self._show_text()
+
+    def _show_text(self) -> None:
         now = (time.perf_counter() + self.mouse.skipped_s) * 1000
         text = "".join(self.typed)
         self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
@@ -113,6 +116,21 @@ class WatchedKeyboard(FakeKeyboardBackend):
             self.mouse.seen.append(
                 {"kind": f"key{direction}", "x": 0, "y": 0, "t": now, "key": browser_key}
             )
+            if direction == "down" and key == "backspace":
+                self._show_text()
+
+
+@pytest.mark.parametrize(("changes", "corrected"), [
+    (["x", "", "a"], True), (["a"], False), (["x", "", "b"], False), (["a", "", "a"], False)
+])
+def test_the_bench_requires_a_wrong_letter_and_its_correction(
+    changes: list[str], corrected: bool
+) -> None:
+    events = [PageEvent(kind="text", x=0, y=0, t=i, text="prefix" + value)
+              for i, value in enumerate(changes)]
+    events.insert(1, PageEvent(kind="keydown", x=0, y=0, t=1, key="backspace"))
+    seen = Seen(events, Point(0, 0), Point(0, 0), 1)
+    assert seen.corrected_typo("a").ok is corrected
 
 
 class Browser:

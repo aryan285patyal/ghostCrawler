@@ -122,7 +122,7 @@ def main(
             text = _piped_text() if args.text == ["-"] else args.text[0]
             typing = TypeAction(
                 text=text, words_per_minute=args.speed, gap_variation=args.variation,
-                seed=args.seed, **_wait_fields(args),
+                seed=args.seed, typos=args.typos, **_wait_fields(args),
             )
             return _perform(typing, mouse, keyboard)
         if args.command == "hold":
@@ -683,7 +683,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog=SAVED_FIRST,
         add_help=False,  # Its -h would swallow a text such as "-hello".
         usage="ghostcrawler keyboard type [--speed WPM] [--variation NUMBER] [--seed NUMBER] "
-        "[--wait-before SECONDS] "
+        "[--typos RATE] [--wait-before SECONDS] "
         "[--wait-after SECONDS] TEXT",
     )
     typing.add_argument("--help", action="help", help="show this help message and exit")
@@ -706,7 +706,12 @@ def _parser() -> argparse.ArgumentParser:
         help="unevenness of the gaps, from 0 (steady) to 1 "
         f"(default: {KeyboardSettings().gap_variation:g})",
     )
-    typing.add_argument("--seed", type=int, metavar="NUMBER", help="repeat the same timing")
+    typing.add_argument(
+        "--typos", type=float, metavar="RATE",
+        help="mistyped letters per 100, corrected with Backspace (default: 1). "
+        "Use 0 for passwords and fields that react to each key",
+    )
+    typing.add_argument("--seed", type=int, metavar="NUMBER", help="repeat the timing and typos")
     _add_wait_options(typing)
     pressing = keys.add_parser("press", help="press a key or shortcut into the window in front")
     pressing.add_argument("keys", help="key names joined by +, such as ctrl+s")

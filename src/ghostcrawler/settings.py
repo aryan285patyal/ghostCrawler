@@ -33,6 +33,7 @@ CHARACTERS_PER_WORD = 5
 """How typing speed is always counted, whatever the words are."""
 WordsPerMinute = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
 GapVariation = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Typos = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
 
 
 class KeyboardSettings(BaseModel):
@@ -43,6 +44,9 @@ class KeyboardSettings(BaseModel):
 
     gap_variation: GapVariation = 0.35
     """How uneven the typing gaps are, from 0 (steady) to 1."""
+
+    typos: Typos = 1
+    """The expected number of mistyped and corrected letters per 100. Set to 0 for passwords."""
 
     wait_before_s: Seconds = 0
     """Wait before a keyboard Action starts."""

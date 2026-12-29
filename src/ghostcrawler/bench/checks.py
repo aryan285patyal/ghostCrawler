@@ -223,13 +223,24 @@ CHECKS = [
         "Type text",
         "Two lines with accents and an emoji, in 2 seconds",
         "Text",
-        lambda _: TypeAction(text=TYPED, words_per_minute=TYPING_SPEED, gap_variation=0.5, seed=12),
+        lambda _: TypeAction(
+            text=TYPED, words_per_minute=TYPING_SPEED, gap_variation=0.5, seed=12, typos=0
+        ),
         lambda seen, result: [
             _reported(result),
             *seen.typed(TYPED, TYPING_S),
             seen.uneven_typing(),
             seen.stayed_still(),
             seen.pressed_nothing(),
+        ],
+    ),
+    Check(
+        "Correct a typo",
+        "Mistype one letter, erase it with Backspace and correct it",
+        "Text",
+        lambda _: TypeAction(text="a", typos=100, seed=7),
+        lambda seen, result: [
+            _reported(result), seen.corrected_typo("a"), seen.stayed_still(), seen.pressed_nothing()
         ],
     ),
     _keys("Press a key", "Press Home once", "home", ("home",)),

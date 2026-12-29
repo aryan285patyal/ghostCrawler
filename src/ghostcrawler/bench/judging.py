@@ -195,6 +195,24 @@ class Seen:
         variation = pstdev(gaps) / mean(gaps)
         return Finding(variation >= 0.2, f"gap variation was {variation:.0%} of the mean")
 
+    def corrected_typo(self, letter: str) -> Finding:
+        """Check the three changes to the box, preserving what was there before the test."""
+        changes = [event for event in self.events if event.kind == "text"]
+        if len(changes) == 3 and changes[0].text:
+            wrong, erased, corrected = changes
+            first = wrong.text or ""
+            prefix = first[:-1]
+            backspace = any(
+                event.kind == "keydown" and event.key == "backspace"
+                for event in self.events[self.events.index(wrong) + 1:self.events.index(erased)]
+            )
+            if (
+                first[-1].isalpha() and first[-1] != letter and backspace
+                and erased.text == prefix and corrected.text == prefix + letter
+            ):
+                return Finding(True, "a wrong letter was erased and corrected")
+        return Finding(False, "did not see a wrong letter, Backspace and the correction")
+
     def pressed_nothing(self) -> Finding:
         kinds = ", ".join(event.kind for event in self._presses())
         return Finding(not kinds, f"unexpected: {kinds}" if kinds else "no buttons pressed")

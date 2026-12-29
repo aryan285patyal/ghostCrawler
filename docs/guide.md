@@ -355,7 +355,7 @@ uv run ghostcrawler find "the Search button" "the Sign in link"
 uv run ghostcrawler find "the Search button" --monitor 2
 ```
 
-It takes one screenshot and looks for everything in it. For each answer, the model is then asked two more questions about a close-up: is this the right thing, and is the position really on it? An answer it does not confirm counts as not found, so it is more likely to miss something than to point at the wrong thing. It can still be wrong.
+It takes one screenshot and looks for everything in it. For each answer, the model is then asked up to four short questions about close-ups, such as whether a yellow dot at the position is really on the thing. Three of them must be answered yes. An answer it does not confirm counts as not found, so it is more likely to miss something than to point at the wrong thing. It can still be wrong.
 
 Things that were not found are named, with what the model said, and the exit code is then 1.
 
@@ -364,7 +364,7 @@ Things that were not found are named, with what the model said, and the exit cod
 | `--monitor` | which monitor to look at | 1, the primary one |
 | `--image` | look in an image file instead. Positions are then in pixels of the image, unless `--monitor` says which whole monitor it shows | |
 | `--full-size` | send the model the whole image instead of half the size, which is slower | off |
-| `--no-check` | skip the two extra questions, which is faster but lets mistakes through | off |
+| `--no-check` | skip the extra questions, which is faster but lets mistakes through | off |
 | `--json` | print everything, for programs: also the time, the window at each position and the model's own answer | off |
 | `--no-save` | skip saving the Find record and images | off |
 | `--output FILE` | write an Action file when every description is found | off |
@@ -411,10 +411,10 @@ actions:
 
 Each thing is looked for just before its own Action, after any wait before it, so it is found even if a window has moved or an earlier click opened a new page. Give a page time to load with `wait_before_s`. `monitor` says which monitor to look at, and is the primary one if you leave it out.
 
-> **Nobody sees the position before it is clicked.** The two extra questions always have to be answered yes here, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
+> **Nobody sees the position before it is clicked.** The extra questions are always asked here, and three must be answered yes, but the model can still be wrong. Don't use this where a wrong click could do harm, such as next to a button that buys or deletes something.
 
 - If something is not found, that Action fails and the run stops there. The Actions before it have already been carried out.
-- Esc or moving the mouse stops it while it is still looking. On a laptop RTX 4060, looking takes about 12 seconds for each Action.
+- Esc or moving the mouse stops it while it is still looking. On a laptop RTX 4060, looking takes about 7 seconds for each Action.
 - `run --check` lists what will be looked for, without looking.
 - `run` has the same options for choosing the model as `find`, such as `--model`.
 - Keep the terminal and the Action file off the monitor it looks at. The model can take the words "the Search button" there for the button itself.
@@ -450,7 +450,7 @@ uv run ghostcrawler model ask "the Search button" --image screenshot.png
 
 This prints the two numbers exactly as the model gave them, and never touches the mouse. They are not a position for the mouse yet: most models answer on a scale of 0 to 1000 across the image, so `500 500` is its middle. A model can be wrong, and may point somewhere even when the thing isn't there.
 
-On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole 2560 by 1440 screenshot, nearly all of it reading the image. `find` sends half the size and took about 12 seconds for each thing, with its two extra questions. On battery it was about three times slower.
+On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole 2560 by 1440 screenshot, nearly all of it reading the image. `find` sends half the size and took about 7 seconds for each thing, with its extra questions. On battery it was about three times slower.
 
 | Option | Meaning | Default |
 |---|---|---|
@@ -525,7 +525,7 @@ Each model gets the same questions, asked as `find` asks them. The table shows, 
 | Video memory | the most that the model's server used, if it runs on this PC |
 
 - A few screenshots say little. Use at least 20 or so things, like those you want to click, before you choose a model by it.
-- `--no-check` leaves out the two extra questions. If a model does much better with it, the checks are turning away right answers.
+- `--no-check` leaves out the extra questions. If a model does much better with it, the checks are turning away right answers.
 - For a model that answers in pixels, add `=pixels` to its name, such as `--model some-model=pixels`.
 - If a model can't be loaded, or fails 3 times in a row, the next one gets its turn. Ctrl+C keeps the models that were done.
 - Ollama on this PC unloads its other models before each one, so that they don't slow it down. It loads them again when they are next used.

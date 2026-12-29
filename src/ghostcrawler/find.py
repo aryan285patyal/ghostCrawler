@@ -19,17 +19,32 @@ if TYPE_CHECKING:
 CLOSE_UP = (600, 300)
 """The size in pixels of the part of the image that an answer is checked on."""
 
+WIDE_CLOSE_UP = (1200, 600)
+"""Shows more of what is around it, which tells apart things that look alike."""
+
 MIDDLE_QUESTION = (
     "Is the thing at the very center of this image {description}? "
     "Look only at what is at the center. Reply with only yes or no."
 )
-"""Notices the wrong thing, but not a near miss."""
-
 DOT_QUESTION = (
     "Is the yellow dot with a black outline inside {description}? Answer yes only if the dot is "
     "on the thing itself, not beside it. Reply with only yes or no."
 )
-"""Notices a near miss, but not always the wrong thing."""
+CLICK_QUESTION = (
+    "If I click exactly on the yellow dot, do I click {description}? Reply with only yes or no."
+)
+
+CHECKS = (
+    (DOT_QUESTION, CLOSE_UP),
+    (MIDDLE_QUESTION, CLOSE_UP),
+    (DOT_QUESTION, WIDE_CLOSE_UP),
+    (CLICK_QUESTION, WIDE_CLOSE_UP),
+)
+"""Each question, with the close-up it is asked about. Every one of them turns away some right
+answers and accepts some wrong ones, but seldom the same."""
+
+NEEDED = 3
+"""How many of the checks must say yes."""
 
 
 class FindError(Exception):
@@ -45,7 +60,7 @@ class FindSettings(BaseModel):
     """Whether to send the model the whole image. Half the size is about three times faster."""
 
     check: bool = True
-    """Whether to ask the model to confirm each answer, with two questions about a close-up."""
+    """Whether to ask the model to confirm each answer, with a few questions about close-ups."""
 
 
 class Sighting(BaseModel):
@@ -235,20 +250,31 @@ def _doubt(
     image: "Image.Image", place: Point, description: str, settings: ModelSettings
 ) -> str | None:
     """What the model said if it does not confirm that the described thing is at place."""
-    close_up = _close_up(image, place)
-    for question, picture in (MIDDLE_QUESTION, close_up), (DOT_QUESTION, _with_dot(close_up)):
-        reply = reply_to(picture, question.replace("{description}", description), settings)
-        if not says_yes(reply):
-            return reply
-    return None
+    confirmed = 0
+    doubts: list[str] = []
+    for question, size in CHECKS:
+        close_up = _close_up(image, place, size)
+        if question != MIDDLE_QUESTION:
+            close_up = _with_dot(close_up)
+        reply = reply_to(close_up, question.replace("{description}", description), settings)
+        if says_yes(reply):
+            confirmed += 1
+        else:
+            doubts.append(reply)
+        # The rest could not change it, and each one takes time.
+        if confirmed == NEEDED:
+            return None
+        if len(doubts) > len(CHECKS) - NEEDED:
+            return doubts[-1]
+    raise AssertionError("one of the two has happened by the last check")
 
 
-def _close_up(image: "Image.Image", place: Point) -> "Image.Image":
+def _close_up(image: "Image.Image", place: Point, size: tuple[int, int]) -> "Image.Image":
     """The part of image with place exactly in its middle, and gray beyond the edges of image."""
     from PIL import Image
 
-    width, height = CLOSE_UP
-    close_up = Image.new("RGB", CLOSE_UP, "gray")
+    width, height = size
+    close_up = Image.new("RGB", size, "gray")
     close_up.paste(image, (width // 2 - place.x, height // 2 - place.y))
     return close_up
 

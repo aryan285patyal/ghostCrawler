@@ -33,13 +33,17 @@ LEFT = Area(-800, 0, 0, 600)
 PRIMARY = Area(0, 0, 1000, 500)
 
 
+CHECKS = ("very center", "dot with", "If I click")
+"""Words that are only in the questions of each kind of check. The dot is asked about twice."""
+
+
 class FakeModel:
     """A model server that has an answer ready for each description, and says yes to every check."""
 
     def __init__(self) -> None:
         self.positions: dict[str, str] = {}
         """What it replies when asked where each described thing is."""
-        self.checks: dict[str, str] = {"very center": "yes", "dot": "yes"}
+        self.checks: dict[str, str] = dict.fromkeys(CHECKS, "yes")
         """What it replies to a question with this word in it."""
         self.asked: list[tuple[str, Image.Image]] = []
         """Each question, with the image that came with it."""
@@ -369,12 +373,14 @@ def test_each_answer_is_checked_on_a_full_size_close_up_around_it(model: FakeMod
     ).sightings
 
     assert sighting.checked
-    _, (middle, plain), (dot, dotted) = model.asked
-    assert "center of this image the red pixel?" in middle
+    _, (dot, dotted), (middle, plain), (_, wide) = model.asked
     assert "inside the red pixel?" in dot
+    assert "center of this image the red pixel?" in middle
     assert plain.size == dotted.size == (600, 300)
     assert plain.getpixel((300, 150)) == (255, 0, 0)
     assert dotted.getpixel((300, 150)) == (255, 235, 0)
+    assert wide.size == (1200, 600)
+    assert wide.getpixel((600, 300)) == (255, 235, 0)
 
 
 def test_the_answer_is_in_the_middle_of_its_close_up_even_in_a_corner(model: FakeModel) -> None:
@@ -384,13 +390,14 @@ def test_the_answer_is_in_the_middle_of_its_close_up_even_in_a_corner(model: Fak
 
     find(["the red pixel"], settings=model.settings, screen=FakeScreen(desktop))
 
-    _, (_, plain), _ = model.asked
-    assert plain.size == (600, 300)
+    _, _, (_, plain), (_, wide) = model.asked
     assert plain.getpixel((300, 150)) == (255, 0, 0)
     assert plain.getpixel((299, 149)) == (0, 0, 128)
+    assert plain.getpixel((301, 151)) == (128, 128, 128)
+    assert wide.getpixel((580, 280)) == (0, 0, 128)
+    assert wide.getpixel((620, 320)) == (128, 128, 128)
 
 
-@pytest.mark.parametrize("check", ["very center", "dot"])
 @pytest.mark.parametrize("reply", [
         "no",
         "No, it is a yes-shaped logo",
@@ -400,11 +407,11 @@ def test_the_answer_is_in_the_middle_of_its_close_up_even_in_a_corner(model: Fak
         "",
         "<think>yes</think>no",
     ])
-def test_an_answer_that_either_check_rejects_is_not_found(
-    model: FakeModel, screen: FakeScreen, check: str, reply: str
+def test_an_answer_that_two_checks_do_not_confirm_is_not_found(
+    model: FakeModel, screen: FakeScreen, reply: str
 ) -> None:
     model.positions["the Search button"] = "[500, 500]"
-    model.checks[check] = reply
+    model.checks["dot with"] = reply
 
     finding = find(["the Search button"], settings=model.settings, screen=screen)
 
@@ -414,12 +421,43 @@ def test_an_answer_that_either_check_rejects_is_not_found(
     assert missing.reply == reply
 
 
+@pytest.mark.parametrize("check", ["very center", "If I click"])
+def test_one_check_that_doubts_is_outvoted_by_the_others(
+    model: FakeModel, screen: FakeScreen, check: str
+) -> None:
+    model.positions["the Search button"] = "[500, 500]"
+    model.checks[check] = "no"
+
+    [sighting] = find(["the Search button"], settings=model.settings, screen=screen).sightings
+
+    assert sighting.checked
+
+
+def test_two_different_checks_that_doubt_are_enough(model: FakeModel, screen: FakeScreen) -> None:
+    model.positions["the Search button"] = "[500, 500]"
+    model.checks |= {"very center": "no", "If I click": "no"}
+
+    assert not find(["the Search button"], settings=model.settings, screen=screen).sightings
+
+
+@pytest.mark.parametrize(("reply", "checks"), [("yes", 3), ("no", 2)])
+def test_no_more_is_asked_than_it_takes_to_decide(
+    model: FakeModel, screen: FakeScreen, reply: str, checks: int
+) -> None:
+    model.positions["the Search button"] = "[500, 500]"
+    model.checks = dict.fromkeys(CHECKS, reply)
+
+    find(["the Search button"], settings=model.settings, screen=screen)
+
+    assert len(model.asked) == 1 + checks
+
+
 @pytest.mark.parametrize("reply", ["Yes.", "**yes**", "<think>no?</think> yes", "Yes, it is"])
 def test_a_check_can_say_yes_in_different_ways(
     model: FakeModel, screen: FakeScreen, reply: str
 ) -> None:
     model.positions["the Search button"] = "[500, 500]"
-    model.checks = {"very center": reply, "dot": reply}
+    model.checks = dict.fromkeys(CHECKS, reply)
 
     assert find(["the Search button"], settings=model.settings, screen=screen).sightings
 

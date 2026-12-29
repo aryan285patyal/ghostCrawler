@@ -4,6 +4,7 @@ import base64
 import http.client
 import io
 import json
+import socket
 import urllib.error
 import urllib.request
 from ipaddress import ip_address
@@ -236,8 +237,25 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _LocalConnection(http.client.HTTPConnection):
+    """Tries IPv4 first. Windows would try IPv6, where Ollama does not listen, for 2 seconds."""
+
+    def connect(self) -> None:
+        try:
+            self.sock = socket.create_connection(("127.0.0.1", self.port), self.timeout)
+        except ConnectionRefusedError:
+            self.sock = socket.create_connection(("::1", self.port), self.timeout)
+
+
+class _LocalHandler(urllib.request.HTTPHandler):
+    def http_open(self, request: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_LocalConnection, request)
+
+
 def opener_for(address: str) -> urllib.request.OpenerDirector:
     handlers: list[urllib.request.BaseHandler] = [_NoRedirects()]
     if is_this_pc(address):
         handlers.append(urllib.request.ProxyHandler({}))  # A proxy can be another computer.
+    if urlsplit(address).hostname == "localhost":
+        handlers.append(_LocalHandler())
     return urllib.request.build_opener(*handlers)

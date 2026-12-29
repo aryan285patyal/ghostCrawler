@@ -3,6 +3,7 @@ import io
 import json
 import socket
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -22,6 +23,7 @@ from ghostcrawler import (
     ask,
 )
 from ghostcrawler.cli import main
+from ghostcrawler.model import opener_for
 
 
 class FakeModel:
@@ -125,6 +127,9 @@ def test_the_model_is_sent_the_whole_image_and_the_description(model: FakeModel)
         ('Maybe (9, 9)?</think>{"x": 512, "y": 300}', 512, 300),
         ('<think>Is it (9, 9)? No.</think>\n{"x": 512, "y": 300}', 512, 300),
         ('{"x": 512, "y": 300}\n\nSo it is at (512, 300).', 512, 300),
+        # Thinking aloud, about the format and with sums.
+        ("As asked, in the format `[x, y]`.\nCenter x = (500 + 524) / 2 = 512\n\n[512, 300]", 512, 300),
+        ('The format is {"x": x, "y": y} or (X,Y), so: [512, 300]', 512, 300),
     ],
 )
 def test_common_reply_shapes_are_understood(
@@ -160,6 +165,9 @@ def test_common_reply_shapes_are_understood(
         '{"size": [20, 10]}',
         '{"x": 500, "y": 280, "width": 24, "height": 40}',
         "The cell (3, 4) is not found",
+        "The answer has the format [x, y].",
+        "In the format [x, y]: [512, y]",
+        "In the format [x, y]: not found",
         "<think>Maybe (9, 9)",
         "<think>Maybe (9, 9)? No.</think>not found",
     ],
@@ -338,6 +346,38 @@ def test_changing_checked_settings_does_not_get_around_the_check(model: FakeMode
 )
 def test_this_pc_is_always_allowed(address: str) -> None:
     assert ModelSettings(address=address).address == address
+
+
+def test_localhost_does_not_wait_for_an_address_that_nothing_listens_on(model: FakeModel) -> None:
+    # Windows tries ::1 first, and takes 2 seconds to give up on it.
+    settings = ModelSettings(address=model.address.replace("127.0.0.1", "localhost"))
+    assert "localhost" in settings.address
+
+    began = time.perf_counter()
+    assert ask(SCREEN, "the Search button", settings).x == 512
+
+    assert time.perf_counter() - began < 1
+
+
+def test_localhost_finds_a_server_that_listens_only_on_ipv6() -> None:
+    class Server6(HTTPServer):
+        address_family = socket.AF_INET6
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(str(self.headers["Host"]).encode())
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    with Server6(("::1", 0), Handler) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        address = f"http://localhost:{server.server_port}/"
+
+        with opener_for(address).open(address, timeout=10) as response:
+            assert response.read().decode() == f"localhost:{server.server_port}"
 
 
 def test_a_local_model_is_not_reached_through_a_proxy(

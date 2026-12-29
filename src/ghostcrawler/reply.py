@@ -35,7 +35,10 @@ _PAIR = TypeAdapter(tuple[Number, Number])
 _BOX = TypeAdapter(tuple[Number, Number, Number, Number])
 
 _BRACKET = re.compile(r"[{\[]")
-_ROUND_BRACKETS = re.compile(r"\(([-+0-9.eE,\s]+)\)")
+_ROUND_BRACKETS = re.compile(r"\(([-+0-9.eE\s]+(?:,[-+0-9.eE\s]+)+)\)")
+"""Numbers with commas between them. (500 + 524) is a sum."""
+_FORMAT = re.compile(r"""[\[({]\s*(?:"x"\s*:\s*)?x\s*,\s*(?:"y"\s*:\s*)?y\s*[\])}]""", re.IGNORECASE)
+"""The words [x, y], from a model that repeats how it was asked to answer."""
 _NAMES_A_POSITION = re.compile("point|box|coord|position|cent|middle", re.IGNORECASE)
 """What {"bbox_2d": [1, 2, 3, 4]} has and {"size": [20, 10]} does not."""
 _SIZES = {"width", "height", "w", "h"}
@@ -46,7 +49,7 @@ def positions_in(reply: str) -> list[Position]:
 
     There are none if any part that looks like data cannot be read, or it says "not found".
     """
-    answer = _after_thinking(reply)
+    answer = _FORMAT.sub("", _after_thinking(reply))
     # (512, 300) means the same as [512, 300], which is JSON.
     answer = _ROUND_BRACKETS.sub(r"[\1]", answer)
     try:

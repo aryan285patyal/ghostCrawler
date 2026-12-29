@@ -269,7 +269,7 @@ uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
 
 - **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
 - **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
-- **`--variation`** controls how uneven the gaps are, from 0 for steady typing to 1. The default is 0.35. The pauses after words, sentences and new lines count toward the overall speed. Save this as `keyboard.gap_variation`.
+- **`--variation`** controls how uneven the gaps are, from 0 for steady typing to 1. The default is 0.35. The pauses after words, sentences and new lines count toward the overall speed. Save this as `keyboard.gap_variation`. For identical gaps throughout, use `--variation 0 --typos 0`. A correction includes its own pause before Backspace.
 - **`--typos`** sets the expected number of mistakes per 100 QWERTY letters, from 0 to 100. The default is 1. A neighbouring letter is erased with Backspace and corrected before Enter, Tab or the end. Use `--typos 0` for passwords and boxes that react to every key. Save the rate as `keyboard.typos`.
 - **`--seed`** repeats the timing and mistakes for the same text and settings.
 - **Another window coming to the front stops it,** so that the text does not go to the wrong place. If it appears at the very moment of a key press, that one character can still reach it.

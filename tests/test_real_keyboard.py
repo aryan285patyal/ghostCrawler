@@ -146,7 +146,7 @@ def test_the_user_can_stop_typing(box: TextBox, act: Callable[[], None], reason:
         with ThreadPoolExecutor() as user:
             user.submit(act_soon)
             with pytest.raises(MouseStopped, match=reason):
-                perform(TypeAction(text="x" * 60, words_per_minute=120))
+                perform(TypeAction(text="x" * 60, words_per_minute=120, typos=0))
 
     watch(run)
 
@@ -160,7 +160,7 @@ def test_nothing_is_typed_into_a_window_that_comes_to_the_front(box: TextBox) ->
         def run() -> ActionResult:
             with ThreadPoolExecutor() as program:
                 program.submit(lambda: time.sleep(0.55)).add_done_callback(lambda _: other.show())
-                return perform(TypeAction(text="x" * 40, words_per_minute=120))
+                return perform(TypeAction(text="x" * 40, words_per_minute=120, typos=0))
 
         result = watch(run)
         # Its title is its text. It appears half-way between two characters, but on a busy

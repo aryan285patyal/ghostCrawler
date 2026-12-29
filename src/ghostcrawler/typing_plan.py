@@ -72,7 +72,7 @@ def typing_plan(text: str, settings: KeyboardSettings, seed: int | None) -> Iter
     weights = []
     for index, (previous, following) in enumerate(pairwise(keys)):
         character = previous.character or ""
-        sentence = character in ".!?\n" or (
+        sentence = character in (".", "!", "?", "\n") or (
             character == " " and index > 0 and keys[index - 1].character in (".", "!", "?")
         )
         boundary = 3.5 if sentence else 1.5 if character.isspace() else 0

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from ghostcrawler import FakeKeyboardBackend, FakeMouseBackend, TypeAction, Window, perform
+from ghostcrawler import FakeKeyboardBackend, FakeMouseBackend, KeyboardSettings, TypeAction, Window, perform
 from ghostcrawler.cli import main
 
 
@@ -85,3 +85,28 @@ def test_a_focus_change_during_correction_never_sends_backspace_to_another_windo
     result = perform(TypeAction(text="a", typos=100, seed=3), FakeMouseBackend(), keyboard=keyboard)
     assert not result.ok and result.typed_characters == 0
     assert not keyboard.key_events
+
+
+def test_a_typing_only_backend_refuses_requested_corrections_before_typing() -> None:
+    class TypingOnly:
+        def front_window(self) -> Window:
+            return Window(1, "Notes")
+
+        def type_character(self, character: str) -> None:
+            pytest.fail("The Action should have been refused before typing")
+
+    result = perform(
+        TypeAction(text="abc"), FakeMouseBackend(), keyboard=TypingOnly(),
+        keyboard_settings=KeyboardSettings(typos=1),
+    )
+    assert not result.ok and "cannot correct typos" in (result.error or "")
+
+
+def test_the_pause_before_backspace_is_longer_than_the_next_gap() -> None:
+    mouse = FakeMouseBackend()
+    keyboard = TypingDesk("a")
+    assert perform(TypeAction(text="a", typos=100, gap_variation=0, seed=7),
+                   mouse, keyboard=keyboard).ok
+    assert keyboard.events[1:] == ["backspace", "a"]
+    before, after = [value for _, value in mouse.calls if isinstance(value, float)]
+    assert before > after > 0

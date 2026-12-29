@@ -708,7 +708,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     typing.add_argument(
         "--typos", type=float, metavar="RATE",
-        help="mistyped letters per 100, corrected with Backspace (default: 1). "
+        help=f"mistyped letters per 100, corrected with Backspace (default: {KeyboardSettings().typos:g}). "
         "Use 0 for passwords and fields that react to each key",
     )
     typing.add_argument("--seed", type=int, metavar="NUMBER", help="repeat the timing and typos")

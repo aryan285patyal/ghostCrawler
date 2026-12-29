@@ -233,7 +233,7 @@ def test_what_is_typed_is_never_shown(
 ) -> None:
     keyboard = FakeKeyboardBackend()
     file = tmp_path / "actions.json"
-    file.write_text(json.dumps({"actions": [{"type": "type", "text": SECRET}]}))
+    file.write_text(json.dumps({"actions": [{"type": "type", "text": SECRET, "typos": 0}]}))
 
     main(
         ["run", str(file), *["--json"] * as_json],

@@ -240,7 +240,7 @@ def _type_out(
     """
     text = action.text
     if not isinstance(keyboard, ShortcutKeyboard):
-        if action.typos or (settings.typos and settings.typos != KeyboardSettings().typos):
+        if settings.typos and "typos" in settings.model_fields_set:
             raise ActionError("This keyboard backend cannot correct typos. Set typos to 0")
         settings = settings.model_copy(update={"typos": 0})
     window = keyboard.front_window()

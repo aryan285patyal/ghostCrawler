@@ -28,13 +28,13 @@ from ghostcrawler.looking import Finder, look_for, target_finder
 from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.press_check import check_press
 from ghostcrawler.settings import (
-    CHARACTERS_PER_WORD,
     AppsSettings,
     Button,
     KeyboardSettings,
     MouseSettings,
 )
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
+from ghostcrawler.typing_plan import typing_gaps
 from ghostcrawler.window_point import desktop_action
 from ghostcrawler.working_window import WorkingWindow
 
@@ -127,7 +127,7 @@ def perform_guarded(
             action = desktop_action(action, working)
         if isinstance(action, TypeAction):
             assert keyboard
-            for typed in _type_out(action.text, keyboard_settings, keyboard, mouse, working):
+            for typed in _type_out(action, keyboard_settings, keyboard, mouse, working):
                 pass
         elif isinstance(action, PressAction):
             if not isinstance(keyboard, ShortcutKeyboard):
@@ -228,7 +228,7 @@ def _require_on_a_monitor(target: Point, monitors: Sequence[Area]) -> None:
 
 
 def _type_out(
-    text: str,
+    action: TypeAction,
     settings: KeyboardSettings,
     keyboard: KeyboardBackend,
     mouse: GuardedMouse,
@@ -238,7 +238,8 @@ def _type_out(
 
     The mouse never moves: it waits between characters and notices a Stop. Raises ActionError if another window comes in front.
     """
-    gap_s = 60 / (settings.words_per_minute * CHARACTERS_PER_WORD)
+    text = action.text
+    gaps = typing_gaps(text, settings, action.seed)
     window = keyboard.front_window()
     if window is None:
         raise ActionError("No window is in front to type into")
@@ -247,6 +248,7 @@ def _type_out(
     last = time.perf_counter()
     for count, character in enumerate(text):
         if count:
+            gap_s = gaps[count - 1]
             # Shorter when behind, because every wait lasts a little longer than asked.
             mouse.wait(max(0.0, gap_s - late_s))
             now = time.perf_counter()

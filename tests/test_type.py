@@ -26,7 +26,7 @@ from ghostcrawler.backend import StopCheck
 from ghostcrawler.cli import main
 
 SECRET = "pa55wörd"
-SLOW = KeyboardSettings(words_per_minute=120)  # 0.1 seconds for each character.
+SLOW = KeyboardSettings(words_per_minute=120, gap_variation=0)  # 0.1 seconds per character.
 
 
 def waits(mouse: FakeMouseBackend) -> list[float]:
@@ -198,7 +198,7 @@ def test_typing_between_mouse_actions() -> None:
 
 def test_the_command_types(capsys: pytest.CaptureFixture[str]) -> None:
     mouse, keyboard = FakeMouseBackend(), FakeKeyboardBackend()
-    options = ["--speed", "12", "--wait-before", "3", "--wait-after", "2"]
+    options = ["--speed", "12", "--variation", "0", "--wait-before", "3", "--wait-after", "2"]
 
     assert main(["keyboard", "type", SECRET, *options], mouse, keyboard=keyboard) == 0
     assert "".join(keyboard.typed) == SECRET

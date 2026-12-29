@@ -3,6 +3,7 @@
 import math
 from dataclasses import dataclass
 from itertools import pairwise
+from statistics import mean, pstdev
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
@@ -181,10 +182,18 @@ class Seen:
         got = changes[-1].text or ""
         each = [event.text for event in changes] == [text[:n] for n in range(1, len(text) + 1)]
         return [
-            Finding(got == text, f"the box has {got!r}"),
+            Finding(got == text, f"the box has {len(got)} characters"),
             Finding(each, "one character at a time" if each else "not one character at a time"),
             Finding(abs(seen - asked_s) <= 0.1, f"typed for {seen:.2f} s of {asked_s:g} s"),
         ]
+
+    def uneven_typing(self) -> Finding:
+        times = [event.t for event in self.events if event.kind == "text"]
+        gaps = [end - start for start, end in pairwise(times)]
+        if len(gaps) < 2 or mean(gaps) <= 0:
+            return Finding(False, "too little typing to measure its rhythm")
+        variation = pstdev(gaps) / mean(gaps)
+        return Finding(variation >= 0.2, f"gap variation was {variation:.0%} of the mean")
 
     def pressed_nothing(self) -> Finding:
         kinds = ", ".join(event.kind for event in self._presses())

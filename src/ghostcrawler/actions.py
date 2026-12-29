@@ -13,6 +13,7 @@ from ghostcrawler.settings import (
     CurveStd,
     FigureName,
     FigureSize,
+    GapVariation,
     JitterSpacing,
     JitterStd,
     KeyboardSettings,
@@ -193,6 +194,8 @@ class TypeAction(_AnyAction):
     # Not in the repr, because it may be a password.
     text: Annotated[str, Field(min_length=1, repr=False), AfterValidator(_typeable)]
     words_per_minute: WordsPerMinute | None = None
+    gap_variation: GapVariation | None = None
+    seed: Annotated[int, Field(ge=0)] | None = None
 
     @property
     def target(self) -> None:

@@ -223,10 +223,11 @@ CHECKS = [
         "Type text",
         "Two lines with accents and an emoji, in 2 seconds",
         "Text",
-        lambda _: TypeAction(text=TYPED, words_per_minute=TYPING_SPEED),
+        lambda _: TypeAction(text=TYPED, words_per_minute=TYPING_SPEED, gap_variation=0.5, seed=12),
         lambda seen, result: [
             _reported(result),
             *seen.typed(TYPED, TYPING_S),
+            seen.uneven_typing(),
             seen.stayed_still(),
             seen.pressed_nothing(),
         ],

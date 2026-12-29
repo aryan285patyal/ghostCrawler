@@ -120,7 +120,10 @@ def main(
             if len(args.text) > 1:
                 return _fail("Put quotes around the text")
             text = _piped_text() if args.text == ["-"] else args.text[0]
-            typing = TypeAction(text=text, words_per_minute=args.speed, **_wait_fields(args))
+            typing = TypeAction(
+                text=text, words_per_minute=args.speed, gap_variation=args.variation,
+                seed=args.seed, **_wait_fields(args),
+            )
             return _perform(typing, mouse, keyboard)
         if args.command == "hold":
             hold = HoldAction(button=args.button, hold_s=args.hold_s, **_wait_fields(args))
@@ -679,7 +682,8 @@ def _parser() -> argparse.ArgumentParser:
         "before it.",
         epilog=SAVED_FIRST,
         add_help=False,  # Its -h would swallow a text such as "-hello".
-        usage="ghostcrawler keyboard type [--speed WPM] [--wait-before SECONDS] "
+        usage="ghostcrawler keyboard type [--speed WPM] [--variation NUMBER] [--seed NUMBER] "
+        "[--wait-before SECONDS] "
         "[--wait-after SECONDS] TEXT",
     )
     typing.add_argument("--help", action="help", help="show this help message and exit")
@@ -697,6 +701,12 @@ def _parser() -> argparse.ArgumentParser:
         help="words per minute, counting five characters as a word "
         f"(default: {KeyboardSettings().words_per_minute:g})",
     )
+    typing.add_argument(
+        "--variation", type=float, metavar="NUMBER",
+        help="unevenness of the gaps, from 0 (steady) to 1 "
+        f"(default: {KeyboardSettings().gap_variation:g})",
+    )
+    typing.add_argument("--seed", type=int, metavar="NUMBER", help="repeat the same timing")
     _add_wait_options(typing)
     pressing = keys.add_parser("press", help="press a key or shortcut into the window in front")
     pressing.add_argument("keys", help="key names joined by +, such as ctrl+s")

@@ -7,8 +7,8 @@ from typing import Literal
 
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Point
-from ghostcrawler.looking import Finder
-from ghostcrawler.screen import Screen, area_of
+from ghostcrawler.looking import Finder, RecheckingFinder
+from ghostcrawler.screen import Screen, area_of, real_screen
 
 
 @dataclass(frozen=True)
@@ -44,9 +44,10 @@ class BrowserTarget:
 class BrowserPage:
     viewport: Viewport
     targets: tuple[BrowserTarget, ...]
+    check_window: Callable[[Point], None] | None = None
 
 
-def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen) -> Finder:
+def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None = None) -> Finder:
     """Read the page afresh on each lookup. Only an unambiguous visible control can be used."""
     def look(description: str, monitor: int | None) -> Point:
         wanted = " ".join(description.casefold().split())
@@ -69,8 +70,10 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen) -> Find
         if target.obstruction:
             raise FindError(f"The {target.name} {role} is {target.obstruction}")
         point = page.viewport.desktop_position(target.centre)
-        if point not in area_of(1 if monitor is None else monitor, screen):
+        if point not in area_of(1 if monitor is None else monitor, screen or real_screen()):
             raise FindError("The control is outside the chosen monitor")
+        if page.check_window:
+            page.check_window(point)
         return point
 
-    return look
+    return RecheckingFinder(look)

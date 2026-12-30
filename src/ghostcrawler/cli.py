@@ -30,6 +30,7 @@ from ghostcrawler.backend import MouseBackend, real_mouse
 from ghostcrawler.cli_compare import add_compare_commands, run_compare, run_mark
 from ghostcrawler.cli_vision import add_find_section, add_model_options, model_settings, run_find
 from ghostcrawler.figures import FIGURE_CHOICES
+from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Point
 from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.list_check import check_list
@@ -82,6 +83,17 @@ def main(
         return _gui(mouse, screen, keyboard, apps)
     if args.section == "run":
         return _run(args, mouse, keyboard, screen, apps)
+    if args.section == "browser":
+        from ghostcrawler.chrome import chrome_finder, open_chrome
+
+        try:
+            if args.command == "open":
+                open_chrome(args.address)
+            else:
+                print(chrome_finder(screen)(args.description, args.monitor))
+        except (FindError, ScreenError, OSError) as failure:
+            return _fail(str(failure))
+        return 0
     if args.section == "app" and args.command == "list":
         return _list_apps(args.search, apps)
     if args.section == "settings":
@@ -233,7 +245,12 @@ def _run(
         actions = read_actions(sys.stdin.buffer.read() if piped else Path(args.file).read_bytes())
         settings, keyboard_settings = load_settings(), load_keyboard_settings()
         apps_settings = load_apps_settings()
-        finder = target_finder(model_settings(args), screen)
+        if args.chrome:
+            from ghostcrawler.chrome import chrome_finder
+
+            finder = chrome_finder(screen)
+        else:
+            finder = target_finder(model_settings(args), screen)
         if args.check:
             return _check(actions, mouse, apps)
         started = True
@@ -490,6 +507,16 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "file", metavar="FILE", help="YAML or JSON with a list called actions; - reads piped input"
     )
+    run.add_argument(
+        "--chrome", action="store_true", help="find buttons and links in GhostCrawler's Chrome"
+    )
+    browser = sections.add_parser("browser", help="use a separate Chrome profile without AI")
+    commands = browser.add_subparsers(dest="command", required=True)
+    opening = commands.add_parser("open", help="start Chrome with a local debugging port")
+    opening.add_argument("address")
+    finding = commands.add_parser("find", help="print the desktop position of a button or link")
+    finding.add_argument("description")
+    finding.add_argument("--monitor", type=int)
     modes = run.add_mutually_exclusive_group()
     modes.add_argument(
         "--check", action="store_true", help="only look for mistakes, without moving anything"

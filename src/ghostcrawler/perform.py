@@ -24,7 +24,7 @@ from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.keyboard import KeyboardBackend, ShortcutKeyboard, real_keyboard
 from ghostcrawler.list_check import check_list
-from ghostcrawler.looking import Finder, look_for, target_finder
+from ghostcrawler.looking import Finder, RecheckingFinder, look_for, target_finder
 from ghostcrawler.path import PathError, PointerPath, plan_path
 from ghostcrawler.press_check import check_press
 from ghostcrawler.settings import (
@@ -112,6 +112,7 @@ def perform_guarded(
         mouse.use_from(start)
         if not isinstance(action, AppAction):
             working.bring_to_front(mouse)
+        recheck: Callable[[], None] | None = None
         if wanted := to_find(action):
             looked = time.perf_counter()
             try:
@@ -123,6 +124,18 @@ def perform_guarded(
             )
             start = mouse.position()
             working.bring_to_front(mouse)  # Again, because looking can take many seconds.
+            if isinstance(finder, RecheckingFinder):
+                def confirm() -> None:
+                    nonlocal looked_s
+                    assert wanted and finder
+                    began_check = time.perf_counter()
+                    try:
+                        if look_for(*wanted, finder, mouse) != found:
+                            raise FindError("The target moved while the pointer approached it")
+                    finally:
+                        looked_s += time.perf_counter() - began_check
+
+                recheck = confirm
         if isinstance(action, MoveAction | ClickAction):
             action = desktop_action(action, working)
         if isinstance(action, TypeAction):
@@ -140,7 +153,7 @@ def perform_guarded(
         elif isinstance(action, AppAction):
             note = carry_out_app_action(action, working, mouse)
         else:
-            _carry_out(action, start, mouse, settings, working)
+            _carry_out(action, start, mouse, settings, working, recheck)
         mouse.check()
         end = action.target or start
         if waits.wait_after_s:
@@ -279,6 +292,7 @@ def _carry_out(
     mouse: GuardedMouse,
     settings: MouseSettings,
     working: WorkingWindow,
+    recheck: Callable[[], None] | None = None,
 ) -> None:
     """Returns only once the pointer is confirmed to be on the Action's target, if it has one."""
     if isinstance(action, HoldAction):
@@ -289,11 +303,15 @@ def _carry_out(
         path = _plan(action, action.target, start, mouse, settings)
         move = partial(_move, action.target, path, mouse, settings)
         if isinstance(action, MoveAction) and action.hold:
+            if recheck:
+                raise ActionError("A browser target cannot be dragged while it is being checked")
             if working.window:
                 check_press(action.target, working.window, working.apps, mouse)
             _while_pressed(action.hold, mouse, working, move)
         else:
             move()
+            if recheck:
+                recheck()
     if isinstance(action, ClickAction):
         _while_pressed(action.button, mouse, working, lambda: mouse.wait(settings.click_hold_s))
 

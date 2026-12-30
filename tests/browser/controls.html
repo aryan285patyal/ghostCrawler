@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>GhostCrawler local controls</title>
+<style>
+  body { margin: 24px; font: 18px sans-serif }
+  button, a { display: inline-block; padding: 12px; margin: 6px }
+  [hidden] { display: none }
+  #covered { position: relative; display: inline-block }
+  #cover { position: absolute; inset: 0; background: gray }
+  iframe { display: block; width: 340px; height: 140px; margin: 16px }
+  #below { margin-top: 200vh }
+</style>
+<button aria-label="Search" onclick="this.setAttribute('aria-label','Confirmed')">Go</button>
+<a href="#here">Read more</a>
+<button>Duplicate</button><button>Duplicate</button>
+<button hidden>Hidden</button>
+<div id="covered"><button>Covered</button><div id="cover"></div></div>
+<iframe title="Child controls" src="frame.html"></iframe>
+<button id="below">Below</button>
+</html>

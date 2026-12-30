@@ -9,8 +9,10 @@ from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, Viewport, br
 
 @pytest.mark.parametrize(
     ("ratio", "expected"),
-    [(1, Point(-1100, -180)), (1.25, Point(-1075, -160)),
-     (1.5, Point(-1050, -140)), (1.875, Point(-1013, -110))],
+    [
+        (1, Point(-1100, -180)), (1.25, Point(-1075, -160)),
+        (1.5, Point(-1050, -140)), (1.875, Point(-1013, -110)),
+    ],
 )
 def test_a_named_button_is_clicked_in_physical_pixels(ratio: float, expected: Point) -> None:
     primary = Area(0, 0, 800, 600)
@@ -61,11 +63,54 @@ def test_an_unusable_target_never_moves_the_mouse(
 
 def test_an_action_looks_up_the_link_again_after_it_moves() -> None:
     viewport = Viewport(Point(20, 100), 600, 400, 1)
-    pages = iter([
-        BrowserPage(viewport, (BrowserTarget("link", "Next page", (100, 40)),)),
-        BrowserPage(viewport, (BrowserTarget("link", "Next page", (200, 60)),)),
-    ])
-    finder = browser_finder(lambda: next(pages), FakeScreen(Image.new("RGB", (800, 600))))
+    mouse = FakeMouseBackend()
+
+    def read() -> BrowserPage:
+        centre = (200, 60) if ("press", "left") in mouse.calls else (100, 40)
+        return BrowserPage(viewport, (BrowserTarget("link", "Next page", centre),))
+
+    finder = browser_finder(read, FakeScreen(Image.new("RGB", (800, 600))))
     action = ClickAction(find="the next page link", duration_s=0)
-    results = perform_all([action, action], FakeMouseBackend(), finder=finder)
+    results = perform_all([action, action], mouse, finder=finder)
     assert [result.end for result in results] == [Point(120, 140), Point(220, 160)]
+
+
+def test_a_button_that_moves_while_the_pointer_approaches_is_not_clicked() -> None:
+    mouse = FakeMouseBackend()
+
+    def read() -> BrowserPage:
+        x = 250 if mouse.calls else 100
+        return BrowserPage(
+            Viewport(Point(20, 100), 600, 400, 1), (BrowserTarget("button", "Go", (x, 40)),)
+        )
+
+    finder = browser_finder(read, FakeScreen(Image.new("RGB", (800, 600))))
+    result = perform(ClickAction(find="the Go button", duration_s=0), mouse, finder=finder)
+    assert not result.ok and "moved" in (result.error or "")
+    assert ("press", "left") not in mouse.calls
+
+
+def test_esc_stops_a_browser_lookup_before_any_input() -> None:
+    from threading import Event
+
+    from ghostcrawler import MouseStopped
+
+    looking, release = Event(), Event()
+
+    class StoppedMouse(FakeMouseBackend):
+        def escape_pressed(self) -> bool:
+            return looking.is_set()
+
+    def read() -> BrowserPage:
+        looking.set()
+        release.wait(5)
+        return BrowserPage(Viewport(Point(0, 0), 800, 600, 1), ())
+
+    mouse = StoppedMouse()
+    finder = browser_finder(read, FakeScreen(Image.new("RGB", (800, 600))))
+    try:
+        with pytest.raises(MouseStopped, match="Esc"):
+            perform(ClickAction(find="the Search button"), mouse, finder=finder)
+        assert not mouse.calls
+    finally:
+        release.set()

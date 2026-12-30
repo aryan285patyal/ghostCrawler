@@ -1,0 +1,119 @@
+"""Exercise the dedicated Chrome on local fixtures only. Run with -m real_apps."""
+
+import ctypes
+import sys
+import threading
+import time
+from ctypes import wintypes
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+from pathlib import Path
+
+import pytest
+
+from ghostcrawler import ClickAction, FakeMouseBackend, FindError, PressAction, perform
+from ghostcrawler.chrome import _endpoint, _json, chrome_finder, profile
+from ghostcrawler.cli import main
+from ghostcrawler.screen import area_of, real_screen
+
+pytestmark = [
+    pytest.mark.real_apps,
+    pytest.mark.skipif(sys.platform != "win32", reason="needs Chrome on Windows"),
+]
+
+
+def test_chrome_finds_controls_in_a_real_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from test_real_gui import OwnMouse
+
+    from ghostcrawler.chrome_page import read_page
+    from ghostcrawler.windows_closing import ask_to_close
+    from ghostcrawler.windows_list import ordinary_windows
+    from ghostcrawler.windows_of_apps import front_window, put_in_front, user32
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    handler = partial(SimpleHTTPRequestHandler, directory=str(Path(__file__).parent / "browser"))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/controls.html"
+    hwnd = None
+    try:
+        screen = real_screen()
+        assert main(["browser", "open", url]) == 0
+        pid = int((profile() / "ghostcrawler.pid").read_text())
+        time.sleep(1)
+        for window in ordinary_windows():
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == pid:
+                hwnd = window
+                break
+        assert hwnd
+        put_in_front(hwnd)
+        time.sleep(0.8)
+        assert front_window() == hwnd
+        finder = chrome_finder()
+        for description in ("the Search button", "the Read more link", "the In frame button"):
+            point = finder(description, None)
+            print(description, point)
+        for name, reason in [
+            ("Unknown", "No match"), ("Duplicate", "Several matches"),
+            ("Hidden", "hidden"), ("Covered", "covered"), ("Below", "outside the visible"),
+        ]:
+            mouse = FakeMouseBackend()
+            result = perform(ClickAction(find=f"the {name} button"), mouse, finder=finder)
+            assert not result.ok and reason in (result.error or ""), (name, result)
+            assert not mouse.calls
+        assert main(["browser", "find", "the Search button"]) == 0
+        if len(screen.monitors()) > 1:
+            from ghostcrawler.windows_of_apps import restore
+            from ghostcrawler.windows_sizing import place
+
+            second = area_of(2, screen)
+            restore(hwnd)
+            time.sleep(0.3)
+            place(hwnd, second)
+            time.sleep(0.8)
+            assert finder("the Search button", 2) in second
+            assert finder("the In frame button", 2) in second
+            print("Second monitor placement passed")
+            place(hwnd, area_of(1, screen))
+            time.sleep(0.8)
+        port = _endpoint()
+        [tab] = [tab for tab in _json(port, "/json/list") if tab["type"] == "page"]
+        url = tab["webSocketDebuggerUrl"]
+        user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+        scale = user32.GetDpiForWindow(hwnd) / 96
+        real = OwnMouse([pid])
+        for zoom, target, confirmed in [
+            (1, "Search", "Confirmed"), (1.25, "In frame", "Clicked"),
+        ]:
+            if zoom != 1:
+                for _ in range(2):
+                    assert front_window() == hwnd
+                    assert perform(PressAction(keys="ctrl+plus"), real).ok
+                    time.sleep(0.3)
+            page = read_page(url, pid)
+            print(f"Windows scale {scale:.0%}, zoom {zoom:.0%}, ratio {page.viewport.device_pixel_ratio}")
+            assert page.viewport.device_pixel_ratio == pytest.approx(scale * zoom)
+            action = ClickAction(find=f"the {target} button", duration_s=0.2)
+            result = perform(action, real, finder=finder)
+            assert result.ok, result.error
+            time.sleep(0.2)
+            assert finder(f"the {confirmed} button", None) == result.end
+            print(f"Clicked {target} at {result.end}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        if hwnd:
+            ask_to_close(hwnd)
+    with pytest.raises(FindError, match="browser open"):
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                finder("the Search button", None)
+            except FindError as failure:
+                if "browser open" in str(failure) or time.monotonic() >= deadline:
+                    raise
+            time.sleep(0.1)

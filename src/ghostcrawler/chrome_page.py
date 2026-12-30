@@ -1,0 +1,140 @@
+"""A read-only CDP connection to one page in GhostCrawler's Chrome."""
+
+import json
+from typing import Any
+
+from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, Viewport
+from ghostcrawler.find import FindError
+from ghostcrawler.geometry import Point
+
+
+def read_page(url: str, pid: int) -> BrowserPage:
+    try:
+        import websocket
+    except ImportError as failure:
+        raise FindError("Install the browser extra with uv sync --extra browser") from failure
+    from ghostcrawler.windows_at_point import at_point
+    from ghostcrawler.windows_of_apps import chrome_content, front_window
+
+    area = chrome_content(pid)
+    try:
+        socket = websocket.create_connection(url, timeout=3, suppress_origin=True)
+        try:
+            page = _Page(socket)
+            size = page.evaluate("({width: innerWidth, height: innerHeight, ratio: devicePixelRatio})")
+            width, height, ratio = size["width"], size["height"], size["ratio"]
+            if abs(width * ratio - area.width) > 2 or height * ratio > area.height + 2:
+                raise FindError("The Chrome page size does not match its window")
+            viewport = Viewport(
+                Point(area.left, area.bottom - round(height * ratio)), width, height, ratio
+            )
+            root = page.call("DOM.getDocument", depth=0)["root"]["nodeId"]
+            targets = page.controls(root)
+            for hidden in page.evaluate(_HIDDEN):
+                targets.append(BrowserTarget(hidden["role"], hidden["name"], (0, 0), "hidden"))
+        finally:
+            socket.close()
+    except (websocket.WebSocketException, OSError, ValueError, TypeError, KeyError) as failure:
+        raise FindError("Could not read the page in GhostCrawler's Chrome") from failure
+    def check_window(point: Point) -> None:
+        if chrome_content(pid) != area:
+            raise FindError("Chrome moved while reading the page. Try again")
+        hit = at_point(point)
+        if not hit or not hit.window or hit.window.id != front_window():
+            raise FindError("The Chrome control is covered by another window")
+
+    return BrowserPage(viewport, tuple(targets), check_window)
+
+
+class _Page:
+    def __init__(self, socket: Any) -> None:
+        self.socket = socket
+        self.number = 0
+
+    def call(self, method: str, **params: Any) -> dict[str, Any]:
+        self.number += 1
+        self.socket.send(json.dumps({"id": self.number, "method": method, "params": params}))
+        while True:
+            reply = json.loads(self.socket.recv())
+            if reply.get("id") == self.number:
+                if "error" in reply:
+                    raise FindError(f"Chrome could not read the page ({method})")
+                result: dict[str, Any] = reply["result"]
+                return result
+
+    def evaluate(self, expression: str) -> Any:
+        result = self.call("Runtime.evaluate", expression=expression, returnByValue=True)
+        if "exceptionDetails" in result:
+            raise FindError("Chrome could not read the visible page")
+        return result["result"]["value"]
+
+    def controls(self, root: int) -> list[BrowserTarget]:
+        targets: list[BrowserTarget] = []
+        for role in ("button", "link"):
+            nodes = self.call("Accessibility.queryAXTree", nodeId=root, role=role)["nodes"]
+            for node in nodes:
+                name = node.get("name", {}).get("value")
+                if not name or not node.get("backendDOMNodeId"):
+                    continue
+                obj = self.call("DOM.resolveNode", backendNodeId=node["backendDOMNodeId"])
+                result = self.call(
+                    "Runtime.callFunctionOn", objectId=obj["object"]["objectId"],
+                    functionDeclaration=_POSITION, returnByValue=True,
+                )
+                if "exceptionDetails" in result:
+                    raise FindError("The page changed while reading a control")
+                location = result["result"]["value"]
+                targets.append(BrowserTarget(
+                    role, name, (location["x"], location["y"]), location["obstruction"]
+                ))
+        frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
+        for frame in frames:
+            details = self.call("DOM.describeNode", nodeId=frame, depth=1)["node"]
+            if "contentDocument" not in details:
+                raise FindError("Cannot inspect a separate Chrome frame safely")
+            child = self.call("DOM.requestNode", objectId=self.call(
+                "DOM.resolveNode", backendNodeId=details["contentDocument"]["backendNodeId"]
+            )["object"]["objectId"])
+            targets.extend(self.controls(child["nodeId"]))
+        return targets
+
+
+_HIDDEN = """(() => {
+    const hidden = [];
+    function inspect(doc) {
+        for (const node of doc.querySelectorAll('button, a[href], [role=button], [role=link]')) {
+            if (node.matches('input, textarea, [contenteditable]') ||
+                node.checkVisibility({visibilityProperty:true, opacityProperty:true})) continue;
+            const name = node.getAttribute('aria-label') || node.textContent.trim();
+            const role = node.getAttribute('role') || (node.matches('a') ? 'link' : 'button');
+            if (name && ['link','button'].includes(role)) hidden.push({name,role});
+        }
+        for (const frame of doc.querySelectorAll('iframe,frame'))
+            if (frame.contentDocument) inspect(frame.contentDocument);
+    }
+    inspect(document);
+    return hidden;
+})()"""
+
+
+_POSITION = """function () {
+    const rect = this.getBoundingClientRect();
+    let x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    let obstruction = null, node = this, view = this.ownerDocument.defaultView;
+    if (!rect.width || !rect.height || !this.checkVisibility({visibilityProperty:true, opacityProperty:true}))
+        obstruction = 'hidden';
+    while (view) {
+        if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight)
+            return {x:-1,y:-1,obstruction};
+        const hit = view.document.elementFromPoint(x, y);
+        if (!obstruction && !node.contains(hit)) obstruction = 'covered';
+        if (view === view.top) break;
+        node = view.frameElement;
+        if (!node) throw Error('Frame cannot be placed');
+        const frame = node.getBoundingClientRect();
+        x += frame.left + node.clientLeft;
+        y += frame.top + node.clientTop;
+        view = node.ownerDocument.defaultView;
+    }
+    return {x,y,obstruction};
+}"""

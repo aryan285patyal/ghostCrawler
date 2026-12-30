@@ -90,7 +90,7 @@ def save(**settings: object) -> None:
 
 
 def use_lab(model: FakeModel) -> None:
-    save(address=model.address, name="fake", ssh_host="lab")
+    save(address=model.address, name="fake", ssh_host="ubuntu-pc")
 
 
 # --- find, model ask and run
@@ -107,7 +107,7 @@ def test_find_uses_the_saved_computer_with_no_options(
 
     assert "the Search button: " in capsys.readouterr().out
     [start] = ssh.starts  # One connection for every question.
-    assert "lab" in start["args"]
+    assert "ubuntu-pc" in start["args"]
 
 
 def test_ssh_never_asks_for_a_password_and_keeps_its_own_host_key_check(
@@ -128,10 +128,10 @@ def test_ssh_never_asks_for_a_password_and_keeps_its_own_host_key_check(
 @pytest.mark.parametrize(
     ("mode", "problem"),
     [
-        ("unreachable", "lab can't be reached over SSH"),
-        ("no such host", "lab can't be reached over SSH"),
-        ("refused", "lab refused the SSH login"),
-        ("unknown key", "does not know the host key of lab"),
+        ("unreachable", "ubuntu-pc can't be reached over SSH"),
+        ("no such host", "ubuntu-pc can't be reached over SSH"),
+        ("refused", "ubuntu-pc refused the SSH login"),
+        ("unknown key", "does not know the host key of ubuntu-pc"),
     ],
 )
 @pytest.mark.parametrize("command", [["find", "x", "--no-save"], ["model", "ask", "x"]])
@@ -156,11 +156,11 @@ def test_each_way_that_ssh_fails_is_explained(
 def test_a_model_server_that_is_not_running_is_explained(
     screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address="http://localhost:1/v1", ssh_host="lab")
+    save(address="http://localhost:1/v1", ssh_host="ubuntu-pc")
 
     assert main(["model", "ask", "x"], screen=screen) == 1
 
-    assert "No model server is running on lab at port 1" in capsys.readouterr().err
+    assert "No model server is running on ubuntu-pc at port 1" in capsys.readouterr().err
 
 
 def test_a_computer_that_forbids_tunnels_is_explained(
@@ -172,13 +172,13 @@ def test_a_computer_that_forbids_tunnels_is_explained(
     assert main(["model", "ask", "x"], screen=screen) == 1
 
     said = capsys.readouterr().err
-    assert "lab does not allow SSH tunnels" in said and "No model server" not in said
+    assert "ubuntu-pc does not allow SSH tunnels" in said and "No model server" not in said
 
 
 def test_a_server_that_is_still_loading_is_waited_for(
     slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address=slow_model.address, name="fake", ssh_host="lab")
+    save(address=slow_model.address, name="fake", ssh_host="ubuntu-pc")
     slow_model.status = 503
     slow_model.body = b'{"error":{"message":"Loading model","type":"unavailable_error","code":503}}'
     command = threading.Thread(target=main, args=(["model", "ask", "x"],), kwargs={"screen": screen})
@@ -194,7 +194,7 @@ def test_a_server_that_is_still_loading_is_waited_for(
 def test_a_server_that_never_finishes_loading_is_given_up_on(
     slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address=slow_model.address, name="fake", ssh_host="lab", timeout_s=2)
+    save(address=slow_model.address, name="fake", ssh_host="ubuntu-pc", timeout_s=2)
     slow_model.status = 503
     slow_model.body = b'{"error":{"message":"Loading model"}}'
 
@@ -206,17 +206,17 @@ def test_a_server_that_never_finishes_loading_is_given_up_on(
 def test_a_model_that_is_not_there_is_explained(
     server: Server, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address=server.address, name="gone", ssh_host="lab")
+    save(address=server.address, name="gone", ssh_host="ubuntu-pc")
 
     assert main(["model", "ask", "x"], screen=screen) == 1
 
-    assert "lab does not have the model gone" in capsys.readouterr().err
+    assert "ubuntu-pc does not have the model gone" in capsys.readouterr().err
 
 
 def test_a_dropped_connection_is_made_again(
     slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address=slow_model.address, name="fake", ssh_host="lab")
+    save(address=slow_model.address, name="fake", ssh_host="ubuntu-pc")
     slow_model.delay.clear()
     command = threading.Thread(target=main, args=(["model", "ask", "x"],), kwargs={"screen": screen})
     command.start()
@@ -253,7 +253,7 @@ def test_esc_stops_at_once_while_ssh_is_connecting(ssh: Ssh, screen: FakeScreen)
         def escape_pressed(self) -> bool:
             return bool(ssh.starts)
 
-    settings = ModelSettings(ssh_host="lab", timeout_s=5)
+    settings = ModelSettings(ssh_host="ubuntu-pc", timeout_s=5)
     mouse = Impatient(monitors=screen.monitors())
     began = time.monotonic()
 
@@ -276,7 +276,7 @@ def test_this_pc_is_used_instead_only_if_that_is_turned_on(
 ) -> None:
     monkeypatch.setattr("ghostcrawler.model.ADDRESS", model.address)
     model.positions["x"] = "[500, 500]"
-    save(address="http://localhost:1/v1", name="fake", ssh_host="lab")
+    save(address="http://localhost:1/v1", name="fake", ssh_host="ubuntu-pc")
     ssh.fail("unreachable")
 
     assert main(["find", "x", "--no-save"], screen=screen) == 1
@@ -287,7 +287,7 @@ def test_this_pc_is_used_instead_only_if_that_is_turned_on(
         assert main(["find", "x", "--no-save"], screen=screen) == 0
         said = capsys.readouterr().err
         assert said.count("used fake on this PC instead") == 1
-        assert "lab can't be reached" in said
+        assert "ubuntu-pc can't be reached" in said
 
 
 def test_an_action_says_that_this_pc_was_used_instead(
@@ -296,7 +296,7 @@ def test_an_action_says_that_this_pc_was_used_instead(
     monkeypatch.setattr("ghostcrawler.model.ADDRESS", model.address)
     model.positions["x"] = "[500, 500]"
     ssh.fail("refused")
-    settings = ModelSettings(name="fake", ssh_host="lab", fall_back=True)
+    settings = ModelSettings(name="fake", ssh_host="ubuntu-pc", fall_back=True)
     mouse = FakeMouseBackend(monitors=screen.monitors())
 
     result = perform(
@@ -311,13 +311,13 @@ def test_both_reasons_are_given_if_this_pc_cannot_be_used_either(
     screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("ghostcrawler.model.ADDRESS", "http://127.0.0.1:1/v1")
-    save(ssh_host="lab", fall_back="true")
+    save(ssh_host="ubuntu-pc", fall_back="true")
     ssh.fail("unreachable")
 
     assert main(["model", "ask", "x"], screen=screen) == 1
 
     said = capsys.readouterr().err
-    assert "lab can't be reached" in said
+    assert "ubuntu-pc can't be reached" in said
     assert "This PC can't be used instead" in said and "could not be reached" in said
 
 
@@ -331,7 +331,7 @@ def test_a_failed_action_still_says_that_this_pc_was_used(
 ) -> None:
     monkeypatch.setattr("ghostcrawler.model.ADDRESS", model.address)
     model.positions["x"] = "not found"
-    save(name="fake", ssh_host="lab", fall_back="true")
+    save(name="fake", ssh_host="ubuntu-pc", fall_back="true")
     ssh.fail("unreachable")
     actions = tmp_path / "actions.json"
     actions.write_text(json.dumps({"actions": [{"type": "click", "find": "x"}]}))
@@ -349,7 +349,7 @@ def test_a_short_loss_of_the_network_does_not_end_a_comparison(
     server: Server, folder: Path, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
     server.answers["good"] = ALL_RIGHT
-    save(address=server.address, name="good", ssh_host="lab")
+    save(address=server.address, name="good", ssh_host="ubuntu-pc")
     comparing = compare(folder, [FindSettings(model=load_model_settings())], tell=lose_network(ssh))
 
     [report] = comparing
@@ -377,7 +377,7 @@ def test_comparing_through_a_tunnel_unloads_nothing_there(
 ) -> None:
     server.answers["good"] = ALL_RIGHT
     server.loaded = ["someone else's"]
-    save(address=server.address, name="good", ssh_host="lab")
+    save(address=server.address, name="good", ssh_host="ubuntu-pc")
 
     assert main(["model", "compare", str(folder)]) == 0
 
@@ -396,13 +396,13 @@ def test_comparing_never_uses_this_pc_instead(
 ) -> None:
     monkeypatch.setattr("ghostcrawler.model.ADDRESS", server.address)
     server.answers["good"] = ALL_RIGHT
-    save(name="good", ssh_host="lab", fall_back="true")
+    save(name="good", ssh_host="ubuntu-pc", fall_back="true")
     ssh.fail("unreachable")
 
     assert main(["model", "compare", str(folder)]) == 1
 
     assert server.asked == []
-    assert "lab can't be reached" in capsys.readouterr().err
+    assert "ubuntu-pc can't be reached" in capsys.readouterr().err
 
 
 # --- settings
@@ -411,7 +411,7 @@ def test_comparing_never_uses_this_pc_instead(
 def test_options_beat_the_saved_settings(
     slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    save(address="http://localhost:1/v1", name="saved", ssh_host="lab", answer_scale="pixels")
+    save(address="http://localhost:1/v1", name="saved", ssh_host="ubuntu-pc", answer_scale="pixels")
 
     # An address on its own is one that this PC can reach, as it always was.
     options = ["--address", slow_model.address, "--model", "chosen", "--answer-scale", "0-1000"]
@@ -441,10 +441,10 @@ def test_a_tunnel_can_be_chosen_or_turned_off_for_one_command(
     model.positions["x"] = "[500, 500]"
     save(address=model.address, name="fake")
 
-    assert main(["model", "ask", "x", "--ssh-host", "lab"], screen=screen) == 0
+    assert main(["model", "ask", "x", "--ssh-host", "ubuntu-pc"], screen=screen) == 0
     assert len(ssh.starts) == 1
 
-    save(ssh_host="lab")
+    save(ssh_host="ubuntu-pc")
     assert main(["model", "ask", "x", "--ssh-host", "none"], screen=screen) == 0
     assert len(ssh.starts) == 1
 
@@ -452,10 +452,10 @@ def test_a_tunnel_can_be_chosen_or_turned_off_for_one_command(
 def test_model_settings_can_be_loaded_from_python() -> None:
     assert load_model_settings() == ModelSettings()
 
-    save(name='odd "name" \u00e9', ssh_host="lab", timeout_s=30, fall_back="true")
+    save(name='odd "name" \u00e9', ssh_host="ubuntu-pc", timeout_s=30, fall_back="true")
 
     assert load_model_settings() == ModelSettings(
-        name='odd "name" \u00e9', ssh_host="lab", timeout_s=30, fall_back=True
+        name='odd "name" \u00e9', ssh_host="ubuntu-pc", timeout_s=30, fall_back=True
     )
 
 
@@ -486,7 +486,7 @@ def test_a_host_cannot_be_an_option_of_ssh() -> None:
 def test_a_tunnel_goes_only_to_the_chosen_computer() -> None:
     # The computer at the other end would otherwise send the images on, without encryption.
     with pytest.raises(ValueError, match="on that computer itself"):
-        ModelSettings(address="http://192.0.2.1:11434/v1", ssh_host="lab", allow_remote=True)
+        ModelSettings(address="http://192.0.2.1:11434/v1", ssh_host="ubuntu-pc", allow_remote=True)
 
 
 def test_settings_show_keeps_long_values_apart(capsys: pytest.CaptureFixture[str]) -> None:

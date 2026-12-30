@@ -360,12 +360,12 @@ def test_the_saved_model_finds_what_an_action_names(
         return lambda *_: Point(40, 50)
 
     monkeypatch.setattr("ghostcrawler.gui.runner.target_finder", finder_for)
-    save_setting("model.ssh_host", "lab")
+    save_setting("model.ssh_host", "ubuntu-pc")
 
     run.start(MoveAction(find="the Search button", duration_s=0))
 
     assert run.wait_for_end().how == "finished"
-    assert used == [ModelSettings(ssh_host="lab")]
+    assert used == [ModelSettings(ssh_host="ubuntu-pc")]
     assert run.mouse.moves == [Point(40, 50)]
 
 

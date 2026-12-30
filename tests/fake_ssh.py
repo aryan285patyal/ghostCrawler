@@ -14,10 +14,10 @@ import time
 from pathlib import Path
 
 FAILURES = {
-    "refused": "someone@lab: Permission denied (publickey).",
+    "refused": "someone@ubuntu-pc: Permission denied (publickey).",
     "unknown key": "Host key verification failed.",
-    "unreachable": "ssh: connect to host lab port 22: Connection timed out",
-    "no such host": "ssh: Could not resolve hostname lab: No such host is known.",
+    "unreachable": "ssh: connect to host ubuntu-pc port 22: Connection timed out",
+    "no such host": "ssh: Could not resolve hostname ubuntu-pc: No such host is known.",
 }
 
 

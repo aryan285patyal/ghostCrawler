@@ -48,10 +48,11 @@ def look_for(
     monitors = mouse.monitors()
     found: list[tuple[Point, str | None]] = []
     failed: list[Exception] = []
+    notes: list[str] = []
 
     def work() -> None:
         try:
-            with hear_notes() as notes:
+            with hear_notes(notes):
                 place = finder(description, monitor)
             found.append((place, ". ".join(notes) or None))
         except Exception as failure:
@@ -65,7 +66,7 @@ def look_for(
     if failed:
         [failure] = failed
         if isinstance(failure, (FindError, ModelError, ScreenError, OSError)):
-            raise FindError(str(failure)) from failure
+            raise FindError(". ".join([str(failure), *notes])) from failure
         reason = f"{type(failure).__name__}: {failure}"
         raise FindError(f"Could not look for {description}: {reason}") from failure
     # The position could be somewhere else by now, even if it is still on a monitor.

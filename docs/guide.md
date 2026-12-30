@@ -469,7 +469,7 @@ On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole
 | `--fall-back` | use the same model on this PC if the SSH host or its model can't be used; `--no-fall-back` turns a saved one off | off |
 | `--json` | print everything about the answer, for programs | off |
 
-To use other values every time, [save them](#save-your-settings) as `model.name`, `model.address`, `model.answer_scale`, `model.timeout_s`, `model.ssh_host` and `model.fall_back`. They then apply to `find`, `model ask`, `model compare`, `run` and the window. Options still win. `--address` on its own means a server that this PC can reach, so it also turns off a saved `ssh_host`.
+To use other values every time, [save them](#save-your-settings) as `model.name`, `model.address`, `model.answer_scale`, `model.timeout_s`, `model.ssh_host` and `model.fall_back`. They then apply to `find`, `model ask`, `model compare`, `run` and the window. Options still win, and a saved answer scale is only used for the saved model. From Python, give `perform` and `perform_all` `finder=target_finder(load_model_settings())`, as with the other saved settings. `--address` on its own means a server that this PC can reach, so it also turns off a saved `ssh_host`.
 
 llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
 
@@ -509,6 +509,8 @@ Description=Ollama, for this computer only
 ExecStart=%h/.local/opt/ollama/bin/ollama serve
 Environment=OLLAMA_HOST=127.0.0.1:11434
 Environment=OLLAMA_CONTEXT_LENGTH=8192
+Environment=LLAMA_ARG_CACHE_RAM=0
+Environment=LLAMA_ARG_CTX_CHECKPOINTS=0
 Environment=CUDA_VISIBLE_DEVICES=GPU-the-UUID-from-above
 Restart=always
 RestartSec=3
@@ -526,7 +528,9 @@ loginctl enable-linger   # so that it starts before you log in
 ~/.local/opt/ollama/bin/ollama pull qwen3.5:9b
 ```
 
-`127.0.0.1` keeps the server closed to your network, so SSH is the only way in. If Ollama was installed there with its own installer instead, set the same two `OLLAMA_` lines with `sudo systemctl edit ollama.service`.
+The two `LLAMA_ARG_` lines stop it from keeping up to 8 GB of earlier questions in ordinary memory. GhostCrawler gains nothing from them, and a computer with 16 GB became very slow.
+
+`127.0.0.1` keeps the server closed to your network, so SSH is the only way in. If Ollama was installed there with its own installer instead, set the same `Environment` lines with `sudo systemctl edit ollama.service`.
 
 **3. Save it on this PC:**
 
@@ -541,6 +545,7 @@ uv run ghostcrawler find "the Search button"
 - **If it fails,** the message says whether the computer can't be reached, SSH was refused, no model server is running there, or the model isn't there. A connection that drops is made again once.
 - **To use this PC instead when that happens,** run `settings set model.fall_back true`, and have the same model in Ollama here. GhostCrawler says so each time it does this. `model compare` never does it, because it would mix up the results.
 - **Is it on the graphics card?** `ollama ps` on that computer should say `100% GPU`.
+- **Make the tunnel this way** and not by hand with `ssh -L`. GhostCrawler takes a tunnel made by hand for a model on this PC, so `model compare` would unload other models on that computer.
 - **What stays there:** GhostCrawler asks for nothing to be kept. In its usual setting, Ollama's log has the time and length of each question, but not the image or the words.
 
 ### Compare models on your own screenshots

@@ -139,7 +139,11 @@ def model_settings(args: argparse.Namespace) -> ModelSettings:
     given = {name: value for name, value in options.items() if value is not None}
     if "address" in given:
         given.setdefault("ssh_host", NO_SSH)  # On its own, it is one that this PC can reach.
-    return ModelSettings(**load_model_settings().model_dump(exclude_unset=True) | given)
+    saved = load_model_settings()
+    kept = saved.model_dump(exclude_unset=True)
+    if given.get("name", saved.name) != saved.name:
+        kept.pop("answer_scale", None)  # Each model has its own.
+    return ModelSettings(**kept | given)
 
 
 def run_find(args: argparse.Namespace, screen: Screen | None) -> int:

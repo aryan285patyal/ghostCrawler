@@ -19,9 +19,9 @@ def say(note: str) -> None:
 
 
 @contextmanager
-def hear_notes() -> Iterator[list[str]]:
-    """Collect what is said in here, on this thread."""
-    notes: list[str] = []
+def hear_notes(notes: list[str] | None = None) -> Iterator[list[str]]:
+    """Collect what is said in here, on this thread, in notes if given."""
+    notes = [] if notes is None else notes
     token = _heard.set(notes)
     try:
         yield notes
@@ -34,7 +34,7 @@ def say_once() -> Iterator[None]:
     """Pass on what is said in here when it is over, without repeating anything."""
     notes: list[str] = []
     try:
-        with hear_notes() as notes:
+        with hear_notes(notes):
             yield
     finally:
         for note in dict.fromkeys(notes):

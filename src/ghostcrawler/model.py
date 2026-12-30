@@ -6,6 +6,7 @@ import io
 import json
 import re
 import socket
+import time
 import urllib.error
 import urllib.request
 from ipaddress import ip_address
@@ -34,6 +35,8 @@ ADDRESS = "http://localhost:11434/v1"
 """Ollama's, on the computer it runs on."""
 
 NO_SSH = "none"
+
+LOADING_CHECKED_EVERY_S = 1
 
 AnswerScale = Literal["0-1000", "pixels"]
 """What a model's numbers mean: 0 to 1000 across the image, or pixels of the image it was sent."""
@@ -244,22 +247,37 @@ def reply_to(image: "Image.Image", question: str, settings: ModelSettings) -> st
 def _ask_server(image: "Image.Image", question: str, settings: ModelSettings) -> str:
     if settings.ssh_host == NO_SSH:
         return _send(image, question, settings)
+    give_up_at = time.monotonic() + settings.timeout_s
     with keep_tunnels_open():
-        for last_try in (False, True):
+        dropped_before = False
+        while True:
             try:
-                tunnel = tunnel_to(settings.ssh_host, settings.address)
+                tunnel = tunnel_to(
+                    settings.ssh_host, settings.address, remember_failure=settings.fall_back
+                )
             except TunnelError as failure:
                 raise ModelUnavailableError(str(failure)) from failure
             try:
                 return _send(image, question, settings, tunnel)
             except _DroppedError as dropped:
-                if last_try:
+                if dropped_before:
                     raise ModelUnavailableError(str(dropped)) from dropped
-    raise AssertionError("The last try either answers or raises")
+                dropped_before = True
+            except _LoadingError as loading:
+                if time.monotonic() >= give_up_at:
+                    raise ModelError(
+                        f"The model on {settings.ssh_host} is still loading after "
+                        f"{settings.timeout_s:g} seconds"
+                    ) from loading
+                time.sleep(LOADING_CHECKED_EVERY_S)
 
 
 class _DroppedError(Exception):
     """The tunnel closed during a question."""
+
+
+class _LoadingError(Exception):
+    """The server is there, but its model is not in memory yet. Only llama-server says so."""
 
 
 def _send(
@@ -284,6 +302,8 @@ def _send(
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
+    if tunnel:
+        tunnel.forget_refusals()
     server = f"The model server {f'on {tunnel.host}' if tunnel else f'at {address}'}"
     try:
         try:
@@ -292,6 +312,8 @@ def _send(
         except urllib.error.HTTPError as refusal:
             with refusal:
                 said = refusal.read(2000).decode(errors="replace")
+            if tunnel and refusal.code == 503 and "loading model" in said.lower():
+                raise _LoadingError from refusal
             if tunnel and refusal.code == 404 and "not found" in said and "model" in said:
                 raise ModelUnavailableError(
                     f"{tunnel.host} does not have the model {settings.name}. If it uses Ollama, "
@@ -301,10 +323,8 @@ def _send(
     except (OSError, http.client.HTTPException) as failure:
         reason = failure.reason if isinstance(failure, urllib.error.URLError) else failure
         if tunnel and not isinstance(reason, TimeoutError):
-            if tunnel.nobody_listens():
-                raise ModelUnavailableError(
-                    f"No model server is running on {tunnel.host} at port {tunnel.server_port}"
-                ) from failure
+            if refused := tunnel.why_refused():
+                raise ModelUnavailableError(refused) from failure
             if not tunnel.is_open:
                 raise _DroppedError(f"The SSH connection to {tunnel.host} dropped") from failure
             raise ModelError(f"{server} broke off its answer ({reason})") from failure

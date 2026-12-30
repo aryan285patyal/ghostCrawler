@@ -102,14 +102,26 @@ class Tunnel:
         self._process.kill()  # Nothing is lost, and the other computer notices.
         self._process.wait()
 
-    def nobody_listens(self) -> bool:
-        """Whether a connection that has just failed did so because no server is there."""
+    def forget_refusals(self) -> None:
+        """Before a new connection, so that `why_refused` is about that one."""
+        self._said.clear()
+
+    def why_refused(self) -> str | None:
+        """Why the other computer did not pass on the connection that has just failed.
+
+        None if that was not the reason.
+        """
         give_up_at = time.monotonic() + LAST_WORDS_WITHIN_S
-        while time.monotonic() < give_up_at and self.is_open:
-            if any("open failed" in line for line in self._said):
-                return True
+        while True:
+            over = time.monotonic() >= give_up_at or not self.is_open
+            for line in list(self._said):
+                if "open failed: connect failed" in line:
+                    return f"No model server is running on {self.host} at port {self.server_port}"
+                if "open failed" in line:
+                    return f"{self.host} does not allow SSH tunnels ({line})"
+            if over:
+                return None
             time.sleep(LOOK_EVERY_S)
-        return any("open failed" in line for line in self._said)
 
     def _read_output(self) -> None:
         assert self._process.stdout
@@ -172,7 +184,7 @@ _open: dict[tuple[str, str], Tunnel] = {}
 _failed: dict[tuple[str, str], tuple[float, TunnelError]] = {}
 """When there was no connection last, and why."""
 _holds = 0
-_noting = threading.Lock()
+_state_lock = threading.Lock()
 """For the three above. Never held for long, so that a Stop does not have to wait."""
 _connecting = threading.Lock()
 """So that two questions at once share one tunnel."""
@@ -185,12 +197,12 @@ def keep_tunnels_open() -> Iterator[None]:
     They are closed once nothing is in here any more.
     """
     global _holds
-    with _noting:
+    with _state_lock:
         _holds += 1
     try:
         yield
     finally:
-        with _noting:
+        with _state_lock:
             _holds -= 1
             finished = [] if _holds else list(_open.values())
             if not _holds:
@@ -200,25 +212,28 @@ def keep_tunnels_open() -> Iterator[None]:
             tunnel.close()
 
 
-def tunnel_to(host: str, address: str) -> Tunnel:
+def tunnel_to(host: str, address: str, *, remember_failure: bool = False) -> Tunnel:
     """The open tunnel, or a new one if there is none or it has dropped. Raises TunnelError.
+
+    With remember_failure, one that has just failed is not tried again for a while. That is for
+    when something else can answer meanwhile.
 
     Only for use inside `keep_tunnels_open`, which closes it.
     """
     with _connecting:
-        with _noting:
+        with _state_lock:
             tunnel = _open.get((host, address))
             failed_at, failure = _failed.get((host, address), (0.0, None))
         if tunnel and tunnel.is_open:
             return tunnel
-        if failure and time.monotonic() - failed_at < FAILURE_KEPT_S:
+        if remember_failure and failure and time.monotonic() - failed_at < FAILURE_KEPT_S:
             raise failure
         try:
             tunnel = Tunnel(host, address)
         except TunnelError as failure:
-            with _noting:
+            with _state_lock:
                 _failed[host, address] = time.monotonic(), failure
             raise
-        with _noting:
+        with _state_lock:
             _open[host, address] = tunnel
         return tunnel

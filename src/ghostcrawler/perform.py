@@ -147,7 +147,7 @@ def perform_guarded(
         if waits.wait_after_s:
             waited_s += _wait(waits.wait_after_s, mouse)
     except (ActionError, FindError, OSError) as failure:
-        error = working.to_show(str(failure))
+        error = ". ".join(filter(None, [working.to_show(str(failure)), note]))
         end = mouse.position_if_readable()
     return ActionResult(
         ok=error is None,

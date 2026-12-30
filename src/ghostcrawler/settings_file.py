@@ -178,7 +178,9 @@ def _write(settings: SettingsFile) -> None:
     for section, group in settings:
         saved = group.model_dump(exclude_unset=True)
         if saved:
-            lines += [f"[{section}]", *(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in saved.items()), ""]
+            lines.append(f"[{section}]")
+            lines += [f"{name} = {json.dumps(v, ensure_ascii=False)}" for name, v in saved.items()]
+            lines.append("")
     path = settings_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

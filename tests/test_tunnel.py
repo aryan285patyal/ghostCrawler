@@ -6,7 +6,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +16,11 @@ from ghostcrawler import (
     ClickAction,
     FakeMouseBackend,
     FakeScreen,
+    FindSettings,
     ModelSettings,
     MouseStopped,
     SettingsFileError,
+    compare,
     load_model_settings,
     perform,
     target_finder,
@@ -161,6 +163,46 @@ def test_a_model_server_that_is_not_running_is_explained(
     assert "No model server is running on lab at port 1" in capsys.readouterr().err
 
 
+def test_a_computer_that_forbids_tunnels_is_explained(
+    model: FakeModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    use_lab(model)
+    ssh.fail("forbidden")
+
+    assert main(["model", "ask", "x"], screen=screen) == 1
+
+    said = capsys.readouterr().err
+    assert "lab does not allow SSH tunnels" in said and "No model server" not in said
+
+
+def test_a_server_that_is_still_loading_is_waited_for(
+    slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    save(address=slow_model.address, name="fake", ssh_host="lab")
+    slow_model.status = 503
+    slow_model.body = b'{"error":{"message":"Loading model","type":"unavailable_error","code":503}}'
+    command = threading.Thread(target=main, args=(["model", "ask", "x"],), kwargs={"screen": screen})
+    command.start()
+    wait_until(lambda: len(slow_model.requests) >= 2)
+
+    slow_model.status, slow_model.body = 200, None
+    command.join(10)
+
+    assert "512 300" in capsys.readouterr().out
+
+
+def test_a_server_that_never_finishes_loading_is_given_up_on(
+    slow_model: SlowModel, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    save(address=slow_model.address, name="fake", ssh_host="lab", timeout_s=2)
+    slow_model.status = 503
+    slow_model.body = b'{"error":{"message":"Loading model"}}'
+
+    assert main(["model", "ask", "x"], screen=screen) == 1
+
+    assert "still loading" in capsys.readouterr().err
+
+
 def test_a_model_that_is_not_there_is_explained(
     server: Server, screen: FakeScreen, ssh: Ssh, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -279,7 +321,55 @@ def test_both_reasons_are_given_if_this_pc_cannot_be_used_either(
     assert "This PC can't be used instead" in said and "could not be reached" in said
 
 
+def test_a_failed_action_still_says_that_this_pc_was_used(
+    model: FakeModel,
+    screen: FakeScreen,
+    ssh: Ssh,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ghostcrawler.model.ADDRESS", model.address)
+    model.positions["x"] = "not found"
+    save(name="fake", ssh_host="lab", fall_back="true")
+    ssh.fail("unreachable")
+    actions = tmp_path / "actions.json"
+    actions.write_text(json.dumps({"actions": [{"type": "click", "find": "x"}]}))
+
+    assert main(["run", str(actions)], FakeMouseBackend(monitors=screen.monitors()), screen) == 1
+
+    said = capsys.readouterr().err
+    assert "Did not find x" in said and "on this PC instead" in said
+
+
 # --- model compare
+
+
+def test_a_short_loss_of_the_network_does_not_end_a_comparison(
+    server: Server, folder: Path, ssh: Ssh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server.answers["good"] = ALL_RIGHT
+    save(address=server.address, name="good", ssh_host="lab")
+    comparing = compare(folder, [FindSettings(model=load_model_settings())], tell=lose_network(ssh))
+
+    [report] = comparing
+
+    assert report.gave_up is None
+    assert [each.verdict for each in report.answers].count("failed") == 1
+
+
+def lose_network(ssh: Ssh) -> Callable[[str], None]:
+    """For the second question only."""
+
+    def tell(step: str) -> None:
+        if ": 2 of" in step:
+            ssh.fail("unreachable")
+            ssh.drop()
+            wait_until(lambda: not _is_running(ssh.starts[-1]["pid"]))
+        elif ": 3 of" in step:
+            ssh.fail("ok")
+
+    return tell
 
 
 def test_comparing_through_a_tunnel_unloads_nothing_there(
@@ -330,6 +420,19 @@ def test_options_beat_the_saved_settings(
     assert "0 to 1000" in capsys.readouterr().out
     assert slow_model.requests[0]["model"] == "chosen"
     assert ssh.starts == []
+
+
+def test_a_saved_answer_scale_is_only_for_the_saved_model(
+    slow_model: SlowModel, screen: FakeScreen, capsys: pytest.CaptureFixture[str]
+) -> None:
+    save(address=slow_model.address, name="saved", answer_scale="pixels")
+    capsys.readouterr()
+
+    main(["model", "ask", "x"], screen=screen)
+    main(["model", "ask", "x", "--model", "another"], screen=screen)
+
+    first, second = capsys.readouterr().out.splitlines()
+    assert "in pixels" in first and "0 to 1000" in second
 
 
 def test_a_tunnel_can_be_chosen_or_turned_off_for_one_command(

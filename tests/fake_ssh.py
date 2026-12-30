@@ -30,9 +30,14 @@ def pump(source: socket.socket, sink: socket.socket) -> None:
         pass
 
 
-def serve(listener: socket.socket, host: str, port: int) -> None:
+def serve(mode: str, listener: socket.socket, host: str, port: int) -> None:
     while True:
         near, _ = listener.accept()
+        if mode == "forbidden":
+            refusal = "channel 3: open failed: administratively prohibited: open failed"
+            print(refusal, file=sys.stderr, flush=True)
+            near.close()
+            continue
         try:
             far = socket.create_connection((host, port), 2)
         except OSError:
@@ -57,7 +62,7 @@ def main() -> None:
     matched = re.fullmatch(r"127\.0\.0\.1:(\d+):(.+):(\d+)", forward)
     assert matched
     listener = socket.create_server(("127.0.0.1", int(matched[1])))
-    threading.Thread(target=serve, args=(listener, matched[2], int(matched[3])), daemon=True).start()
+    threading.Thread(target=serve, args=(mode, listener, matched[2], int(matched[3])), daemon=True).start()
     print("Welcome to Ubuntu")
     [said] = re.findall(r"echo ([\w-]+)", sys.argv[-1])
     print(said, flush=True)

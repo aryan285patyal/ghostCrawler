@@ -6,6 +6,7 @@ from typing import Any
 from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, Viewport
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Point
+from ghostcrawler.screen import real_screen
 
 
 def read_page(url: str, pid: int) -> BrowserPage:
@@ -16,11 +17,14 @@ def read_page(url: str, pid: int) -> BrowserPage:
     from ghostcrawler.windows_at_point import at_point
     from ghostcrawler.windows_of_apps import chrome_content, front_window
 
+    real_screen()  # Set per-monitor DPI awareness before reading any native window bounds.
     area = chrome_content(pid)
     try:
         socket = websocket.create_connection(url, timeout=3, suppress_origin=True)
         try:
             page = _Page(socket)
+            frame = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
+            context = page.world(frame)
             size = page.evaluate("({width: innerWidth, height: innerHeight, ratio: devicePixelRatio})")
             width, height, ratio = size["width"], size["height"], size["ratio"]
             if abs(width * ratio - area.width) > 2 or height * ratio > area.height + 2:
@@ -29,7 +33,7 @@ def read_page(url: str, pid: int) -> BrowserPage:
                 Point(area.left, area.bottom - round(height * ratio)), width, height, ratio
             )
             root = page.call("DOM.getDocument", depth=0)["root"]["nodeId"]
-            targets = page.controls(root)
+            targets = page.controls(root, context)
             for hidden in page.evaluate(_HIDDEN):
                 targets.append(BrowserTarget(hidden["role"], hidden["name"], (0, 0), "hidden"))
         finally:
@@ -62,13 +66,22 @@ class _Page:
                 result: dict[str, Any] = reply["result"]
                 return result
 
+    def world(self, frame: str) -> int:
+        # Use native DOM methods, even if the page has replaced them in its own world.
+        result = self.call("Page.createIsolatedWorld", frameId=frame, worldName="GhostCrawler")
+        context: int = result["executionContextId"]
+        self.context = context
+        return context
+
     def evaluate(self, expression: str) -> Any:
-        result = self.call("Runtime.evaluate", expression=expression, returnByValue=True)
+        result = self.call(
+            "Runtime.evaluate", expression=expression, contextId=self.context, returnByValue=True
+        )
         if "exceptionDetails" in result:
             raise FindError("Chrome could not read the visible page")
         return result["result"]["value"]
 
-    def controls(self, root: int) -> list[BrowserTarget]:
+    def controls(self, root: int, context: int) -> list[BrowserTarget]:
         targets: list[BrowserTarget] = []
         for role in ("button", "link"):
             nodes = self.call("Accessibility.queryAXTree", nodeId=root, role=role)["nodes"]
@@ -76,7 +89,10 @@ class _Page:
                 name = node.get("name", {}).get("value")
                 if not name or not node.get("backendDOMNodeId"):
                     continue
-                obj = self.call("DOM.resolveNode", backendNodeId=node["backendDOMNodeId"])
+                obj = self.call(
+                    "DOM.resolveNode", backendNodeId=node["backendDOMNodeId"],
+                    executionContextId=context,
+                )
                 result = self.call(
                     "Runtime.callFunctionOn", objectId=obj["object"]["objectId"],
                     functionDeclaration=_POSITION, returnByValue=True,
@@ -89,23 +105,34 @@ class _Page:
                 ))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
-            details = self.call("DOM.describeNode", nodeId=frame, depth=1)["node"]
+            details = self.call("DOM.describeNode", nodeId=frame, depth=0)["node"]
             if "contentDocument" not in details:
                 raise FindError("Cannot inspect a separate Chrome frame safely")
-            child = self.call("DOM.requestNode", objectId=self.call(
-                "DOM.resolveNode", backendNodeId=details["contentDocument"]["backendNodeId"]
-            )["object"]["objectId"])
-            targets.extend(self.controls(child["nodeId"]))
+            child_context = self.world(details["frameId"])
+            document = self.call(
+                "DOM.resolveNode", backendNodeId=details["contentDocument"]["backendNodeId"],
+                executionContextId=child_context,
+            )
+            child = self.call("DOM.requestNode", objectId=document["object"]["objectId"])
+            targets.extend(self.controls(child["nodeId"], child_context))
+        self.context = context
         return targets
 
 
 _HIDDEN = """(() => {
     const hidden = [];
     function inspect(doc) {
-        for (const node of doc.querySelectorAll('button, a[href], [role=button], [role=link]')) {
-            if (node.matches('input, textarea, [contenteditable]') ||
-                node.checkVisibility({visibilityProperty:true, opacityProperty:true})) continue;
-            const name = node.getAttribute('aria-label') || node.textContent.trim();
+        const selector = 'button, a[href], input[type=button], input[type=submit], [role=button], [role=link]';
+        for (const node of doc.querySelectorAll(selector)) {
+            const inputButton = node.matches('input[type=button], input[type=submit]');
+            if ((!inputButton && node.matches('input, textarea, [contenteditable]')) ||
+                node.checkVisibility({visibilityProperty:true})) continue;
+            const labels = (node.getAttribute('aria-labelledby') || '').split(/\s+/)
+                .map(id => doc.getElementById(id))
+                .filter(label => label && !label.matches('input, textarea, [contenteditable]'))
+                .map(label => label.textContent.trim()).join(' ');
+            const name = labels || node.getAttribute('aria-label') ||
+                (inputButton ? node.value : node.textContent.trim());
             const role = node.getAttribute('role') || (node.matches('a') ? 'link' : 'button');
             if (name && ['link','button'].includes(role)) hidden.push({name,role});
         }
@@ -132,6 +159,11 @@ _POSITION = """function () {
         node = view.frameElement;
         if (!node) throw Error('Frame cannot be placed');
         const frame = node.getBoundingClientRect();
+        const style = node.ownerDocument.defaultView.getComputedStyle(node);
+        if (style.transform !== 'none' || style.padding !== '0px' ||
+            Math.abs(frame.width - node.offsetWidth) > 1 ||
+            Math.abs(frame.height - node.offsetHeight) > 1)
+            throw Error('Frame has a non-standard transform');
         x += frame.left + node.clientLeft;
         y += frame.top + node.clientTop;
         view = node.ownerDocument.defaultView;

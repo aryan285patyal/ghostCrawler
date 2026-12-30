@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from http.client import HTTPConnection, HTTPException
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,8 +32,16 @@ def open_chrome(address: str) -> None:
         url = urlsplit(address)
     except ValueError as failure:
         raise FindError("Give a valid address for Chrome") from failure
-    if url.scheme not in ("http", "https", "file") or url.username or url.password:
+    web = url.scheme in ("http", "https") and bool(url.hostname)
+    local_file = (
+        url.scheme == "file" and not url.netloc and len(url.path) >= 4
+        and url.path[0] == "/" and url.path[1].isascii() and url.path[1].isalpha()
+        and url.path[2:4] == ":/"
+    )
+    if not (web or local_file) or url.username or url.password:
         raise FindError("Give an HTTP, HTTPS or local file address without credentials")
+    if find_spec("websocket") is None:
+        raise FindError("Install the browser extra with uv sync --extra browser")
     paths = [
         Path(os.environ[key]) / "Google/Chrome/Application/chrome.exe"
         for key in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if key in os.environ

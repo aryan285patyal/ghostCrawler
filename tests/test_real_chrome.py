@@ -1,6 +1,7 @@
 """Exercise the dedicated Chrome on local fixtures only. Run with -m real_apps."""
 
 import ctypes
+import subprocess
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ pytestmark = [
 def test_chrome_finds_controls_in_a_real_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("websocket")
     from test_real_gui import OwnMouse
 
     from ghostcrawler.chrome_page import read_page
@@ -60,12 +62,19 @@ def test_chrome_finds_controls_in_a_real_window(
         for name, reason in [
             ("Unknown", "No match"), ("Duplicate", "Several matches"),
             ("Hidden", "hidden"), ("Covered", "covered"), ("Below", "outside the visible"),
+            ("Hidden name", "hidden"), ("Hidden input", "hidden"), ("Transparent", "hidden"),
         ]:
             mouse = FakeMouseBackend()
             result = perform(ClickAction(find=f"the {name} button"), mouse, finder=finder)
             assert not result.ok and reason in (result.error or ""), (name, result)
             assert not mouse.calls
         assert main(["browser", "find", "the Search button"]) == 0
+        fresh = subprocess.run(
+            [sys.executable, "-m", "ghostcrawler", "browser", "find", "the Search button"],
+            capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15,
+        )
+        assert fresh.returncode == 0, fresh.stderr
+        assert fresh.stdout.strip() == str(finder("the Search button", None))
         if len(screen.monitors()) > 1:
             from ghostcrawler.windows_of_apps import restore
             from ghostcrawler.windows_sizing import place
@@ -77,6 +86,15 @@ def test_chrome_finds_controls_in_a_real_window(
             time.sleep(0.8)
             assert finder("the Search button", 2) in second
             assert finder("the In frame button", 2) in second
+            result = perform(
+                ClickAction(find="the Search button", monitor=2, duration_s=0.2),
+                OwnMouse([pid]), finder=finder,
+            )
+            assert result.ok, result.error
+            assert finder("the Confirmed button", 2) == result.end
+            assert front_window() == hwnd
+            assert perform(PressAction(keys="ctrl+r"), OwnMouse([pid])).ok
+            time.sleep(0.8)
             print("Second monitor placement passed")
             place(hwnd, area_of(1, screen))
             time.sleep(0.8)

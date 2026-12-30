@@ -312,6 +312,8 @@ def _carry_out(
             move()
             if recheck:
                 recheck()
+                if mouse.position() != action.target:
+                    raise FindError("The pointer moved while checking the target")
     if isinstance(action, ClickAction):
         _while_pressed(action.button, mouse, working, lambda: mouse.wait(settings.click_hold_s))
 

@@ -114,3 +114,19 @@ def test_esc_stops_a_browser_lookup_before_any_input() -> None:
         assert not mouse.calls
     finally:
         release.set()
+
+
+def test_a_small_pointer_movement_during_the_final_lookup_prevents_the_press() -> None:
+    mouse = FakeMouseBackend()
+
+    def read() -> BrowserPage:
+        if mouse.calls:
+            mouse.move_to(Point(129, 140))
+        return BrowserPage(
+            Viewport(Point(20, 100), 600, 400, 1), (BrowserTarget("button", "Go", (100, 40)),)
+        )
+
+    finder = browser_finder(read, FakeScreen(Image.new("RGB", (800, 600))))
+    result = perform(ClickAction(find="the Go button", duration_s=0), mouse, finder=finder)
+    assert not result.ok and "pointer moved" in (result.error or "")
+    assert ("press", "left") not in mouse.calls

@@ -54,6 +54,7 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
         name, _, role = wanted.rpartition(" ")
         if not name or role not in ("button", "link"):
             raise FindError('Name a button or link, such as "the Search button"')
+        monitor_area = area_of(1 if monitor is None else monitor, screen or real_screen())
         page = read_page()
         # "the" can be part of the accessible name. Refuse if both readings match.
         names = {name, name.removeprefix("the ")}
@@ -70,7 +71,7 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
         if target.obstruction:
             raise FindError(f"The {target.name} {role} is {target.obstruction}")
         point = page.viewport.desktop_position(target.centre)
-        if point not in area_of(1 if monitor is None else monitor, screen or real_screen()):
+        if point not in monitor_area:
             raise FindError("The control is outside the chosen monitor")
         if page.check_window:
             page.check_window(point)

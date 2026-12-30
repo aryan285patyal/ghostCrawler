@@ -15,7 +15,15 @@
 <a href="#here">Read more</a>
 <button>Duplicate</button><button>Duplicate</button>
 <button hidden>Hidden</button>
+<span id="label" hidden>Hidden name</span>
+<button hidden aria-labelledby="label">Other text</button>
+<input type="button" value="Hidden input" hidden>
+<button style="opacity:0">Transparent</button>
 <div id="covered"><button>Covered</button><div id="cover"></div></div>
 <iframe title="Child controls" src="frame.html"></iframe>
 <button id="below">Below</button>
+<script>
+  // Page scripts must not be able to change the Finder's hit test.
+  document.elementFromPoint = () => document.querySelector('button');
+</script>
 </html>

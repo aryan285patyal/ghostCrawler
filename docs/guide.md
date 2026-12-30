@@ -591,6 +591,7 @@ uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
 uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window and in the GUI
 uv run pytest -m real_keyboard  # Windows only, types into its own window and into the GUI, and moves the real pointer
 uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
+uv run --extra browser pytest -m real_apps tests/test_real_chrome.py  # Windows, with Chrome installed
 uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor, and clicks one in its own window
 uv run mypy
 ```

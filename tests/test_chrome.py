@@ -21,8 +21,11 @@ def test_chrome_mode_fails_closed_without_a_browser(
     assert not mouse.calls
 
 
-def test_browser_open_rejects_credentials_without_repeating_them(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("address", [
+    "https://user:secret@example.invalid/", "file://example.invalid/share", "https:",
+])
+def test_browser_open_rejects_unsafe_addresses_without_repeating_them(
+    capsys: pytest.CaptureFixture[str], address: str,
 ) -> None:
-    assert main(["browser", "open", "https://user:secret@example.invalid/"]) == 1
+    assert main(["browser", "open", address]) == 1
     assert "secret" not in capsys.readouterr().err

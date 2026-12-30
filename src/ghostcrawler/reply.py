@@ -35,7 +35,12 @@ _PAIR = TypeAdapter(tuple[Number, Number])
 _BOX = TypeAdapter(tuple[Number, Number, Number, Number])
 
 _BRACKET = re.compile(r"[{\[]")
-_ROUND_BRACKETS = re.compile(r"\(([-+0-9.eE,\s]+)\)")
+_ROUND_BRACKETS = re.compile(r"\(([-+0-9.eE\s]+(?:,[-+0-9.eE\s]+)+)\)")
+"""Numbers with commas between them."""
+_SUM = re.compile(r"\([-+0-9.eE\s,]+\)")
+"""Any other numbers in round brackets, such as (500 + 524)."""
+_FORMAT = re.compile(r"""[\[({]\s*(?:"x"\s*:\s*)?x\s*,\s*(?:"y"\s*:\s*)?y\s*[\])}]""", re.IGNORECASE)
+"""[x, y], (x, y) or {"x": x, "y": y} in letters, from a model that repeats how it was asked to answer."""
 _NAMES_A_POSITION = re.compile("point|box|coord|position|cent|middle", re.IGNORECASE)
 """What {"bbox_2d": [1, 2, 3, 4]} has and {"size": [20, 10]} does not."""
 _SIZES = {"width", "height", "w", "h"}
@@ -45,8 +50,9 @@ def positions_in(reply: str) -> list[Position]:
     """Every different position in the reply, in order: a point, or the middle of a box.
 
     There are none if any part that looks like data cannot be read, or it says "not found".
+    A model that shows its working may mention a corner first, so then the position must come last.
     """
-    answer = _after_thinking(reply)
+    answer, formats = _FORMAT.subn(" ", _after_thinking(reply))
     # (512, 300) means the same as [512, 300], which is JSON.
     answer = _ROUND_BRACKETS.sub(r"[\1]", answer)
     try:
@@ -55,6 +61,8 @@ def positions_in(reply: str) -> list[Position]:
     except (ValueError, RecursionError):
         return []
     if "not found" in words.lower():
+        return []
+    if (formats or _SUM.search(answer)) and not _ends_with_data(answer):
         return []
     return list(dict.fromkeys(found))
 
@@ -68,6 +76,12 @@ def says_yes(reply: str) -> bool:
 def _after_thinking(reply: str) -> str:
     """Only what comes after the model's thinking counts, and it may never have finished."""
     return reply.rpartition("</think>")[2].partition("<think>")[0]
+
+
+def _ends_with_data(text: str) -> bool:
+    """Whether no words or numbers follow the last JSON object or list."""
+    end = max(text.rfind("]"), text.rfind("}"))
+    return re.search(r"\w", text[end + 1 :]) is None
 
 
 def _split(text: str) -> tuple[list[Any], str]:

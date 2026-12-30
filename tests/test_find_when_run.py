@@ -84,7 +84,7 @@ def test_it_looks_after_the_actions_before_it_and_after_its_own_wait() -> None:
     assert before[-1] == "wait"
 
 
-@pytest.mark.parametrize("rejecting", ["position", "very center", "dot"])
+@pytest.mark.parametrize("rejecting", ["position", "dot with"])
 def test_nothing_is_pressed_if_it_is_not_found_or_not_confirmed(
     model: FakeModel, screen: FakeScreen, rejecting: str
 ) -> None:

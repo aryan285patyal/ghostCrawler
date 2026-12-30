@@ -5,12 +5,16 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
+from statistics import mean, pstdev
 from typing import Any, TypeVar
 
 import pytest
 
-from ghostcrawler import ActionResult, ClickAction, MouseStopped, TypeAction, perform, perform_all
+from ghostcrawler import ActionResult, ClickAction, MouseStopped, Point, TypeAction, perform, perform_all
 from ghostcrawler.backend import real_mouse
+from ghostcrawler.bench.checks import CHECKS
+from ghostcrawler.bench.judging import PageEvent, Seen
 from ghostcrawler.keyboard import real_keyboard
 
 T = TypeVar("T")
@@ -61,7 +65,7 @@ class TextBox:
         user32().DestroyWindow(self.window)
 
 
-def watch(act: Callable[[], T]) -> T:
+def watch(act: Callable[[], T], on_key: Callable[[int, int, int], None] | None = None) -> T:
     """Do something in the background while the test's windows receive what is typed."""
     from ctypes import wintypes
 
@@ -73,6 +77,8 @@ def watch(act: Callable[[], T]) -> T:
             while user32().PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
                 user32().TranslateMessage(ctypes.byref(message))
                 user32().DispatchMessageW(ctypes.byref(message))
+                if on_key and message.message in (0x0100, 0x0102):  # WM_KEYDOWN, WM_CHAR
+                    on_key(message.message, message.wParam, message.time)
             time.sleep(0.001)
             settled += acting.done()
         return acting.result()
@@ -120,6 +126,75 @@ def test_typing_takes_the_requested_time(box: TextBox) -> None:
 
     assert result.ok, result.error
     assert result.duration_s == pytest.approx(2, rel=0.05)
+
+
+@pytest.mark.parametrize("variation", [0.0, 0.5])
+def test_real_key_intervals_follow_the_requested_rhythm(box: TextBox, variation: float) -> None:
+    text = "abc def. ghi jkl. mno pqr. stu vwx."
+    times: list[int] = []
+    action = TypeAction(text=text, words_per_minute=150, gap_variation=variation, typos=0, seed=12)
+    def observe(message: int, key: int, timestamp: int) -> None:
+        if message == 0x0102:
+            times.append(timestamp)
+
+    result = watch(lambda: perform(action), observe)
+    assert result.ok and box.text() == text
+    assert len(times) == len(text)
+    gaps = [b - a for a, b in pairwise(times)]
+    assert mean(gaps) == pytest.approx(80, rel=0.1)
+    spread = pstdev(gaps) / mean(gaps)
+    print(f"variation {variation}, mean {mean(gaps):.1f} ms, spread {spread:.1%}")
+    if variation:
+        assert spread > 0.2
+        words = [gap for c, gap in zip(text, gaps) if c == " "]
+        inside = [gap for c, gap in zip(text, gaps) if c.isalpha()]
+        assert mean(words) > mean(inside)
+    else:
+        assert spread < 0.2
+
+
+def test_real_backspaces_correct_typos_before_enter_and_tab(box: TextBox) -> None:
+    text = "Write\nNotes\tDone"
+    events: list[str] = []
+
+    def observe(message: int, key: int, timestamp: int) -> None:
+        if message != 0x0102:
+            return
+        character = chr(key)
+        if character in ("\r", "\t"):
+            assert box.text() == text[:len(box.text())]
+        events.append(character)
+
+    action = TypeAction(text=text, words_per_minute=100, typos=100, seed=21)
+    result = watch(lambda: perform(action), observe)
+    assert result.ok and result.typed_characters == len(text)
+    assert box.text() == text
+    assert events.count("\b") == sum(c.isalpha() for c in text)
+    assert events.count("\r") == events.count("\t") == 1
+    print(f"{events.count(chr(8))} real Backspaces and exact final text")
+
+
+def test_the_bench_judges_real_windows_typing_and_correction(box: TextBox) -> None:
+    """Feed the Bench the changes received by a real edit control, including Backspace."""
+    events: list[PageEvent] = []
+    point = Point(0, 0)
+
+    def observe(message: int, key: int, timestamp: int) -> None:
+        if message == 0x0100 and key == 8:
+            events.append(PageEvent(kind="keydown", x=0, y=0, t=timestamp, key="backspace"))
+        elif message == 0x0102:
+            # Windows can deliver the halves of an emoji separately.
+            text = box.text()
+            if not text or not 0xD800 <= ord(text[-1]) <= 0xDFFF:
+                events.append(PageEvent(kind="text", x=0, y=0, t=timestamp, text=text))
+
+    for name in ("Type text", "Correct a typo"):
+        check = next(check for check in CHECKS if check.name == name)
+        events.clear()
+        result = watch(lambda: perform(check.action(point)), observe)
+        findings = check.judge(Seen(events, point, point, 1), result)
+        assert all(finding.ok for finding in findings), findings
+        print(name, [finding.detail for finding in findings])
 
 
 def press_escape() -> None:

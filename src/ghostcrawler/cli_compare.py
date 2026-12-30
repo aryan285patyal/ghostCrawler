@@ -14,6 +14,7 @@ from ghostcrawler.cli_vision import add_model_options, model_settings
 from ghostcrawler.compare import Comparison, Counts, ModelReport, compare, save_comparison
 from ghostcrawler.find import FindSettings
 from ghostcrawler.model import AnswerScale, ModelSettings
+from ghostcrawler.settings_file import SettingsFileError
 from ghostcrawler.test_set import TestSetError
 from ghostcrawler.validation import explain
 
@@ -69,6 +70,8 @@ def run_compare(args: argparse.Namespace) -> int:
         ]
     except ValidationError as invalid:
         return _fail(explain(invalid))
+    except SettingsFileError as damaged:
+        return _fail(str(damaged))
     reports: list[ModelReport] = []
     saved: Path | None = None
     problems: list[str] = []

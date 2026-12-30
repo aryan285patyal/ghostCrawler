@@ -14,8 +14,9 @@ from ghostcrawler.action_file import ActionFileError, write_actions
 from ghostcrawler.find import FindError, FindResult, FindSettings, find_with_image
 from ghostcrawler.find_record import save_find_record
 from ghostcrawler.image_file import ImageFileError, open_image
-from ghostcrawler.model import AnswerScale, ModelError, ModelSettings
+from ghostcrawler.model import NO_SSH, AnswerScale, ModelError, ModelSettings
 from ghostcrawler.screen import Screen, ScreenError
+from ghostcrawler.settings_file import SettingsFileError, load_model_settings
 from ghostcrawler.validation import explain
 
 if TYPE_CHECKING:
@@ -84,6 +85,17 @@ def add_model_options(command: argparse._ActionsContainer, several: bool = False
         default=None,
         help="allow a model that is not on this PC, which will be sent the image",
     )
+    command.add_argument(
+        "--ssh-host",
+        metavar="HOST",
+        help="use the model server on this computer, through SSH; the address is then as that "
+        "computer sees it, and none turns this off (default: the saved one)",
+    )
+    command.add_argument(
+        "--fall-back",
+        action=argparse.BooleanOptionalAction,
+        help="use the same model in Ollama on this PC if the SSH host or its model cannot be used",
+    )
     if several:
         command.add_argument(
             "--model",
@@ -122,8 +134,16 @@ def add_model_options(command: argparse._ActionsContainer, several: bool = False
 
 
 def model_settings(args: argparse.Namespace) -> ModelSettings:
+    """The saved settings, with what was given on the command line in their place."""
     options = {name: getattr(args, name) for name in ModelSettings.model_fields}
-    return ModelSettings(**{name: value for name, value in options.items() if value is not None})
+    given = {name: value for name, value in options.items() if value is not None}
+    if "address" in given:
+        given.setdefault("ssh_host", NO_SSH)  # On its own, it is one that this PC can reach.
+    saved = load_model_settings()
+    kept = saved.model_dump(exclude_unset=True)
+    if given.get("name", saved.name) != saved.name:
+        kept.pop("answer_scale", None)  # Each model has its own.
+    return ModelSettings(**kept | given)
 
 
 def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
@@ -147,7 +167,9 @@ def run_find(args: argparse.Namespace, screen: Screen | None) -> int:
         return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
-    except (ActionFileError, FindError, ImageFileError, ModelError, ScreenError, OSError) as failure:
+    except (
+        ActionFileError, FindError, ImageFileError, ModelError, ScreenError, SettingsFileError, OSError
+    ) as failure:
         return _fail(str(failure))
     if args.json:
         # Only plain characters, because Windows cannot pipe every other one.

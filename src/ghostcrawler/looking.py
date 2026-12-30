@@ -6,6 +6,7 @@ from collections.abc import Callable
 from ghostcrawler.find import FindError, FindSettings, find
 from ghostcrawler.geometry import Point
 from ghostcrawler.model import ModelError, ModelSettings
+from ghostcrawler.notes import hear_notes
 from ghostcrawler.screen import Screen, ScreenError
 from ghostcrawler.stopping import GuardedMouse
 
@@ -35,20 +36,25 @@ def target_finder(model: ModelSettings = ModelSettings(), screen: Screen | None 
     return look
 
 
-def look_for(description: str, monitor: int | None, finder: Finder, mouse: GuardedMouse) -> Point:
-    """Where the described thing is.
+def look_for(
+    description: str, monitor: int | None, finder: Finder, mouse: GuardedMouse
+) -> tuple[Point, str | None]:
+    """Where the described thing is, and anything the user should know about how it was found.
 
     Raises FindError if there is no answer to use, and MouseStopped at once if the user wants
     the mouse. A model can take a long time to answer, so it is asked in a thread of its own.
     After a Stop that thread is left to finish alone, and its answer is not used.
     """
     monitors = mouse.monitors()
-    found: list[Point] = []
+    found: list[tuple[Point, str | None]] = []
     failed: list[Exception] = []
+    notes: list[str] = []
 
     def work() -> None:
         try:
-            found.append(finder(description, monitor))
+            with hear_notes(notes):
+                place = finder(description, monitor)
+            found.append((place, ". ".join(notes) or None))
         except Exception as failure:
             failed.append(failure)
 
@@ -60,7 +66,7 @@ def look_for(description: str, monitor: int | None, finder: Finder, mouse: Guard
     if failed:
         [failure] = failed
         if isinstance(failure, (FindError, ModelError, ScreenError, OSError)):
-            raise FindError(str(failure)) from failure
+            raise FindError(". ".join([str(failure), *notes])) from failure
         reason = f"{type(failure).__name__}: {failure}"
         raise FindError(f"Could not look for {description}: {reason}") from failure
     # The position could be somewhere else by now, even if it is still on a monitor.

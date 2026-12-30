@@ -34,6 +34,7 @@ from ghostcrawler.settings import (
     MouseSettings,
 )
 from ghostcrawler.stopping import GuardedMouse, MouseStopped
+from ghostcrawler.tunnel import keep_tunnels_open
 from ghostcrawler.typing_plan import typing_plan
 from ghostcrawler.window_point import desktop_action
 from ghostcrawler.working_window import WorkingWindow
@@ -115,7 +116,7 @@ def perform_guarded(
         if wanted := to_find(action):
             looked = time.perf_counter()
             try:
-                found = look_for(*wanted, finder or target_finder(), mouse)
+                found, note = look_for(*wanted, finder or target_finder(), mouse)
             finally:
                 looked_s = time.perf_counter() - looked
             action = action.model_copy(
@@ -146,7 +147,7 @@ def perform_guarded(
         if waits.wait_after_s:
             waited_s += _wait(waits.wait_after_s, mouse)
     except (ActionError, FindError, OSError) as failure:
-        error = working.to_show(str(failure))
+        error = ". ".join(filter(None, [working.to_show(str(failure)), note]))
         end = mouse.position_if_readable()
     return ActionResult(
         ok=error is None,
@@ -193,13 +194,14 @@ def perform_all(
     check_targets(actions, guarded)
     working = WorkingWindow(apps, apps_settings)
     check_list(actions, working)
-    for action in actions:
-        result = perform_guarded(
-            action, guarded, settings, keyboard, keyboard_settings, finder, working
-        )
-        yield result
-        if not result.ok:
-            return
+    with keep_tunnels_open():  # For the next Action that has to look for something.
+        for action in actions:
+            result = perform_guarded(
+                action, guarded, settings, keyboard, keyboard_settings, finder, working
+            )
+            yield result
+            if not result.ok:
+                return
 
 
 def check_targets(actions: Sequence[Action], mouse: MouseBackend | GuardedMouse) -> None:

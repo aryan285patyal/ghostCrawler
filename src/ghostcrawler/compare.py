@@ -25,6 +25,7 @@ from ghostcrawler.test_set import (
     load_test_set,
     write_safely,
 )
+from ghostcrawler.tunnel import keep_tunnels_open
 
 if TYPE_CHECKING:
     # Not imported when running: loading Pillow would slow down every other command.
@@ -153,7 +154,13 @@ def compare(
     _check(folder, test_set)
     keep_out_of_git(folder)  # Now, and not after an hour of asking.
     for settings in models:
-        yield _try(folder, test_set, settings, tell, video_memory or _video_memory)
+        # Another model answering instead would be counted as this one.
+        only = settings.model_copy(
+            update={"model": settings.model.model_copy(update={"fall_back": False})}
+        )
+        with keep_tunnels_open():
+            report = _try(folder, test_set, only, tell, video_memory or _video_memory)
+        yield report
 
 
 def save_comparison(folder: Path, comparison: Comparison) -> Path:
@@ -199,6 +206,8 @@ def _try(
 
     def note_memory() -> None:
         # Not while it answers: servers take what they need when they load the model.
+        if not settings.model.uses_this_pc:
+            return
         if (used := video_memory(settings.model.address)) is not None:
             memory.append(used)
 

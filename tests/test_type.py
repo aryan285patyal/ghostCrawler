@@ -26,7 +26,7 @@ from ghostcrawler.backend import StopCheck
 from ghostcrawler.cli import main
 
 SECRET = "pa55wörd"
-SLOW = KeyboardSettings(words_per_minute=120)  # 0.1 seconds for each character.
+SLOW = KeyboardSettings(words_per_minute=120, gap_variation=0, typos=0)  # 0.1 seconds per character.
 
 
 def waits(mouse: FakeMouseBackend) -> list[float]:
@@ -47,7 +47,7 @@ def test_text_is_typed_one_character_at_a_time_at_a_steady_speed() -> None:
 def test_the_speed_can_come_from_the_action() -> None:
     mouse = FakeMouseBackend()
 
-    perform(TypeAction(text="ab", words_per_minute=12), mouse, keyboard=FakeKeyboardBackend())
+    perform(TypeAction(text="ab", words_per_minute=12, typos=0), mouse, keyboard=FakeKeyboardBackend())
 
     assert waits(mouse) == pytest.approx([1])
 
@@ -126,7 +126,7 @@ def test_the_user_can_stop_typing(event: str, reason: str) -> None:
     keyboard = FakeKeyboardBackend()
 
     with pytest.raises(MouseStopped, match=reason):
-        perform(TypeAction(text="abcdef"), BusyDesk(keyboard, 3, event), keyboard=keyboard)
+        perform(TypeAction(text="abcdef", typos=0), BusyDesk(keyboard, 3, event), keyboard=keyboard)
     assert keyboard.typed == list("abc")
 
 
@@ -140,7 +140,7 @@ def test_the_user_can_stop_typing(event: str, reason: str) -> None:
 def test_nothing_is_typed_into_another_window(event: str, error: str) -> None:
     keyboard = FakeKeyboardBackend()
 
-    result = perform(TypeAction(text="abcdef"), BusyDesk(keyboard, 3, event), keyboard=keyboard)
+    result = perform(TypeAction(text="abcdef", typos=0), BusyDesk(keyboard, 3, event), keyboard=keyboard)
 
     assert (result.ok, result.error, result.typed_characters) == (False, error, 3)
     assert keyboard.typed == list("abc")
@@ -177,7 +177,7 @@ def test_input_that_windows_refuses_is_reported() -> None:
                 raise OSError("input refused")
             super().type_character(character)
 
-    result = perform(TypeAction(text=SECRET), FakeMouseBackend(), keyboard=RefusedKeyboard())
+    result = perform(TypeAction(text=SECRET, typos=0), FakeMouseBackend(), keyboard=RefusedKeyboard())
 
     assert (result.ok, result.error, result.typed_characters) == (False, "input refused", 2)
 
@@ -198,7 +198,8 @@ def test_typing_between_mouse_actions() -> None:
 
 def test_the_command_types(capsys: pytest.CaptureFixture[str]) -> None:
     mouse, keyboard = FakeMouseBackend(), FakeKeyboardBackend()
-    options = ["--speed", "12", "--wait-before", "3", "--wait-after", "2"]
+    options = ["--speed", "12", "--variation", "0", "--typos", "0",
+               "--wait-before", "3", "--wait-after", "2"]
 
     assert main(["keyboard", "type", SECRET, *options], mouse, keyboard=keyboard) == 0
     assert "".join(keyboard.typed) == SECRET
@@ -232,7 +233,7 @@ def test_what_is_typed_is_never_shown(
 ) -> None:
     keyboard = FakeKeyboardBackend()
     file = tmp_path / "actions.json"
-    file.write_text(json.dumps({"actions": [{"type": "type", "text": SECRET}]}))
+    file.write_text(json.dumps({"actions": [{"type": "type", "text": SECRET, "typos": 0}]}))
 
     main(
         ["run", str(file), *["--json"] * as_json],
@@ -307,6 +308,7 @@ def test_text_of_several_words_needs_quotes(capsys: pytest.CaptureFixture[str]) 
 
 
 def test_a_saved_speed_is_used_until_an_option_beats_it() -> None:
+    assert main(["settings", "set", "keyboard.typos", "0"]) == 0
     assert main(["settings", "set", "keyboard.words_per_minute", "120"]) == 0
     saved, chosen = FakeMouseBackend(), FakeMouseBackend()
 

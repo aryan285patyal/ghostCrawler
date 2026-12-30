@@ -16,12 +16,27 @@ from ghostcrawler import Area, FakeKeyboardBackend, FakeMouseBackend, Point
 from ghostcrawler.bench import page as bench_page
 from ghostcrawler.bench import run as bench_run
 from ghostcrawler.bench.checks import CHECKS
-from ghostcrawler.bench.judging import PageEvent
+from ghostcrawler.bench.judging import PageEvent, Seen
 from ghostcrawler.cli import main
 from ghostcrawler.settings import Button
 from ghostcrawler.backend import StopCheck
 
 SCALE = 2
+
+
+@pytest.mark.parametrize(("gaps", "uneven"), [([80] * 6, False), ([40, 90, 50, 180, 60, 60], True)])
+def test_the_bench_distinguishes_uneven_typing_from_steady_typing(
+    gaps: list[int], uneven: bool
+) -> None:
+    times = [0]
+    for gap in gaps:
+        times.append(times[-1] + gap)
+    events = [PageEvent(kind="text", x=0, y=0, t=t, text="a" * (i + 1))
+              for i, t in enumerate(times)]
+    seen = Seen(events, Point(0, 0), Point(0, 0), 1)
+    assert seen.uneven_typing().ok is uneven
+
+
 SCREEN = Area(-1920, 0, 0, 1080)
 SECTIONS = {
     "Move A": (100.0, 60.0),
@@ -85,6 +100,9 @@ class WatchedKeyboard(FakeKeyboardBackend):
 
     def type_character(self, character: str) -> None:
         super().type_character(character)
+        self._show_text()
+
+    def _show_text(self) -> None:
         now = (time.perf_counter() + self.mouse.skipped_s) * 1000
         text = "".join(self.typed)
         self.mouse.seen.append({"kind": "text", "x": 0, "y": 0, "t": now, "text": text})
@@ -98,6 +116,21 @@ class WatchedKeyboard(FakeKeyboardBackend):
             self.mouse.seen.append(
                 {"kind": f"key{direction}", "x": 0, "y": 0, "t": now, "key": browser_key}
             )
+            if direction == "down" and key == "backspace":
+                self._show_text()
+
+
+@pytest.mark.parametrize(("changes", "corrected"), [
+    (["x", "", "a"], True), (["a"], False), (["x", "", "b"], False), (["a", "", "a"], False)
+])
+def test_the_bench_requires_a_wrong_letter_and_its_correction(
+    changes: list[str], corrected: bool
+) -> None:
+    events = [PageEvent(kind="text", x=0, y=0, t=i, text="prefix" + value)
+              for i, value in enumerate(changes)]
+    events.insert(1, PageEvent(kind="keydown", x=0, y=0, t=1, key="backspace"))
+    seen = Seen(events, Point(0, 0), Point(0, 0), 1)
+    assert seen.corrected_typo("a").ok is corrected
 
 
 class Browser:

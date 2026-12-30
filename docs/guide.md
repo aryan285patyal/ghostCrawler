@@ -127,7 +127,7 @@ Each Action has a `type` and its own fields, and any that are left out use your 
 - `move` needs `x` and `y`. It can `hold` a button, `left` or `right`.
 - `click` can have `x` and `y`, `button` and `click_hold_s`.
 - `hold` needs `hold_s`, and can have `button`.
-- `type` needs `text`, and can have `words_per_minute`.
+- `type` needs `text`, and can have `words_per_minute`, `gap_variation`, `typos` and `seed`.
 - `open`, `switch` and `close` say [which App to work in](#work-in-one-app).
 - `move` and `click` can also have `duration_s`, `speed`, `curve_std`, `jitter_std_px`, `jitter_spacing_px`, `figure`, `figure_size_px`, `figure_at` and `seed`.
 - All of them can have `wait_before_s` and `wait_after_s`. A wait after one Action and a wait before the next add together.
@@ -269,16 +269,21 @@ uv run ghostcrawler keyboard type "Hello, José 🙂" --wait-before 3
 
 - **Any text works,** whatever your keyboard layout. A new line presses Enter and a tab presses Tab.
 - **`--speed`** is in words per minute, from the first character to the last, counting five characters as a word. The default is 80.
+- **`--variation`** controls how uneven the gaps are, from 0 for steady typing to 1. The default is 0.35. The pauses after words, sentences and new lines count toward the overall speed. Save this as `keyboard.gap_variation`. For identical gaps throughout, use `--variation 0 --typos 0`. A correction includes its own pause before Backspace.
+- **`--typos`** sets the expected number of mistakes per 100 QWERTY letters, from 0 to 100. The default is 1. A neighbouring letter is erased with Backspace and corrected before Enter, Tab or the end. Use `--typos 0` for passwords and boxes that react to every key. Save the rate as `keyboard.typos`.
+- **`--seed`** repeats the timing and mistakes for the same text and settings.
 - **Another window coming to the front stops it,** so that the text does not go to the wrong place. If it appears at the very moment of a key press, that one character can still reach it.
 - **Your own typing does not stop it.** Letters you press meanwhile end up among its own. Only Esc and moving the mouse stop it.
 - **A text that starts with a dash** needs `--` just before it, after any options.
 - **Windows running as administrator ignore it,** and GhostCrawler cannot tell that they did.
 
+The [typing study by Dhakal and colleagues](https://userinterfaces.aalto.fi/136Mkeystrokes/resources/chi-18-analysis.pdf#page=5) shows a long tail of slower key intervals. GhostCrawler models this with a lognormal distribution and scales the gaps to the requested duration.
+
 What was typed never appears in results or errors, only how many characters. The command itself stays in your terminal's history though, so pipe in anything private instead. The first line here keeps accents intact in older versions of PowerShell:
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new()
-Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --wait-before 3
+Get-Content secret.txt -Raw -Encoding utf8 | uv run ghostcrawler keyboard type - --typos 0 --wait-before 3
 ```
 
 ### Press keys and shortcuts

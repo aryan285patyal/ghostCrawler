@@ -49,6 +49,8 @@ class FakeKeyboardBackend:
         return self.window
 
     def press_chord(self, keys: tuple[str, ...]) -> None:
+        if keys == ("backspace",) and self.typed:
+            self.typed.pop()
         self.key_events.extend(("down", key) for key in keys)
         self.key_events.extend(("up", key) for key in reversed(keys))
 

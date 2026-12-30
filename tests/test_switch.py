@@ -262,7 +262,7 @@ def test_typing_stops_if_another_window_comes_to_the_front(desk: Desk) -> None:
 
     desk.keyboard = Interrupted()
 
-    _, typing = desk.run(SwitchAction(app="Notes"), TypeAction(text="secret"))
+    _, typing = desk.run(SwitchAction(app="Notes"), TypeAction(text="secret", typos=0))
 
     assert typing.typed_characters == 3
     assert typing.error == (

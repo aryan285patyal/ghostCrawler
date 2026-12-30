@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass
-from gc import collect
 from threading import Event, Thread
 from typing import TYPE_CHECKING
 
@@ -56,7 +55,7 @@ def marker_layout(area: Area) -> MarkerLayout:
         )
         for label, colour, (x, y) in zip("ABCDEFGHIJKLM", _COLOURS, grid + checks, strict=True)
     )
-    return MarkerLayout(area, markers[:9], markers[9:])
+    return MarkerLayout(area, markers[:len(grid)], markers[len(grid):])
 
 
 def marker_image(layout: MarkerLayout) -> "Image.Image":
@@ -90,13 +89,11 @@ def show_markers(monitor: int = 1) -> Iterator[MarkerScreen]:
             _show_window(screen, ready)
         except BaseException as failure:
             if not ready.done():
-                ready.set_exception(failure)
+                # The traceback holds Tk objects that must be released on this thread.
+                ready.set_exception(failure.with_traceback(None))
             else:
                 raise
         finally:
-            # Tk objects can form cycles through their callbacks. Tcl must finish
-            # disposing of them on the thread that created the interpreter.
-            collect()
             screen.closed.set()
 
     worker = Thread(target=show, name="Calibration Markers")
@@ -126,13 +123,8 @@ def _show_window(screen: MarkerScreen, ready: Future[None]) -> None:
         canvas = tkinter.Canvas(root, highlightthickness=0, borderwidth=0)
         canvas.pack(fill="both", expand=True)
         canvas.create_image(0, 0, anchor="nw", image=photo)
-        root.bind("<Escape>", lambda _: root.quit())
-
-        def check_close() -> None:
-            if screen.closed.is_set():
-                root.quit()
-            else:
-                root.after(25, check_close)
+        root.bind("<Escape>", lambda _: screen.closed.set())
+        root.protocol("WM_DELETE_WINDOW", screen.closed.set)
 
         root.deiconify()
         root.update()
@@ -143,8 +135,8 @@ def _show_window(screen: MarkerScreen, ready: Future[None]) -> None:
         )
         if actual != area:
             raise ScreenError("The calibration window did not cover the chosen monitor")
-        root.after(25, check_close)
         ready.set_result(None)
-        root.mainloop()
+        while not screen.closed.wait(0.025):
+            root.update()
     finally:
         root.destroy()

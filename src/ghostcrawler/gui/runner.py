@@ -15,12 +15,15 @@ from ghostcrawler.gui.apps_check import AppsCheck
 from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.shared import Guard, RunEnd, Runner, WindowControl
 from ghostcrawler.keyboard import KeyboardBackend
+from ghostcrawler.looking import target_finder
+from ghostcrawler.model import ModelSettings
 from ghostcrawler.perform import ActionError, check_targets, perform_all
 from ghostcrawler.settings import AppsSettings, Button, KeyboardSettings, MouseSettings
 from ghostcrawler.settings_file import (
     SettingsFileError,
     load_apps_settings,
     load_keyboard_settings,
+    load_model_settings,
     load_settings,
 )
 from ghostcrawler.stopping import MouseStopped
@@ -86,6 +89,7 @@ class ActionRunner(Runner):
                 raise why
             run.settings, run.keyboard_settings = load_settings(), load_keyboard_settings()
             run.apps_settings = load_apps_settings()
+            run.model = load_model_settings()
             self._window.minimise()
             self._countdown.start(run.countdown_s, run.mouse.check)
         except MouseStopped as stop:
@@ -130,6 +134,7 @@ class ActionRunner(Runner):
                 run.settings,
                 self._keyboard,
                 run.keyboard_settings,
+                target_finder(run.model),
                 apps=self._apps,
                 apps_settings=run.apps_settings,
             )
@@ -188,6 +193,7 @@ class _Run:
     settings: MouseSettings = MouseSettings()
     keyboard_settings: KeyboardSettings = KeyboardSettings()
     apps_settings: AppsSettings = AppsSettings()
+    model: ModelSettings = ModelSettings()
 
 
 class _StoppableMouse:

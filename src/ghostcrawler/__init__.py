@@ -34,6 +34,7 @@ from ghostcrawler.settings_file import (
     SettingsFileError,
     load_apps_settings,
     load_keyboard_settings,
+    load_model_settings,
     load_settings,
     save_settings,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "list_apps",
     "load_apps_settings",
     "load_keyboard_settings",
+    "load_model_settings",
     "load_settings",
     "perform",
     "perform_all",

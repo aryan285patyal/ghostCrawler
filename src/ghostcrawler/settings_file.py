@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from ghostcrawler.model import ModelSettings, SavedModelSettings
 from ghostcrawler.settings import AppsSettings, KeyboardSettings, MouseSettings
 from ghostcrawler.validation import explain, plain_message
 
@@ -32,6 +33,7 @@ class SettingsFile(BaseModel):
     mouse: MouseSettings = MouseSettings()
     keyboard: KeyboardSettings = KeyboardSettings()
     apps: AppsSettings = AppsSettings()
+    model: SavedModelSettings = SavedModelSettings()
 
 
 def settings_path() -> Path:
@@ -66,12 +68,19 @@ def load_apps_settings() -> AppsSettings:
     return read_settings().apps
 
 
+def load_model_settings() -> ModelSettings:
+    """`load_settings` for the vision model."""
+    return ModelSettings(**read_settings().model.model_dump(exclude_unset=True))
+
+
 def list_settings(settings: SettingsFile | None = None) -> list[ShownSetting]:
     """Every setting, as saved unless given others. Raises SettingsFileError if the file is damaged."""
     settings = settings or read_settings()
     return [
         ShownSetting(
-            f"{section}.{field}", str(value).removesuffix(".0"), field in group.model_fields_set
+            f"{section}.{field}",
+            str(value).removesuffix(".0") if isinstance(value, float) else str(value),
+            field in group.model_fields_set,
         )
         for section, group in settings
         for field, value in group
@@ -164,12 +173,12 @@ def reset_settings() -> None:
 
 
 def _write(settings: SettingsFile) -> None:
-    # The values are only numbers and simple words, which JSON and TOML write the same way.
+    # JSON and TOML write numbers, true, false and text of ordinary characters the same way.
     lines = []
     for section, group in settings:
         saved = group.model_dump(exclude_unset=True)
         if saved:
-            lines += [f"[{section}]", *(f"{k} = {json.dumps(v)}" for k, v in saved.items()), ""]
+            lines += [f"[{section}]", *(f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in saved.items()), ""]
     path = settings_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

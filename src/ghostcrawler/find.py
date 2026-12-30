@@ -9,8 +9,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from ghostcrawler.actions import Action, ClickAction, MoveAction
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.model import ModelAnswer, ModelSettings, NoPositionError, ask, reply_to
+from ghostcrawler.notes import say_once
 from ghostcrawler.reply import says_yes
 from ghostcrawler.screen import Screen, ShownWindow, area_of, capture, real_screen
+from ghostcrawler.tunnel import keep_tunnels_open
 
 if TYPE_CHECKING:
     # Not imported when running: loading Pillow would slow down every other command.
@@ -160,6 +162,8 @@ def find(
     return result
 
 
+@say_once()
+@keep_tunnels_open()  # Every question goes over the same one.
 def find_with_image(
     descriptions: Sequence[str],
     *,

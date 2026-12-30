@@ -16,6 +16,7 @@ from ghostcrawler import (
     FakeKeyboardBackend,
     FakeMouseBackend,
     HoldAction,
+    ModelSettings,
     MoveAction,
     Point,
     TypeAction,
@@ -26,6 +27,7 @@ from ghostcrawler.gui.countdown import Countdown
 from ghostcrawler.gui.runner import ActionRunner
 from ghostcrawler.gui.shared import Busy, Guard, RunEnd, WindowControl
 from ghostcrawler.gui.window import MainWindow
+from ghostcrawler.looking import Finder
 from ghostcrawler.settings import Button
 from ghostcrawler.settings_file import save_setting, settings_path
 
@@ -346,6 +348,25 @@ def test_the_saved_settings_are_used(run: Run, mouse: Desk) -> None:
 
     assert run.wait_for_end().how == "finished"
     assert ("wait", 0.75) in mouse.calls and ("wait", 1.5) in mouse.calls
+
+
+def test_the_saved_model_finds_what_an_action_names(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    used: list[ModelSettings] = []
+
+    def finder_for(model: ModelSettings) -> Finder:
+        used.append(model)
+        return lambda *_: Point(40, 50)
+
+    monkeypatch.setattr("ghostcrawler.gui.runner.target_finder", finder_for)
+    save_setting("model.ssh_host", "lab")
+
+    run.start(MoveAction(find="the Search button", duration_s=0))
+
+    assert run.wait_for_end().how == "finished"
+    assert used == [ModelSettings(ssh_host="lab")]
+    assert run.mouse.moves == [Point(40, 50)]
 
 
 def test_an_unexpected_error_is_reported_without_what_was_being_typed(

@@ -1,6 +1,7 @@
 """A read-only CDP connection to one page in GhostCrawler's Chrome."""
 
 import json
+from importlib import import_module
 from typing import Any
 
 from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, Viewport
@@ -11,7 +12,7 @@ from ghostcrawler.screen import real_screen
 
 def read_page(url: str, pid: int) -> BrowserPage:
     try:
-        import websocket
+        websocket = import_module("websocket")
     except ImportError as failure:
         raise FindError("Install the browser extra with uv sync --extra browser") from failure
     from ghostcrawler.windows_at_point import at_point
@@ -40,6 +41,7 @@ def read_page(url: str, pid: int) -> BrowserPage:
             socket.close()
     except (websocket.WebSocketException, OSError, ValueError, TypeError, KeyError) as failure:
         raise FindError("Could not read the page in GhostCrawler's Chrome") from failure
+
     def check_window(point: Point) -> None:
         if chrome_content(pid) != area:
             raise FindError("Chrome moved while reading the page. Try again")

@@ -49,14 +49,16 @@ class BrowserPage:
 def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen) -> Finder:
     """Read the page afresh on each lookup. Only an unambiguous visible control can be used."""
     def look(description: str, monitor: int | None) -> Point:
-        wanted = " ".join(description.casefold().split()).removeprefix("the ")
+        wanted = " ".join(description.casefold().split())
         name, _, role = wanted.rpartition(" ")
         if not name or role not in ("button", "link"):
             raise FindError('Name a button or link, such as "the Search button"')
         page = read_page()
+        # "the" can be part of the accessible name. Refuse if both readings match.
+        names = {name, name.removeprefix("the ")}
         matches = [
             target for target in page.targets
-            if target.role == role and " ".join(target.name.casefold().split()) == name
+            if target.role == role and " ".join(target.name.casefold().split()) in names
         ]
         if len(matches) != 1:
             candidates = matches or [target for target in page.targets if target.role == role]

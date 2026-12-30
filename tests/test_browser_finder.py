@@ -23,6 +23,9 @@ def test_a_named_button_is_clicked_in_physical_pixels(ratio: float, expected: Po
         (BrowserTarget("button", "Search", (100, 80)), BrowserTarget("link", "Search", (10, 20))),
     )
     finder = browser_finder(lambda: page, screen)
+    refused = perform(ClickAction(find="the Search button"), mouse, finder=finder)
+    assert not refused.ok and "outside the chosen monitor" in (refused.error or "")
+    assert mouse.calls == []
     action = ClickAction(find="the Search button", monitor=2, duration_s=0)
     result = perform(action, mouse, finder=finder)
     assert result.ok and result.end == expected
@@ -35,6 +38,8 @@ def test_a_named_button_is_clicked_in_physical_pixels(ratio: float, expected: Po
     [
         ((BrowserTarget("button", "Save", (10, 20)),), "No match"),
         ((BrowserTarget("button", "Search", (10, 20)),
+          BrowserTarget("button", "Search", (30, 20))), "Several matches"),
+        ((BrowserTarget("button", "The Search", (10, 20)),
           BrowserTarget("button", "Search", (30, 20))), "Several matches"),
         ((BrowserTarget("button", "Search", (0, 0), "hidden"),), "hidden"),
         ((BrowserTarget("button", "Search", (10, 20), "covered"),), "covered"),

@@ -30,7 +30,7 @@ You say that once. Claude looks at the screen, works out the steps, carries them
 
 ```mermaid
 flowchart LR
-    A["Mouse"]:::done --> B["Keyboard"]:::doing --> C["Vision"]:::doing --> D["Checking"]:::todo --> E["Record and<br/>replay"]:::todo --> F["Claude<br/>connection"]:::todo
+    A["Mouse"]:::done --> B["Keyboard"]:::done --> C["Vision"]:::doing --> D["Checking"]:::todo --> E["Record and<br/>replay"]:::todo --> F["Claude<br/>connection"]:::todo
     G["Window (GUI)"]:::done
     classDef done fill:#18794e,stroke:#18794e,color:#fff
     classDef doing fill:#e0a526,stroke:#e0a526,color:#1b2330

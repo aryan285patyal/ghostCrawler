@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from ghostcrawler import ClickAction, FakeMouseBackend, FindError, PressAction, perform
+from ghostcrawler import ClickAction, FakeMouseBackend, FindError, PressAction, TypeAction, list_elements, perform
+from ghostcrawler.browser_listing import ElementListing
 from ghostcrawler.chrome import _endpoint, _json, chrome_finder, profile
 from ghostcrawler.cli import main
 from ghostcrawler.screen import area_of, real_screen
@@ -25,6 +26,7 @@ pytestmark = [
 
 def test_chrome_finds_controls_in_a_real_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture,
 ) -> None:
     pytest.importorskip("websocket")
     from test_real_gui import OwnMouse
@@ -56,6 +58,44 @@ def test_chrome_finds_controls_in_a_real_window(
         time.sleep(0.8)
         assert front_window() == hwnd
         finder = chrome_finder()
+        listing = list_elements()
+        assert listing.title == "GhostCrawler local controls" and listing.address == url
+        names = [element.name for element in listing.elements]
+        assert names.count("Duplicate") == 2
+        assert not set(names) & {"Hidden", "Hidden name", "Hidden input", "Transparent"}
+        assert set(names) == {
+            "Search", "Read more", "Duplicate", "Covered", "Below", "In frame",
+            "Account", "Passphrase", "Remember", "Region", "Notes", "Unavailable",
+            "Shadow action", "Shadow field", "Frame field",
+        }
+        assert len(names) == 16 and not listing.omitted
+        by_name = {element.name: element for element in listing.elements}
+        assert by_name["Remember"].checked is True
+        assert by_name["Region"].selected is True
+        assert by_name["Unavailable"].state == "disabled"
+        assert by_name["Covered"].state == "covered"
+        assert by_name["Below"].state == "out of sight"
+        for name in ("Shadow action", "Frame field"):
+            item = by_name[name]
+            assert item.area and listing.position(item.id) in item.area
+        assert main(["browser", "list", "--json"]) == 0
+        assert len(ElementListing.model_validate_json(capsys.readouterr().out).elements) == 16
+        typing_mouse = OwnMouse([pid])
+        password = "PrivateTest-741!"
+        assert perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
+                       typing_mouse, finder=listing.finder()).ok
+        assert perform(TypeAction(text=password, typos=0, words_per_minute=500), typing_mouse).ok
+        assert main(["browser", "list", "--json"]) == 0
+        output = capsys.readouterr()
+        assert password not in output.out + output.err + caplog.text
+        assert password not in repr(list_elements())
+        assert front_window() == hwnd
+        assert perform(PressAction(keys="ctrl+r"), typing_mouse).ok
+        time.sleep(0.8)
+        stale_mouse = FakeMouseBackend()
+        stale = perform(ClickAction(find=by_name["Search"].id), stale_mouse, finder=listing.finder())
+        assert not stale.ok and "changed" in (stale.error or "")
+        assert password not in (stale.error or "") and not stale_mouse.calls
         for description in ("the Search button", "the Read more link", "the In frame button"):
             point = finder(description, None)
             print(description, point)

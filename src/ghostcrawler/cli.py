@@ -99,9 +99,14 @@ def main(
                 else:
                     print(f"{listing.title!r} ({listing.address!r})")
                     for element in listing.elements:
+                        flags = ""
+                        if element.checked is not None:
+                            flags += f" checked={element.checked}"
+                        if element.selected is not None:
+                            flags += f" selected={element.selected}"
                         print(
                             f"{element.id} {element.role} {element.name!r} "
-                            f"{element.state} {element.area or ''} {element.context!r}"
+                            f"{element.state}{flags} {element.area or ''} {element.context!r}"
                         )
                     if listing.omitted:
                         print(f"{listing.omitted} more elements omitted")

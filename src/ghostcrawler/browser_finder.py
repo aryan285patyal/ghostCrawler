@@ -54,7 +54,7 @@ class Viewport:
 
 @dataclass(frozen=True)
 class BrowserTarget:
-    role: Literal["button", "link"]
+    role: str
     name: str
     centre: tuple[float, float]
     """CSS pixels relative to the top-level viewport, including any frame offset."""
@@ -63,6 +63,9 @@ class BrowserTarget:
     """Left, top, right and bottom in CSS pixels relative to the top-level viewport."""
     disabled: bool = False
     context: str = ""
+    backend_id: int | None = None
+    checked: bool | Literal["mixed"] | None = None
+    selected: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,17 @@ class BrowserPage:
     check_window: Callable[[Point], None] | None = None
     title: str = ""
     address: str = ""
+    document_id: str = ""
+
+    def position(self, target: BrowserTarget) -> Point:
+        if target.obstruction:
+            raise FindError(f"The {target.name} {target.role} is {target.obstruction}")
+        if target.disabled:
+            raise FindError(f"The {target.name} {target.role} is disabled")
+        point = self.viewport.desktop_position(target.centre)
+        if self.check_window:
+            self.check_window(point)
+        return point
 
 
 def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None = None) -> Finder:
@@ -95,15 +109,9 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
             reason = "Several matches" if matches else "No match"
             raise FindError(f"{reason} for {description}. Candidates: {choices}")
         target = matches[0]
-        if target.obstruction:
-            raise FindError(f"The {target.name} {role} is {target.obstruction}")
-        if target.disabled:
-            raise FindError(f"The {target.name} {role} is disabled")
-        point = page.viewport.desktop_position(target.centre)
+        point = page.position(target)
         if point not in monitor_area:
             raise FindError("The control is outside the chosen monitor")
-        if page.check_window:
-            page.check_window(point)
         return point
 
     return RecheckingFinder(look)

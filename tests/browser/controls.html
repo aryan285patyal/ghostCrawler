@@ -21,9 +21,19 @@
 <button style="opacity:0">Transparent</button>
 <div id="covered"><button>Covered</button><div id="cover"></div></div>
 <iframe title="Child controls" src="frame.html"></iframe>
+<label>Account <input autocomplete="off"></label>
+<label>Passphrase <input type="password" autocomplete="off"></label>
+<label>Remember <input type="checkbox" checked></label>
+<label>Region <select><option>North</option><option>South</option></select></label>
+<textarea aria-label="Notes"></textarea>
+<input type="hidden" name="ignored">
+<button disabled>Unavailable</button>
+<div id="host"></div>
 <button id="below">Below</button>
 <script>
   // Page scripts must not be able to change the Finder's hit test.
   document.elementFromPoint = () => document.querySelector('button');
+  document.querySelector('#host').attachShadow({mode:'open'}).innerHTML =
+    '<button>Shadow action</button><input aria-label="Shadow field">';
 </script>
 </html>

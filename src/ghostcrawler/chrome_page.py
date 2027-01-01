@@ -10,7 +10,7 @@ from ghostcrawler.geometry import Point
 from ghostcrawler.screen import real_screen
 
 
-def read_page(url: str, pid: int) -> BrowserPage:
+def read_page(url: str, pid: int, *, listing: bool = False) -> BrowserPage:
     try:
         websocket = import_module("websocket")
     except ImportError as failure:
@@ -23,9 +23,9 @@ def read_page(url: str, pid: int) -> BrowserPage:
     try:
         socket = websocket.create_connection(url, timeout=8, suppress_origin=True)
         try:
-            page = _Page(socket)
-            frame = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
-            context = page.world(frame)
+            page = _Page(socket, listing)
+            frame = page.call("Page.getFrameTree")["frameTree"]["frame"]
+            context = page.world(frame["id"])
             size = page.evaluate(
                 "({width: innerWidth, height: innerHeight, ratio: devicePixelRatio, "
                 "title: document.title, address: location.protocol + '//' + location.host + location.pathname})"
@@ -52,12 +52,16 @@ def read_page(url: str, pid: int) -> BrowserPage:
         if not hit or not hit.window or hit.window.id != front_window():
             raise CoveredByWindow("The Chrome control is covered by another window")
 
-    return BrowserPage(viewport, tuple(targets), check_window, size["title"], size["address"])
+    return BrowserPage(
+        viewport, tuple(targets), check_window, size["title"], size["address"],
+        f"{url}:{frame['loaderId']}",
+    )
 
 
 class _Page:
-    def __init__(self, socket: Any) -> None:
+    def __init__(self, socket: Any, listing: bool) -> None:
         self.socket = socket
+        self.listing = listing
         self.number = 0
 
     def call(self, method: str, **params: Any) -> dict[str, Any]:
@@ -96,6 +100,8 @@ class _Page:
             ":is([role~=button],[role~=link]):not(input,textarea,[contenteditable])"
         )
         controls = self.call("DOM.querySelectorAll", nodeId=root, selector=selector)["nodeIds"]
+        if self.listing:
+            targets.extend(self.extra_controls(context))
         for control in controls:
             nodes = self.call(
                 "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
@@ -118,6 +124,7 @@ class _Page:
             targets.append(BrowserTarget(
                 role, name, (location["x"], location["y"]), location["obstruction"],
                 tuple(location["bounds"]), location["disabled"], location["context"],
+                node.get("backendDOMNodeId"),
             ))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
@@ -133,6 +140,66 @@ class _Page:
             targets.extend(self.controls(child["nodeId"], child_context))
         self.context = context
         return targets
+
+    def extra_controls(self, context: int) -> list[BrowserTarget]:
+        """Read form metadata without asking Chrome for any editable value."""
+        targets = []
+        result = self.call("Runtime.evaluate", expression=_EXTRA, contextId=context)
+        array = result["result"]["objectId"]
+        entries = self.call("Runtime.getProperties", objectId=array, ownProperties=True)["result"]
+        for entry in entries:
+            if not entry["name"].isdigit():
+                continue
+            obj = entry["value"]["objectId"]
+            result = self.call(
+                "Runtime.callFunctionOn", objectId=obj,
+                functionDeclaration=_FIELD, returnByValue=True,
+            )
+            if "exceptionDetails" in result:
+                raise FindError("The page changed while reading a form control")
+            field = result["result"]["value"]
+            if field["obstruction"] == "hidden":
+                continue
+            role, name = field["role"], field["name"]
+            backend_id = None
+            if field["useAX"]:
+                # A button or link inside an open shadow root can use Chrome's AX name.
+                control = self.call("DOM.requestNode", objectId=obj)["nodeId"]
+                nodes = self.call(
+                    "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
+                )["nodes"]
+                if not nodes or nodes[0].get("ignored"):
+                    continue
+                name = nodes[0].get("name", {}).get("value", "")
+                backend_id = nodes[0].get("backendDOMNodeId")
+            elif field["x"] >= 0 and field["y"] >= 0 and not field["obstruction"]:
+                hit = self.call("DOM.getNodeForLocation", x=int(field["x"]), y=int(field["y"]))
+                backend_id = hit["backendNodeId"]
+            targets.append(BrowserTarget(
+                role, name, (field["x"], field["y"]), field["obstruction"],
+                tuple(field["bounds"]), field["disabled"], field["context"], backend_id,
+                field["checked"], field["selected"],
+            ))
+        return targets
+
+
+_EXTRA = """(() => {
+    const controls = [];
+    const fields = 'input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image]),' +
+        'textarea,select,[contenteditable=true],[contenteditable=""],' +
+        '[role~=textbox],[role~=checkbox],[role~=radio],[role~=combobox],[role~=switch],' +
+        '[role~=option],[role~=tab],[role~=menuitem],[role~=slider]';
+    const buttons = 'button,a[href],area[href],input[type=button],input[type=submit],' +
+        'input[type=reset],input[type=image],[role~=button],[role~=link]';
+    function scan(root) {
+        for (const el of root.querySelectorAll('*')) {
+            if (el.matches(fields) || (root !== document && el.matches(buttons))) controls.push(el);
+            if (el.shadowRoot) scan(el.shadowRoot);
+        }
+    }
+    scan(document);
+    return controls;
+})()"""
 
 
 _HIDDEN = r"""(() => {
@@ -178,8 +245,14 @@ _POSITION = """function () {
             return {x:-1,y:-1,obstruction,disabled,context,bounds:[0,0,0,0]};
         if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight) {
             x = y = -1;
-        } else if (!obstruction && !node.contains(view.document.elementFromPoint(x, y))) {
-            obstruction = 'covered';
+        } else if (!obstruction) {
+            let hit = view.document.elementFromPoint(x, y);
+            while (hit && hit.shadowRoot) {
+                const inner = hit.shadowRoot.elementFromPoint(x, y);
+                if (!inner || inner === hit) break;
+                hit = inner;
+            }
+            if (!node.contains(hit)) obstruction = 'covered';
         }
         if (view === view.top) break;
         node = view.frameElement;
@@ -196,4 +269,36 @@ _POSITION = """function () {
         view = node.ownerDocument.defaultView;
     }
     return {x,y,obstruction,disabled,context,bounds:[left,top,right,bottom]};
+}"""
+
+
+_FIELD = """function () {
+    const result = (""" + _POSITION + """).call(this);
+    const input = this.matches('input');
+    const type = input ? this.type : '';
+    const native = {checkbox:'checkbox', radio:'radio', range:'slider', number:'spinbutton',
+                    search:'searchbox', color:'color', file:'file', date:'date', time:'time'};
+    const useAX = this.matches('button,a[href],area[href],input[type=button],input[type=submit],' +
+        'input[type=reset],input[type=image]') ||
+        this.matches(':is([role~=button],[role~=link]):not(input,textarea,[contenteditable])');
+    const role = this.getAttribute('role') || (useAX ?
+        (this.matches('a,area') ? 'link' : 'button') : this.matches('select') ?
+        (this.multiple ? 'listbox' : 'combobox') : native[type] || 'textbox');
+    function labelText(el) {
+        if (!el || el.matches('input, textarea, select, [contenteditable]')) return '';
+        return Array.from(el.childNodes, child => child.nodeType === 3 ? child.textContent :
+            child.nodeType === 1 ? labelText(child) : '').join('').trim();
+    }
+    const labels = (this.getAttribute('aria-labelledby') || '').split(' ')
+        .map(id => labelText(this.getRootNode().getElementById(id))).join(' ').trim();
+    const name = labels || this.getAttribute('aria-label') ||
+        Array.from(this.labels || [], labelText).join(' ').trim() ||
+        this.getAttribute('title') || this.getAttribute('placeholder') || '';
+    const checked = this.getAttribute('aria-checked');
+    const selected = this.getAttribute('aria-selected');
+    return {...result, role, name, useAX,
+        checked: checked === 'mixed' || this.indeterminate ? 'mixed' :
+            checked != null ? checked === 'true' : ['checkbox','radio'].includes(type) ? this.checked : null,
+        selected: selected != null ? selected === 'true' :
+            this.matches('select') ? this.selectedIndex >= 0 : null};
 }"""

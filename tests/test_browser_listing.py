@@ -1,6 +1,7 @@
 import pytest
+from PIL import Image
 
-from ghostcrawler import Point, list_elements
+from ghostcrawler import ClickAction, FakeMouseBackend, FakeScreen, FindError, Point, list_elements, perform
 from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, Viewport
 from ghostcrawler.browser_listing import ElementListing
 from ghostcrawler.cli import main
@@ -39,6 +40,30 @@ def test_a_listing_distinguishes_duplicates_and_reports_omissions(
     saved = ElementListing.model_validate_json(printed.out)
     assert saved.omitted == 1 and len(saved.elements) == 2
     assert saved.elements[0].id != first.id
+
+
+@pytest.mark.parametrize("document, node", [("reloaded", 12), ("original", 13)])
+def test_stale_ids_never_click_a_replacement(
+    monkeypatch: pytest.MonkeyPatch, document: str, node: int
+) -> None:
+    view = Viewport(Point(0, 0), 800, 600, 1)
+    def page(doc: str, backend_id: int) -> BrowserPage:
+        target = BrowserTarget("button", "Save", (30, 40), bounds=(20, 30, 40, 50),
+                               backend_id=backend_id)
+        return BrowserPage(view, (target,), document_id=doc)
+
+    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: page("original", 12))
+    listing = list_elements()
+    identifier = listing.elements[0].id
+    assert listing.position(identifier) == Point(30, 40)
+    with pytest.raises(FindError, match="listing"):
+        list_elements().position(identifier)
+    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: page(document, node))
+    mouse = FakeMouseBackend()
+    screen = FakeScreen(Image.new("RGB", (800, 600)))
+    result = perform(ClickAction(find=identifier), mouse, finder=listing.finder(screen))
+    assert not result.ok and "changed" in (result.error or "")
+    assert not mouse.calls
 
 
 def test_plain_output_reports_the_limit_and_never_shows_credentials(

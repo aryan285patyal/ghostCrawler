@@ -21,7 +21,7 @@ def read_page(url: str, pid: int) -> BrowserPage:
     real_screen()  # Set per-monitor DPI awareness before reading any native window bounds.
     area = chrome_content(pid)
     try:
-        socket = websocket.create_connection(url, timeout=3, suppress_origin=True)
+        socket = websocket.create_connection(url, timeout=8, suppress_origin=True)
         try:
             page = _Page(socket)
             frame = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
@@ -85,26 +85,36 @@ class _Page:
 
     def controls(self, root: int, context: int) -> list[BrowserTarget]:
         targets: list[BrowserTarget] = []
-        for role in ("button", "link"):
-            nodes = self.call("Accessibility.queryAXTree", nodeId=root, role=role)["nodes"]
-            for node in nodes:
-                name = node.get("name", {}).get("value")
-                if not name or not node.get("backendDOMNodeId"):
-                    continue
-                obj = self.call(
-                    "DOM.resolveNode", backendNodeId=node["backendDOMNodeId"],
-                    executionContextId=context,
-                )
-                result = self.call(
-                    "Runtime.callFunctionOn", objectId=obj["object"]["objectId"],
-                    functionDeclaration=_POSITION, returnByValue=True,
-                )
-                if "exceptionDetails" in result:
-                    raise FindError("The page changed while reading a control")
-                location = result["result"]["value"]
-                targets.append(BrowserTarget(
-                    role, name, (location["x"], location["y"]), location["obstruction"]
-                ))
+        # Ask Chrome for the accessible name of each control in isolation. This avoids
+        # a whole-tree query and never requests the accessibility data of text inputs.
+        selector = (
+            "button, a[href], area[href], input[type=button], input[type=submit], "
+            "input[type=reset], input[type=image], "
+            ":is([role~=button],[role~=link]):not(input,textarea,[contenteditable])"
+        )
+        controls = self.call("DOM.querySelectorAll", nodeId=root, selector=selector)["nodeIds"]
+        for control in controls:
+            nodes = self.call(
+                "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
+            )["nodes"]
+            if not nodes or nodes[0].get("ignored"):
+                continue
+            node = nodes[0]
+            role = node.get("role", {}).get("value")
+            name = node.get("name", {}).get("value")
+            if not name or role not in ("button", "link"):
+                continue
+            obj = self.call("DOM.resolveNode", nodeId=control, executionContextId=context)
+            result = self.call(
+                "Runtime.callFunctionOn", objectId=obj["object"]["objectId"],
+                functionDeclaration=_POSITION, returnByValue=True,
+            )
+            if "exceptionDetails" in result:
+                raise FindError("The page changed while reading a control")
+            location = result["result"]["value"]
+            targets.append(BrowserTarget(
+                role, name, (location["x"], location["y"]), location["obstruction"]
+            ))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
             details = self.call("DOM.describeNode", nodeId=frame, depth=0)["node"]
@@ -121,7 +131,7 @@ class _Page:
         return targets
 
 
-_HIDDEN = """(() => {
+_HIDDEN = r"""(() => {
     const hidden = [];
     function inspect(doc) {
         const selector = 'button, a[href], input[type=button], input[type=submit], [role=button], [role=link]';

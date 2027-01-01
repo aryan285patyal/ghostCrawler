@@ -131,7 +131,8 @@ def perform_guarded(
                     assert wanted and finder
                     began_check = time.perf_counter()
                     try:
-                        if look_for(*wanted, finder, mouse) != found:
+                        checked, _ = look_for(*wanted, finder, mouse)
+                        if checked != found:
                             raise FindError("The target moved while the pointer approached it")
                     finally:
                         looked_s += time.perf_counter() - began_check

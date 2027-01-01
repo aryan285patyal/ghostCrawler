@@ -97,11 +97,11 @@ def main(
                 if args.json:
                     print(listing.model_dump_json(ensure_ascii=True))
                 else:
-                    print(f"{listing.title} ({listing.address})")
+                    print(f"{listing.title!r} ({listing.address!r})")
                     for element in listing.elements:
                         print(
                             f"{element.id} {element.role} {element.name!r} "
-                            f"{element.state} {element.area or ''}"
+                            f"{element.state} {element.area or ''} {element.context!r}"
                         )
                     if listing.omitted:
                         print(f"{listing.omitted} more elements omitted")

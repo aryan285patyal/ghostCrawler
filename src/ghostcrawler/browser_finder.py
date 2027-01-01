@@ -2,13 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import floor, isfinite
+from math import ceil, floor, isfinite
 from typing import Literal
 
 from ghostcrawler.find import FindError
-from ghostcrawler.geometry import Point
+from ghostcrawler.geometry import Area, Point
 from ghostcrawler.looking import Finder, RecheckingFinder
 from ghostcrawler.screen import Screen, area_of, real_screen
+
+
+class CoveredByWindow(FindError):
+    """A different desktop window covers this control."""
 
 
 @dataclass(frozen=True)
@@ -20,15 +24,32 @@ class Viewport:
     height: float
     device_pixel_ratio: float
 
-    def desktop_position(self, centre: tuple[float, float]) -> Point:
-        """The browser's ratio includes both display scaling and page zoom."""
-        x, y = centre
+    def _scale(self) -> float:
         ratio = self.device_pixel_ratio
         if not isfinite(ratio) or ratio <= 0:
             raise FindError("The browser did not report a usable pixel scale")
+        return ratio
+
+    def desktop_position(self, centre: tuple[float, float]) -> Point:
+        """The browser's ratio includes both display scaling and page zoom."""
+        x, y = centre
+        ratio = self._scale()
         if not (0 <= x < self.width and 0 <= y < self.height):
             raise FindError("The control is outside the visible part of the page")
         return Point(self.origin.x + floor(x * ratio), self.origin.y + floor(y * ratio))
+
+    def desktop_area(self, bounds: tuple[float, float, float, float]) -> Area | None:
+        """Clip the rectangle before converting its edges to physical pixels."""
+        left, top, right, bottom = bounds
+        left, top = max(0, left), max(0, top)
+        right, bottom = min(self.width, right), min(self.height, bottom)
+        if left >= right or top >= bottom:
+            return None
+        ratio = self._scale()
+        return Area(
+            self.origin.x + floor(left * ratio), self.origin.y + floor(top * ratio),
+            self.origin.x + ceil(right * ratio), self.origin.y + ceil(bottom * ratio),
+        )
 
 
 @dataclass(frozen=True)
@@ -41,6 +62,7 @@ class BrowserTarget:
     bounds: tuple[float, float, float, float] | None = None
     """Left, top, right and bottom in CSS pixels relative to the top-level viewport."""
     disabled: bool = False
+    context: str = ""
 
 
 @dataclass(frozen=True)

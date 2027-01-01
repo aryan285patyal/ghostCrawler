@@ -1,16 +1,16 @@
 """A snapshot of the controls on a page, without field contents."""
 
 from datetime import UTC, datetime
-from math import ceil, floor
+from collections import Counter
 from secrets import token_hex
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from ghostcrawler.browser_finder import BrowserPage, BrowserTarget
+from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, CoveredByWindow
 from ghostcrawler.find import FindError
-from ghostcrawler.geometry import Area
+from ghostcrawler.geometry import Area, Point
 
 
 class Element(BaseModel):
@@ -19,6 +19,7 @@ class Element(BaseModel):
     id: str = Field(min_length=1)
     role: str = Field(min_length=1)
     name: str
+    context: str
     area: Area | None
     state: Literal["visible", "out of sight", "covered", "disabled"]
 
@@ -45,31 +46,38 @@ def list_elements(*, limit: int = 100) -> ElementListing:
     address = url._replace(netloc=url.netloc.rsplit("@", 1)[-1], query="", fragment="").geturl()
     targets = [target for target in page.targets if target.obstruction != "hidden"]
     prefix = token_hex(4)
-    elements = tuple(
-        _element(page, target, f"{prefix}-{index}")
-        for index, target in enumerate(targets[:limit], 1)
-    )
+    totals = Counter((target.role, target.name) for target in targets)
+    seen: Counter[tuple[str, str]] = Counter()
+    elements = []
+    for index, target in enumerate(targets[:limit], 1):
+        key = (target.role, target.name)
+        seen[key] += 1
+        context = target.context
+        if totals[key] > 1:
+            occurrence = f"{seen[key]} of {totals[key]}"
+            context = f"{context}, {occurrence}" if context else occurrence
+        elements.append(_element(page, target, f"{prefix}-{index}", context))
     return ElementListing(
         title=page.title, address=address, taken_at=taken_at,
-        elements=elements, omitted=len(targets) - len(elements),
+        elements=tuple(elements), omitted=len(targets) - len(elements),
     )
 
 
-def _element(page: BrowserPage, target: BrowserTarget, identifier: str) -> Element:
+def _element(page: BrowserPage, target: BrowserTarget, identifier: str, context: str) -> Element:
     view = page.viewport
-    area = None
+    area = view.desktop_area(target.bounds) if target.bounds else None
     state: Literal["visible", "out of sight", "covered", "disabled"] = "out of sight"
-    if target.bounds:
-        left, top, right, bottom = target.bounds
-        if 0 <= target.centre[0] < view.width and 0 <= target.centre[1] < view.height:
-            scale = view.device_pixel_ratio
-            area = Area(
-                view.origin.x + floor(max(0, left) * scale),
-                view.origin.y + floor(max(0, top) * scale),
-                view.origin.x + ceil(min(view.width, right) * scale),
-                view.origin.y + ceil(min(view.height, bottom) * scale),
-            )
-            state = "covered" if target.obstruction == "covered" else (
-                "disabled" if target.disabled else "visible"
-            )
-    return Element(id=identifier, role=target.role, name=target.name, area=area, state=state)
+    if area:
+        state = "covered" if target.obstruction == "covered" else (
+            "disabled" if target.disabled else "visible"
+        )
+        if page.check_window:
+            try:
+                page.check_window(Point(
+                    (area.left + area.right) // 2, (area.top + area.bottom) // 2
+                ))
+            except CoveredByWindow:
+                state = "covered"
+    return Element(
+        id=identifier, role=target.role, name=target.name, area=area, state=state, context=context
+    )

@@ -17,6 +17,9 @@ ghostcrawler = "ghostcrawler.cli:main"
 gui = [
     "pyside6-essentials>=6.12.1",
 ]
+browser = [
+    "websocket-client>=1.9.2",
+]
 
 [dependency-groups]
 dev = [

@@ -426,6 +426,37 @@ Each thing is looked for just before its own Action, after any wait before it, s
 
 From Python, use `perform(ClickAction(find="the Search button"))`. To use another model, add `finder=target_finder(ModelSettings(...))`.
 
+### Find a button or link in Chrome
+
+On Windows, install the optional browser extra and start a dedicated Chrome window.
+
+```powershell
+uv sync --extra browser
+uv run ghostcrawler browser open https://example.com/
+uv run ghostcrawler browser find "the More information link"
+```
+
+Use `uv sync --extra browser --extra gui` to keep the GUI too. Chrome uses
+`%LOCALAPPDATA%\ghostcrawler\chrome` for this separate profile. Chrome requires a
+non-default profile for remote debugging, and this keeps your regular browser separate.
+Sign in yourself if needed. Keep one tab open and the dedicated Chrome window in front.
+
+**Close this Chrome when you finish.** Chrome chooses a free port on `127.0.0.1`
+at startup and closes it when the browser exits. Any program on this PC can use
+that port to control this browser, including signed-in sites. GhostCrawler uses
+the connection to read control names and positions. It does not ask for cookies,
+passwords or password-field contents.
+
+For an Action file, use `uv run ghostcrawler run actions.yaml --chrome` and name
+the button or link by its accessible name. For example, use
+`{type: click, find: "the Search button"}`. In Python, pass
+`finder=chrome_finder()` from `ghostcrawler.chrome` to `perform` or `perform_all`.
+Use `monitor: 2` for a control on the second monitor. The Finder checks the point
+again when the pointer arrives. A changed position, ambiguous name, hidden or covered
+control, or a point beyond the viewport stops the Action. GhostCrawler does not scroll
+or fall back to a model. A frame that Chrome cannot expose to the page reader also
+stops the lookup. Esc still stops a run. Clicks and typing use the real mouse and keyboard.
+
 ### Ask a model where something is
 
 An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:
@@ -616,6 +647,7 @@ uv run pytest                   # any OS, uses a fake mouse, keyboard and screen
 uv run pytest -m real_pointer   # Windows only, moves the real pointer, and clicks in a test window and in the GUI
 uv run pytest -m real_keyboard  # Windows only, types into its own window and into the GUI, and moves the real pointer
 uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
+uv run --extra browser pytest -m real_apps tests/test_real_chrome.py  # Windows, with Chrome installed
 uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor, and clicks one in its own window
 uv run pytest -m real_lab       # asks a model on another computer; set GHOSTCRAWLER_TEST_SSH_HOST to its ssh alias first
 uv run mypy

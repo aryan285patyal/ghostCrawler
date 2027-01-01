@@ -14,6 +14,8 @@ from typing import NamedTuple
 from uuid import UUID
 
 from ghostcrawler.apps import App
+from ghostcrawler.find import FindError
+from ghostcrawler.geometry import Area
 from ghostcrawler.windows import INPUT, INPUT_MOUSE
 from ghostcrawler.windows_list import WNDENUMPROC
 
@@ -61,6 +63,10 @@ user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintyp
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.GetForegroundWindow.argtypes = []
 user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowRect.restype = wintypes.BOOL
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.restype = wintypes.BOOL
 user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 user32.SetForegroundWindow.restype = wintypes.BOOL
 user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
@@ -261,6 +267,21 @@ def _program(process: int) -> str:
         ):
             return ""
         return path.value
+
+
+def chrome_content(process: int) -> Area:
+    """The foreground Chrome's render surface, or its graphics surface including the toolbar."""
+    window = user32.GetForegroundWindow()
+    if not window or _process_of(window) != process or _class(window) != "Chrome_WidgetWin_1":
+        raise FindError("Bring GhostCrawler's Chrome window to the front")
+    visible = [child for child in _children(window) if user32.IsWindowVisible(child)]
+    children = [child for child in visible if _class(child) == "Chrome_RenderWidgetHostHWND"]
+    if not children:
+        children = [child for child in visible if _class(child) == "Intermediate D3D Window"]
+    rect = wintypes.RECT()
+    if len(children) != 1 or not user32.GetWindowRect(children[0], ctypes.byref(rect)):
+        raise FindError("Cannot identify one visible Chrome page")
+    return Area(rect.left, rect.top, rect.right, rect.bottom)
 
 
 def _children(window: int) -> Sequence[int]:

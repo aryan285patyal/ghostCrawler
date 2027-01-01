@@ -2,6 +2,7 @@
 
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from ghostcrawler.find import FindError, FindSettings, find
 from ghostcrawler.geometry import Point
@@ -14,6 +15,15 @@ Finder = Callable[[str, int | None], Point]
 """Gives where a described thing is on the desktop, on the primary monitor unless given another."""
 
 STOP_CHECKED_EVERY_S = 0.02
+
+
+@dataclass(frozen=True)
+class RecheckingFinder:
+    """A Finder whose answer must still hold when the pointer reaches the target."""
+    find: Finder
+
+    def __call__(self, description: str, monitor: int | None) -> Point:
+        return self.find(description, monitor)
 
 
 def target_finder(model: ModelSettings = ModelSettings(), screen: Screen | None = None) -> Finder:

@@ -26,7 +26,10 @@ def read_page(url: str, pid: int) -> BrowserPage:
             page = _Page(socket)
             frame = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
             context = page.world(frame)
-            size = page.evaluate("({width: innerWidth, height: innerHeight, ratio: devicePixelRatio})")
+            size = page.evaluate(
+                "({width: innerWidth, height: innerHeight, ratio: devicePixelRatio, "
+                "title: document.title, address: location.protocol + '//' + location.host + location.pathname})"
+            )
             width, height, ratio = size["width"], size["height"], size["ratio"]
             if abs(width * ratio - area.width) > 2 or height * ratio > area.height + 2:
                 raise FindError("The Chrome page size does not match its window")
@@ -49,7 +52,7 @@ def read_page(url: str, pid: int) -> BrowserPage:
         if not hit or not hit.window or hit.window.id != front_window():
             raise FindError("The Chrome control is covered by another window")
 
-    return BrowserPage(viewport, tuple(targets), check_window)
+    return BrowserPage(viewport, tuple(targets), check_window, size["title"], size["address"])
 
 
 class _Page:
@@ -113,7 +116,8 @@ class _Page:
                 raise FindError("The page changed while reading a control")
             location = result["result"]["value"]
             targets.append(BrowserTarget(
-                role, name, (location["x"], location["y"]), location["obstruction"]
+                role, name, (location["x"], location["y"]), location["obstruction"],
+                tuple(location["bounds"]), location["disabled"],
             ))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
@@ -159,12 +163,13 @@ _HIDDEN = r"""(() => {
 _POSITION = """function () {
     const rect = this.getBoundingClientRect();
     let x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const disabled = this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true';
     let obstruction = null, node = this, view = this.ownerDocument.defaultView;
     if (!rect.width || !rect.height || !this.checkVisibility({visibilityProperty:true, opacityProperty:true}))
         obstruction = 'hidden';
     while (view) {
         if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight)
-            return {x:-1,y:-1,obstruction};
+            return {x:-1,y:-1,obstruction,disabled,bounds:[0,0,0,0]};
         const hit = view.document.elementFromPoint(x, y);
         if (!obstruction && !node.contains(hit)) obstruction = 'covered';
         if (view === view.top) break;
@@ -180,5 +185,7 @@ _POSITION = """function () {
         y += frame.top + node.clientTop;
         view = node.ownerDocument.defaultView;
     }
-    return {x,y,obstruction};
+    return {x,y,obstruction,disabled,bounds:[
+        x - rect.width / 2, y - rect.height / 2, x + rect.width / 2, y + rect.height / 2
+    ]};
 }"""

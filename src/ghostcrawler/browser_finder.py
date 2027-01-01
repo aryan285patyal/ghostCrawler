@@ -38,6 +38,9 @@ class BrowserTarget:
     centre: tuple[float, float]
     """CSS pixels relative to the top-level viewport, including any frame offset."""
     obstruction: Literal["hidden", "covered"] | None = None
+    bounds: tuple[float, float, float, float] | None = None
+    """Left, top, right and bottom in CSS pixels relative to the top-level viewport."""
+    disabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,8 @@ class BrowserPage:
     viewport: Viewport
     targets: tuple[BrowserTarget, ...]
     check_window: Callable[[Point], None] | None = None
+    title: str = ""
+    address: str = ""
 
 
 def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None = None) -> Finder:
@@ -70,6 +75,8 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
         target = matches[0]
         if target.obstruction:
             raise FindError(f"The {target.name} {role} is {target.obstruction}")
+        if target.disabled:
+            raise FindError(f"The {target.name} {role} is disabled")
         point = page.viewport.desktop_position(target.centre)
         if point not in monitor_area:
             raise FindError("The control is outside the chosen monitor")

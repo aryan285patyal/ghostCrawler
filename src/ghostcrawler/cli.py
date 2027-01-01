@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from importlib.util import find_spec
 from io import TextIOWrapper
 from pathlib import Path
@@ -36,6 +36,7 @@ from ghostcrawler.keyboard import KeyboardBackend
 from ghostcrawler.list_check import check_list
 from ghostcrawler.looking import target_finder
 from ghostcrawler.model import ModelError, ask
+from ghostcrawler.notes import hear_notes
 from ghostcrawler.open_with import shown
 from ghostcrawler.perform import ActionError, check_targets, perform, perform_all
 from ghostcrawler.screen import Screen, ScreenError, capture
@@ -101,13 +102,13 @@ def main(
     if args.section == "screen":
         return _capture(args.monitor, args.output, screen)
     if args.section == "find":
-        return run_find(args, screen)
+        return _telling_notes(run_find, args, screen)
     if args.section == "model":
         if args.command == "mark":
             return run_mark(args.folder)
         if args.command == "compare":
             return run_compare(args)
-        return _ask(args, screen)
+        return _telling_notes(_ask, args, screen)
     if args.command == "position":
         return _position(mouse)
     try:
@@ -156,6 +157,18 @@ def main(
     if args.command == "preview":
         return _preview(Point(args.start_x, args.start_y), move, args.output)
     return _perform(move, mouse)
+
+
+def _telling_notes(
+    command: Callable[[argparse.Namespace, Screen | None], int],
+    args: argparse.Namespace,
+    screen: Screen | None,
+) -> int:
+    with hear_notes() as notes:
+        code = command(args, screen)
+    for note in notes:
+        print(f"Note: {note}", file=sys.stderr)
+    return code
 
 
 def _piped_text() -> str:
@@ -312,7 +325,7 @@ def _ask(args: argparse.Namespace, screen: Screen | None) -> int:
         return _fail(explain(invalid))
     except KeyboardInterrupt:
         return _fail("Stopped")
-    except (ModelError, ScreenError, OSError) as failure:
+    except (ModelError, ScreenError, SettingsFileError, OSError) as failure:
         return _fail(str(failure))
     if args.json:
         # Only plain characters, because Windows cannot pipe every other one.
@@ -369,7 +382,7 @@ def _show_settings() -> None:
     path = settings_path()
     print(f"{path}{'' if path.exists() else ' (nothing saved yet)'}")
     for name, value, saved in settings:
-        print(f"{name:<27}{value:<12}{'saved' if saved else 'default'}")
+        print(f"{name:<27}{value:<11} {'saved' if saved else 'default'}")
 
 
 def _position(mouse: MouseBackend | None) -> int:
@@ -443,9 +456,9 @@ def _describe(action: Action, result: ActionResult) -> str:
     match action:
         case MoveAction():
             holding = f" holding {action.hold}" if action.hold else ""
-            return f"Moved from {result.start} to {result.end}{holding}{_found(action)}"
+            return f"Moved from {result.start} to {result.end}{holding}{_found(action, result.note)}"
         case ClickAction():
-            return f"Clicked {action.button} at {result.end}{_found(action)}"
+            return f"Clicked {action.button} at {result.end}{_found(action, result.note)}"
         case HoldAction():
             return f"Held {action.button} at {result.end} for {action.hold_s:g} seconds"
         case TypeAction():
@@ -465,8 +478,8 @@ def _describe(action: Action, result: ActionResult) -> str:
             assert_never(action)
 
 
-def _found(action: MoveAction | ClickAction) -> str:
-    return "" if action.find is None else f", on {action.find}"
+def _found(action: MoveAction | ClickAction, note: str | None) -> str:
+    return "" if action.find is None else f", on {action.find}{f'. {note}' if note else ''}"
 
 
 def _fail(message: str) -> int:

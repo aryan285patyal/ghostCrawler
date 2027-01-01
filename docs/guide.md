@@ -496,32 +496,88 @@ On a laptop RTX 4060, `qwen3.5:9b` took 12 to 35 seconds to answer about a whole
 | `--prompt` | the question to ask; `{description}` is replaced by what to find, and `{scale}` by what the numbers mean | |
 | `--timeout` | how many seconds to wait; the first answer is slow, while the model loads | 120 |
 | `--allow-remote` | allow a model that is not on this PC, which will be sent the image | off |
+| `--ssh-host` | use the model server on this computer, through SSH; `none` turns a saved one off | `none` |
+| `--fall-back` | use the same model on this PC if the SSH host or its model can't be used; `--no-fall-back` turns a saved one off | off |
 | `--json` | print everything about the answer, for programs | off |
+
+To use other values every time, [save them](#save-your-settings) as `model.name`, `model.address`, `model.answer_scale`, `model.timeout_s`, `model.ssh_host` and `model.fall_back`. They then apply to `find`, `model ask`, `model compare`, `run` and the window. Options still win, and a saved answer scale is only used for the saved model. From Python, give `perform` and `perform_all` `finder=target_finder(load_model_settings())`, as with the other saved settings. `--address` on its own means a server that this PC can reach, so it also turns off a saved `ssh_host`.
 
 llama.cpp works too. Start it with `llama-server`, a vision model and its `mmproj` file, and `-c 8192`, then use `--address http://localhost:8080/v1`.
 
-To use a model on another computer of yours, raise the context length there too. For Ollama on Linux, run `sudo systemctl edit ollama.service`, add these lines, and then run `sudo systemctl restart ollama`:
-
-```ini
-[Service]
-Environment="OLLAMA_CONTEXT_LENGTH=8192"
-```
-
-Then forward its port over SSH, which also encrypts your screenshots on the way. Leave this running, with your own user and computer name:
-
-```powershell
-ssh -N -L 11435:localhost:11434 user@computer
-```
-
-Then, in another terminal:
-
-```powershell
-uv run ghostcrawler model ask "the Search button" --address http://localhost:11435/v1 --model qwen3.5:9b
-```
+To use the graphics card of another computer, see [the next section](#use-a-model-on-another-computer).
 
 Without a tunnel, an address on another computer is refused unless you add `--allow-remote`, because the image is sent there, and over plain `http` anyone on the network could see it.
 
-From Python, use `ask(image, "the Search button", ModelSettings(...))`. It raises `NoPositionError`, which holds the model's reply, when the reply doesn't give exactly one position, and `ModelError` for any other problem.
+From Python, use `ask(image, "the Search button", ModelSettings(...))`, or `load_model_settings()` for the saved ones. It raises `NoPositionError`, which holds the model's reply, when the reply doesn't give exactly one position, and `ModelError` for any other problem.
+
+### Use a model on another computer
+
+A stronger graphics card in another computer of yours can answer instead. This PC still takes the screenshots and moves the mouse. Only the image and the question go there, encrypted by SSH, and GhostCrawler opens and closes the connection itself.
+
+**1. Log in with a key.** `ssh my-pc` has to work from this PC without asking for a password. `my-pc` stands for an alias in your `~/.ssh/config`, or for `user@computer`:
+
+```text
+Host my-pc
+    HostName 192.0.2.10
+    User me
+```
+
+**2. Set up Ollama there.** These steps are for Ubuntu with an NVIDIA card, and need no `sudo`. Run them on that computer. They put Ollama in your home folder:
+
+```bash
+mkdir -p ~/.local/opt/ollama ~/.config/systemd/user
+curl -fL https://ollama.com/download/ollama-linux-amd64.tar.zst | tar --zstd -x -C ~/.local/opt/ollama
+nvidia-smi -L   # shows the UUID of each card
+```
+
+Save this as `~/.config/systemd/user/ollama.service`. `CUDA_VISIBLE_DEVICES` is only needed to choose one of several cards:
+
+```ini
+[Unit]
+Description=Ollama, for this computer only
+
+[Service]
+ExecStart=%h/.local/opt/ollama/bin/ollama serve
+Environment=OLLAMA_HOST=127.0.0.1:11434
+Environment=OLLAMA_CONTEXT_LENGTH=8192
+Environment=LLAMA_ARG_CACHE_RAM=0
+Environment=LLAMA_ARG_CTX_CHECKPOINTS=0
+Environment=CUDA_VISIBLE_DEVICES=GPU-the-UUID-from-above
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+```
+
+Then start it, now and after every restart, and download a model:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now ollama
+loginctl enable-linger   # so that it starts before you log in
+~/.local/opt/ollama/bin/ollama pull qwen3.5:9b
+```
+
+The two `LLAMA_ARG_` lines stop it from keeping up to 8 GB of earlier questions in ordinary memory. GhostCrawler gains nothing from them, and a computer with 16 GB became very slow.
+
+`127.0.0.1` keeps the server closed to your network, so SSH is the only way in. If Ollama was installed there with its own installer instead, set the same `Environment` lines with `sudo systemctl edit ollama.service`.
+
+**3. Save it on this PC:**
+
+```powershell
+uv run ghostcrawler settings set model.ssh_host my-pc
+uv run ghostcrawler settings set model.timeout_s 600
+uv run ghostcrawler find "the Search button"
+```
+
+- **The first answer** waits until the model has loaded, which takes a minute or more from a hard disk. That is why the timeout is longer here. Ollama unloads the model again after 5 minutes unused. To keep it loaded, add `Environment=OLLAMA_KEEP_ALIVE=-1` to the service, but then nothing else can use that part of the card's memory.
+- **`model.address`** is as the other computer sees it. The default is right for Ollama. For `llama-server`, use `http://localhost:8080/v1`.
+- **If it fails,** the message says whether the computer can't be reached, SSH was refused, no model server is running there, or the model isn't there. A connection that drops is made again once.
+- **To use this PC instead when that happens,** run `settings set model.fall_back true`, and have the same model in Ollama here. GhostCrawler says so each time it does this. `model compare` never does it, because it would mix up the results.
+- **Is it on the graphics card?** `ollama ps` on that computer should say `100% GPU`.
+- **Make the tunnel this way** and not by hand with `ssh -L`. GhostCrawler takes a tunnel made by hand for a model on this PC, so `model compare` would unload other models on that computer.
+- **What stays there:** GhostCrawler asks for nothing to be kept. In its usual setting, Ollama's log has the time and length of each question, but not the image or the words.
 
 ### Compare models on your own screenshots
 
@@ -564,7 +620,7 @@ Each model gets the same questions, asked as `find` asks them. The table shows, 
 - `--no-check` leaves out the extra questions. If a model does much better with it, the checks are turning away right answers.
 - For a model that answers in pixels, add `=pixels` to its name, such as `--model some-model=pixels`.
 - If a model can't be loaded, or fails 3 times in a row, the next one gets its turn. Ctrl+C keeps the models that were done.
-- Ollama on this PC unloads its other models before each one, so that they don't slow it down. It loads them again when they are next used.
+- Ollama on this PC unloads its other models before each one, so that they don't slow it down. It loads them again when they are next used. On another computer, reached with `--ssh-host`, nothing is unloaded and the video memory isn't known.
 
 Every answer is saved in `vision-tests/results`, with the settings, so that you can compare runs later. The folder gets a `.gitignore` that keeps everything in it out of git. A folder that has git settings of its own, or files that are already in git, is refused.
 
@@ -593,6 +649,7 @@ uv run pytest -m real_keyboard  # Windows only, types into its own window and in
 uv run pytest -m real_screen    # Windows only, shows test windows and the GUI on each monitor, which they cover for a moment
 uv run --extra browser pytest -m real_apps tests/test_real_chrome.py  # Windows, with Chrome installed
 uv run pytest -m real_model -s  # Windows only, asks qwen3.5:9b in Ollama to find buttons on each monitor, and clicks one in its own window
+uv run pytest -m real_lab       # asks a model on another computer; set GHOSTCRAWLER_TEST_SSH_HOST to its ssh alias first
 uv run mypy
 ```
 

@@ -30,7 +30,7 @@ You say that once. Claude looks at the screen, works out the steps, carries them
 
 ```mermaid
 flowchart LR
-    A["Mouse"]:::done --> B["Keyboard"]:::doing --> C["Vision"]:::doing --> D["Checking"]:::todo --> E["Record and<br/>replay"]:::todo --> F["Claude<br/>connection"]:::todo
+    A["Mouse"]:::done --> B["Keyboard"]:::done --> C["Vision"]:::doing --> D["Checking"]:::todo --> E["Record and<br/>replay"]:::todo --> F["Claude<br/>connection"]:::todo
     G["Window (GUI)"]:::done
     classDef done fill:#18794e,stroke:#18794e,color:#fff
     classDef doing fill:#e0a526,stroke:#e0a526,color:#1b2330
@@ -53,6 +53,7 @@ flowchart LR
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
 | **Find things** | A vision model finds what you describe. It can still be wrong. Find saves images, numbered marks and a record under `%LOCALAPPDATA%\ghostcrawler\sightings`. These can contain private screenshots and window titles. Use `--no-save` to skip this |
+| **Use another computer's graphics card** | The vision model can run on another computer of yours. GhostCrawler reaches it through SSH, and only the image and the question go there |
 | **Compare models** | See which vision model finds the most in screenshots you marked yourself |
 | **Bench** | A test page that checks that Moves, clicks, typing and key presses really did what was asked |
 

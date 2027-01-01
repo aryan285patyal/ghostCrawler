@@ -38,8 +38,9 @@ def read_page(url: str, pid: int, *, listing: bool = False) -> BrowserPage:
             )
             root = page.call("DOM.getDocument", depth=0)["root"]["nodeId"]
             targets = page.controls(root, context)
-            for hidden in page.evaluate(_HIDDEN):
-                targets.append(BrowserTarget(hidden["role"], hidden["name"], (0, 0), "hidden"))
+            if not listing:
+                for hidden in page.evaluate(_HIDDEN):
+                    targets.append(BrowserTarget(hidden["role"], hidden["name"], (0, 0), "hidden"))
         finally:
             socket.close()
     except (websocket.WebSocketException, OSError, ValueError, TypeError, KeyError) as failure:
@@ -91,6 +92,8 @@ class _Page:
         return result["result"]["value"]
 
     def controls(self, root: int, context: int) -> list[BrowserTarget]:
+        if self.listing:
+            return self.listed_controls(context)
         targets: list[BrowserTarget] = []
         # Ask Chrome for the accessible name of each control in isolation. This avoids
         # a whole-tree query and never requests the accessibility data of text inputs.
@@ -100,8 +103,6 @@ class _Page:
             ":is([role~=button],[role~=link]):not(input,textarea,[contenteditable])"
         )
         controls = self.call("DOM.querySelectorAll", nodeId=root, selector=selector)["nodeIds"]
-        if self.listing:
-            targets.extend(self.extra_controls(context))
         for control in controls:
             nodes = self.call(
                 "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
@@ -128,20 +129,23 @@ class _Page:
             ))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
-            details = self.call("DOM.describeNode", nodeId=frame, depth=0)["node"]
-            if "contentDocument" not in details:
-                raise FindError("Cannot inspect a separate Chrome frame safely")
-            child_context = self.world(details["frameId"])
-            document = self.call(
-                "DOM.resolveNode", backendNodeId=details["contentDocument"]["backendNodeId"],
-                executionContextId=child_context,
-            )
-            child = self.call("DOM.requestNode", objectId=document["object"]["objectId"])
-            targets.extend(self.controls(child["nodeId"], child_context))
+            targets.extend(self.frame_controls(frame))
         self.context = context
         return targets
 
-    def extra_controls(self, context: int) -> list[BrowserTarget]:
+    def frame_controls(self, frame: int) -> list[BrowserTarget]:
+        details = self.call("DOM.describeNode", nodeId=frame, depth=0)["node"]
+        if "contentDocument" not in details:
+            raise FindError("Cannot inspect a separate Chrome frame safely")
+        child_context = self.world(details["frameId"])
+        document = self.call(
+            "DOM.resolveNode", backendNodeId=details["contentDocument"]["backendNodeId"],
+            executionContextId=child_context,
+        )
+        child = self.call("DOM.requestNode", objectId=document["object"]["objectId"])
+        return self.controls(child["nodeId"], child_context)
+
+    def listed_controls(self, context: int) -> list[BrowserTarget]:
         """Read form metadata without asking Chrome for any editable value."""
         targets = []
         result = self.call("Runtime.evaluate", expression=_EXTRA, contextId=context)
@@ -150,7 +154,12 @@ class _Page:
         for entry in entries:
             if not entry["name"].isdigit():
                 continue
-            obj = entry["value"]["objectId"]
+            remote = entry["value"]
+            obj = remote["objectId"]
+            if remote["className"] in ("HTMLIFrameElement", "HTMLFrameElement"):
+                frame = self.call("DOM.requestNode", objectId=obj)["nodeId"]
+                targets.extend(self.frame_controls(frame))
+                continue
             result = self.call(
                 "Runtime.callFunctionOn", objectId=obj,
                 functionDeclaration=_FIELD, returnByValue=True,
@@ -161,20 +170,21 @@ class _Page:
             if field["obstruction"] == "hidden":
                 continue
             role, name = field["role"], field["name"]
-            backend_id = None
             if field["useAX"]:
-                # A button or link inside an open shadow root can use Chrome's AX name.
                 control = self.call("DOM.requestNode", objectId=obj)["nodeId"]
                 nodes = self.call(
                     "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
                 )["nodes"]
                 if not nodes or nodes[0].get("ignored"):
                     continue
-                name = nodes[0].get("name", {}).get("value", "")
-                backend_id = nodes[0].get("backendDOMNodeId")
-            elif field["x"] >= 0 and field["y"] >= 0 and not field["obstruction"]:
-                hit = self.call("DOM.getNodeForLocation", x=int(field["x"]), y=int(field["y"]))
-                backend_id = hit["backendNodeId"]
+                node = nodes[0]
+                role = node.get("role", {}).get("value", role)
+                name = node.get("name", {}).get("value", "")
+                backend_id = node.get("backendDOMNodeId")
+            else:
+                # A hit test may land on a child reused by a replacement control.
+                node = self.call("DOM.describeNode", objectId=obj, depth=0)["node"]
+                backend_id = node["backendNodeId"]
             targets.append(BrowserTarget(
                 role, name, (field["x"], field["y"]), field["obstruction"],
                 tuple(field["bounds"]), field["disabled"], field["context"], backend_id,
@@ -186,14 +196,17 @@ class _Page:
 _EXTRA = """(() => {
     const controls = [];
     const fields = 'input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image]),' +
-        'textarea,select,[contenteditable=true],[contenteditable=""],' +
+        'textarea,select,[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],' +
         '[role~=textbox],[role~=checkbox],[role~=radio],[role~=combobox],[role~=switch],' +
-        '[role~=option],[role~=tab],[role~=menuitem],[role~=slider]';
+        '[role~=option],[role~=tab],[role~=menuitem],[role~=slider],' +
+        '[role~=menuitemcheckbox],[role~=menuitemradio],summary,[onclick]';
     const buttons = 'button,a[href],area[href],input[type=button],input[type=submit],' +
         'input[type=reset],input[type=image],[role~=button],[role~=link]';
     function scan(root) {
         for (const el of root.querySelectorAll('*')) {
-            if (el.matches(fields) || (root !== document && el.matches(buttons))) controls.push(el);
+            if (!el.matches('input[type=hidden]') &&
+                (el.matches('iframe,frame') || el.matches(fields) || el.matches(buttons)))
+                controls.push(el);
             if (el.shadowRoot) scan(el.shadowRoot);
         }
     }
@@ -233,7 +246,7 @@ _POSITION = """function () {
     let {left, top, right, bottom} = rect;
     const row = this.closest('tr, [role=row]');
     const context = row ? 'row ' + (row.getAttribute('aria-rowindex') ||
-        (Array.from(row.parentElement.children).indexOf(row) + 1)) : '';
+        (Array.from(row.parentNode.children).indexOf(row) + 1)) : '';
     const disabled = this.matches(':disabled') || this.getAttribute('aria-disabled') === 'true';
     let obstruction = null, node = this, view = this.ownerDocument.defaultView;
     if (!rect.width || !rect.height || !this.checkVisibility({visibilityProperty:true, opacityProperty:true}))
@@ -247,7 +260,7 @@ _POSITION = """function () {
             x = y = -1;
         } else if (!obstruction) {
             let hit = view.document.elementFromPoint(x, y);
-            while (hit && hit.shadowRoot) {
+            while (hit && hit.shadowRoot && !node.contains(hit)) {
                 const inner = hit.shadowRoot.elementFromPoint(x, y);
                 if (!inner || inner === hit) break;
                 hit = inner;
@@ -257,6 +270,8 @@ _POSITION = """function () {
         if (view === view.top) break;
         node = view.frameElement;
         if (!node) throw Error('Frame cannot be placed');
+        if (!node.checkVisibility({visibilityProperty:true, opacityProperty:true}))
+            obstruction = 'hidden';
         const frame = node.getBoundingClientRect();
         const style = node.ownerDocument.defaultView.getComputedStyle(node);
         if (style.transform !== 'none' || style.padding !== '0px' ||
@@ -278,22 +293,30 @@ _FIELD = """function () {
     const type = input ? this.type : '';
     const native = {checkbox:'checkbox', radio:'radio', range:'slider', number:'spinbutton',
                     search:'searchbox', color:'color', file:'file', date:'date', time:'time'};
-    const useAX = this.matches('button,a[href],area[href],input[type=button],input[type=submit],' +
-        'input[type=reset],input[type=image]') ||
-        this.matches(':is([role~=button],[role~=link]):not(input,textarea,[contenteditable])');
-    const role = this.getAttribute('role') || (useAX ?
+    const editable = 'input, textarea, select, [contenteditable]';
+    const references = (this.getAttribute('aria-labelledby') || '').split(/\\s+/)
+        .map(id => this.getRootNode().getElementById(id)).filter(Boolean);
+    const hasEditable = el => el.isContentEditable || el.closest(editable) || el.querySelector(editable);
+    const button = this.matches(
+        'button,a[href],area[href],input[type=button],input[type=submit],input[type=reset],input[type=image]'
+    ) || this.matches(':is([role~=button],[role~=link]):not(input,textarea,select)');
+    const useAX = button && !this.isContentEditable && !this.querySelector(editable) &&
+        !references.some(hasEditable);
+    const role = (this.getAttribute('role') || '').trim().split(/\\s+/)[0] || (button ?
         (this.matches('a,area') ? 'link' : 'button') : this.matches('select') ?
-        (this.multiple ? 'listbox' : 'combobox') : native[type] || 'textbox');
+        (this.multiple ? 'listbox' : 'combobox') : native[type] ||
+        (input || this.isContentEditable || this.matches('textarea') ? 'textbox' : 'button'));
     function labelText(el) {
-        if (!el || el.matches('input, textarea, select, [contenteditable]')) return '';
+        if (el.isContentEditable || el.closest(editable))
+            return '';
         return Array.from(el.childNodes, child => child.nodeType === 3 ? child.textContent :
             child.nodeType === 1 ? labelText(child) : '').join('').trim();
     }
-    const labels = (this.getAttribute('aria-labelledby') || '').split(' ')
-        .map(id => labelText(this.getRootNode().getElementById(id))).join(' ').trim();
+    const labels = references.map(labelText).join(' ').trim();
     const name = labels || this.getAttribute('aria-label') ||
         Array.from(this.labels || [], labelText).join(' ').trim() ||
-        this.getAttribute('title') || this.getAttribute('placeholder') || '';
+        (useAX ? '' : labelText(this)) || this.getAttribute('title') ||
+        this.getAttribute('placeholder') || '';
     const checked = this.getAttribute('aria-checked');
     const selected = this.getAttribute('aria-selected');
     return {...result, role, name, useAX,

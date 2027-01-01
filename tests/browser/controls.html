@@ -22,7 +22,12 @@
 <div id="covered"><button>Covered</button><div id="cover"></div></div>
 <iframe title="Child controls" src="frame.html"></iframe>
 <label>Account <input autocomplete="off"></label>
-<label>Passphrase <input type="password" autocomplete="off"></label>
+<label>Passphrase <input type="password" autocomplete="off"
+  oninput="received()"></label>
+<button id="feedback" aria-label="Waiting"></button>
+<div role="checkbox" aria-checked="true"><span>Accept</span></div>
+<div contenteditable="true" aria-label="Editor"><span id="private">Private editor content</span></div>
+<input aria-labelledby="private" role=" " placeholder="Safe fallback">
 <label>Remember <input type="checkbox" checked></label>
 <label>Region <select><option>North</option><option>South</option></select></label>
 <textarea aria-label="Notes"></textarea>
@@ -31,9 +36,17 @@
 <div id="host"></div>
 <button id="below">Below</button>
 <script>
+  function received() {
+    document.querySelector('#feedback').setAttribute('aria-label', 'Input received');
+    const original = document.querySelector('[role=checkbox]');
+    const replacement = original.cloneNode(false);
+    replacement.append(original.firstChild);
+    original.replaceWith(replacement);
+  }
   // Page scripts must not be able to change the Finder's hit test.
   document.elementFromPoint = () => document.querySelector('button');
   document.querySelector('#host').attachShadow({mode:'open'}).innerHTML =
-    '<button>Shadow action</button><input aria-label="Shadow field">';
+    '<div role="row"><button>Shadow action</button></div><input aria-label="Shadow field">' +
+    '<iframe src="nested.html" title="Nested controls"></iframe>';
 </script>
 </html>

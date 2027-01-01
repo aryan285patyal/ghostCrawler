@@ -67,19 +67,23 @@ def test_chrome_finds_controls_in_a_real_window(
             "Search", "Read more", "Duplicate", "Covered", "Below", "In frame",
             "Account", "Passphrase", "Remember", "Region", "Notes", "Unavailable",
             "Shadow action", "Shadow field", "Frame field",
+            "Waiting", "Accept", "Editor", "Safe fallback", "Nested action",
         }
-        assert len(names) == 16 and not listing.omitted
+        assert len(names) == 21 and not listing.omitted
         by_name = {element.name: element for element in listing.elements}
         assert by_name["Remember"].checked is True
+        assert by_name["Accept"].checked is True
+        assert by_name["Safe fallback"].role == "textbox"
+        assert by_name["Shadow action"].context == "row 1"
         assert by_name["Region"].selected is True
         assert by_name["Unavailable"].state == "disabled"
         assert by_name["Covered"].state == "covered"
         assert by_name["Below"].state == "out of sight"
-        for name in ("Shadow action", "Frame field"):
+        for name in ("Shadow action", "Frame field", "Nested action"):
             item = by_name[name]
             assert item.area and listing.position(item.id) in item.area
         assert main(["browser", "list", "--json"]) == 0
-        assert len(ElementListing.model_validate_json(capsys.readouterr().out).elements) == 16
+        assert len(ElementListing.model_validate_json(capsys.readouterr().out).elements) == 21
         typing_mouse = OwnMouse([pid])
         password = "PrivateTest-741!"
         assert perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
@@ -87,12 +91,19 @@ def test_chrome_finds_controls_in_a_real_window(
         assert perform(TypeAction(text=password, typos=0, words_per_minute=500), typing_mouse).ok
         assert main(["browser", "list", "--json"]) == 0
         output = capsys.readouterr()
+        assert "Input received" in output.out
+        assert "Private editor content" not in output.out + output.err + caplog.text
         assert password not in output.out + output.err + caplog.text
-        assert password not in repr(list_elements())
+        updated = list_elements()
+        assert password not in repr(updated)
+        assert next(item for item in updated.elements if item.name == "Accept").area == by_name["Accept"].area
+        stale_mouse = FakeMouseBackend()
+        stale = perform(ClickAction(find=by_name["Accept"].id), stale_mouse, finder=listing.finder())
+        assert not stale.ok and "changed" in (stale.error or "")
+        assert password not in (stale.error or "") and not stale_mouse.calls
         assert front_window() == hwnd
         assert perform(PressAction(keys="ctrl+r"), typing_mouse).ok
         time.sleep(0.8)
-        stale_mouse = FakeMouseBackend()
         stale = perform(ClickAction(find=by_name["Search"].id), stale_mouse, finder=listing.finder())
         assert not stale.ok and "changed" in (stale.error or "")
         assert password not in (stale.error or "") and not stale_mouse.calls

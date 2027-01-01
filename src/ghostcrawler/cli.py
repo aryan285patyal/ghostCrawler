@@ -105,7 +105,7 @@ def main(
                         if element.selected is not None:
                             flags += f" selected={element.selected}"
                         print(
-                            f"{element.id} {element.role} {element.name!r} "
+                            f"{element.id} {element.role!r} {element.name!r} "
                             f"{element.state}{flags} {element.area or ''} {element.context!r}"
                         )
                     if listing.omitted:

@@ -95,11 +95,17 @@ def test_chrome_finds_controls_in_a_real_window(
         assert "Private custom content" not in initial
         typing_mouse = OwnMouse([pid])
         password = "PrivateTest-741!"
-        click = perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
-                        typing_mouse, finder=listing.finder())
-        assert click.ok, click.error
-        assert front_window() == hwnd
-        assert finder("the Focused button", None)
+        # A fresh Chrome window can consume its first click while taking focus.
+        # Retry only this local text field, using the live ID checks on both attempts.
+        for _ in range(2):
+            click = perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
+                            typing_mouse, finder=listing.finder())
+            assert click.ok, click.error
+            assert front_window() == hwnd
+            if any(item.name == "Focused" for item in list_elements().elements):
+                break
+        else:
+            pytest.fail("The password field did not receive focus")
         assert perform(TypeAction(text=password, typos=0, words_per_minute=500), typing_mouse).ok
         assert main(["browser", "list", "--json"]) == 0
         output = capsys.readouterr()

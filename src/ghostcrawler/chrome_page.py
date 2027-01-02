@@ -122,11 +122,7 @@ class _Page:
             if "exceptionDetails" in result:
                 raise FindError("The page changed while reading a control")
             location = result["result"]["value"]
-            targets.append(BrowserTarget(
-                role, name, (location["x"], location["y"]), location["obstruction"],
-                tuple(location["bounds"]), location["disabled"], location["context"],
-                node.get("backendDOMNodeId"),
-            ))
+            targets.append(_target(role, name, location, node.get("backendDOMNodeId")))
         frames = self.call("DOM.querySelectorAll", nodeId=root, selector="iframe,frame")["nodeIds"]
         for frame in frames:
             targets.extend(self.frame_controls(frame))
@@ -175,33 +171,42 @@ class _Page:
                 nodes = self.call(
                     "Accessibility.getPartialAXTree", nodeId=control, fetchRelatives=False
                 )["nodes"]
-                if not nodes or nodes[0].get("ignored"):
+                if nodes and not nodes[0].get("ignored"):
+                    node = nodes[0]
+                    role = node.get("role", {}).get("value", role)
+                    name = node.get("name", {}).get("value", "")
+                    targets.append(_target(role, name, field, node.get("backendDOMNodeId")))
                     continue
-                node = nodes[0]
-                role = node.get("role", {}).get("value", role)
-                name = node.get("name", {}).get("value", "")
-                backend_id = node.get("backendDOMNodeId")
-            else:
-                # A hit test may land on a child reused by a replacement control.
-                node = self.call("DOM.describeNode", objectId=obj, depth=0)["node"]
-                backend_id = node["backendNodeId"]
-            targets.append(BrowserTarget(
-                role, name, (field["x"], field["y"]), field["obstruction"],
-                tuple(field["bounds"]), field["disabled"], field["context"], backend_id,
-                field["checked"], field["selected"],
-            ))
+            # A hit test may land on a child reused by a replacement control.
+            node = self.call("DOM.describeNode", objectId=obj, depth=0)["node"]
+            targets.append(_target(role, name, field, node["backendNodeId"]))
         return targets
+
+
+def _target(role: str, name: str, data: dict[str, Any], backend_id: int | None) -> BrowserTarget:
+    return BrowserTarget(
+        role, name, (data["x"], data["y"]), data["obstruction"],
+        tuple(data["bounds"]), data["disabled"], data["context"], backend_id,
+        data.get("checked"), data.get("selected"), data.get("destination", ""),
+    )
+
+
+_BUTTONS = (
+    "button,a[href],area[href],input[type=button],input[type=submit],"
+    "input[type=reset],input[type=image],[role~=button],[role~=link]"
+)
+_EDITABLE = "input,textarea,select,[contenteditable],[role~=textbox],[role~=searchbox],[role~=spinbutton]"
 
 
 _EXTRA = """(() => {
     const controls = [];
     const fields = 'input:not([type=hidden],[type=button],[type=submit],[type=reset],[type=image]),' +
         'textarea,select,[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],' +
-        '[role~=textbox],[role~=checkbox],[role~=radio],[role~=combobox],[role~=switch],' +
+        '[role~=textbox],[role~=searchbox],[role~=spinbutton],[role~=checkbox],' +
+        '[role~=radio],[role~=combobox],[role~=switch],' +
         '[role~=option],[role~=tab],[role~=menuitem],[role~=slider],' +
         '[role~=menuitemcheckbox],[role~=menuitemradio],summary,[onclick]';
-    const buttons = 'button,a[href],area[href],input[type=button],input[type=submit],' +
-        'input[type=reset],input[type=image],[role~=button],[role~=link]';
+    const buttons = '""" + _BUTTONS + """';
     function scan(root) {
         for (const el of root.querySelectorAll('*')) {
             if (!el.matches('input[type=hidden]') &&
@@ -240,7 +245,7 @@ _HIDDEN = r"""(() => {
 })()"""
 
 
-_POSITION = """function () {
+_POSITION = """function (clip = false) {
     const rect = this.getBoundingClientRect();
     let x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     let {left, top, right, bottom} = rect;
@@ -254,6 +259,27 @@ _POSITION = """function () {
     while (view) {
         left = Math.max(0, left); top = Math.max(0, top);
         right = Math.min(view.innerWidth, right); bottom = Math.min(view.innerHeight, bottom);
+        if (clip) {
+            for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+                const style = view.getComputedStyle(parent);
+                if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+                const box = parent.getBoundingClientRect();
+                if (style.overflowX !== 'visible') {
+                    const edge = box.left + parent.clientLeft;
+                    left = Math.max(left, edge); right = Math.min(right, edge + parent.clientWidth);
+                }
+                if (style.overflowY !== 'visible') {
+                    const edge = box.top + parent.clientTop;
+                    top = Math.max(top, edge); bottom = Math.min(bottom, edge + parent.clientHeight);
+                }
+            }
+            // A point already checked in a child frame must keep that exact offset.
+            if (node === this) {
+                x = (left + right) / 2; y = (top + bottom) / 2;
+            } else if (x < left || x >= right || y < top || y >= bottom) {
+                x = y = -1;
+            }
+        }
         if (left >= right || top >= bottom)
             return {x:-1,y:-1,obstruction,disabled,context,bounds:[0,0,0,0]};
         if (x < 0 || y < 0 || x >= view.innerWidth || y >= view.innerHeight) {
@@ -288,38 +314,39 @@ _POSITION = """function () {
 
 
 _FIELD = """function () {
-    const result = (""" + _POSITION + """).call(this);
+    const result = (""" + _POSITION + """).call(this, true);
     const input = this.matches('input');
     const type = input ? this.type : '';
     const native = {checkbox:'checkbox', radio:'radio', range:'slider', number:'spinbutton',
                     search:'searchbox', color:'color', file:'file', date:'date', time:'time'};
-    const editable = 'input, textarea, select, [contenteditable]';
+    const editable = '""" + _EDITABLE + """';
     const references = (this.getAttribute('aria-labelledby') || '').split(/\\s+/)
         .map(id => this.getRootNode().getElementById(id)).filter(Boolean);
     const hasEditable = el => el.isContentEditable || el.closest(editable) || el.querySelector(editable);
-    const button = this.matches(
-        'button,a[href],area[href],input[type=button],input[type=submit],input[type=reset],input[type=image]'
-    ) || this.matches(':is([role~=button],[role~=link]):not(input,textarea,select)');
+    const button = this.matches('""" + _BUTTONS + """') &&
+        (!this.matches('input,textarea,select') || ['button','submit','reset','image'].includes(type));
     const useAX = button && !this.isContentEditable && !this.querySelector(editable) &&
         !references.some(hasEditable);
     const role = (this.getAttribute('role') || '').trim().split(/\\s+/)[0] || (button ?
         (this.matches('a,area') ? 'link' : 'button') : this.matches('select') ?
-        (this.multiple ? 'listbox' : 'combobox') : native[type] ||
+        (this.multiple || this.size > 1 ? 'listbox' : 'combobox') : native[type] ||
         (input || this.isContentEditable || this.matches('textarea') ? 'textbox' : 'button'));
     function labelText(el) {
         if (el.isContentEditable || el.closest(editable))
             return '';
+        if (el.matches('img')) return el.alt;
         return Array.from(el.childNodes, child => child.nodeType === 3 ? child.textContent :
-            child.nodeType === 1 ? labelText(child) : '').join('').trim();
+            child.nodeType === 1 ? labelText(child) : '').join('');
     }
     const labels = references.map(labelText).join(' ').trim();
     const name = labels || this.getAttribute('aria-label') ||
         Array.from(this.labels || [], labelText).join(' ').trim() ||
-        (useAX ? '' : labelText(this)) || this.getAttribute('title') ||
+        labelText(this).trim() || this.getAttribute('title') ||
         this.getAttribute('placeholder') || '';
     const checked = this.getAttribute('aria-checked');
     const selected = this.getAttribute('aria-selected');
-    return {...result, role, name, useAX,
+    const destination = this.matches('a[href],area[href]') ? this.href : '';
+    return {...result, role, name, useAX, destination,
         checked: checked === 'mixed' || this.indeterminate ? 'mixed' :
             checked != null ? checked === 'true' : ['checkbox','radio'].includes(type) ? this.checked : null,
         selected: selected != null ? selected === 'true' :

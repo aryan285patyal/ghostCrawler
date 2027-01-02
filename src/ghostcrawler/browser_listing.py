@@ -8,11 +8,13 @@ from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr
 
-from ghostcrawler.browser_finder import BrowserPage, BrowserTarget, CoveredByWindow
+from ghostcrawler.browser_finder import (
+    BrowserPage, BrowserTarget, ControlIdentity, CoveredByWindow, on_monitor,
+)
 from ghostcrawler.find import FindError
 from ghostcrawler.geometry import Area, Point
 from ghostcrawler.looking import Finder, RecheckingFinder
-from ghostcrawler.screen import Screen, area_of, real_screen
+from ghostcrawler.screen import Screen
 
 
 class Element(BaseModel):
@@ -38,7 +40,7 @@ class ElementListing(BaseModel):
     omitted: int = Field(ge=0)
     # A JSON copy is for inspection only. It cannot supply the original node identities.
     _document: str = PrivateAttr(default="")
-    _nodes: dict[str, tuple[int, str, str]] = PrivateAttr(default_factory=dict)
+    _nodes: dict[str, ControlIdentity] = PrivateAttr(default_factory=dict)
 
     def position(self, identifier: str) -> Point:
         """Re-read Chrome and refuse an ID whose document or control has changed."""
@@ -50,17 +52,14 @@ class ElementListing(BaseModel):
         page = read_browser_page()
         if page.document_id == self._document:
             for target in page.targets:
-                if (target.backend_id, target.role, target.name) == identity:
+                if target.identity == identity:
                     return page.position(target)
         raise FindError("The page or control changed. List the page again")
 
     def finder(self, screen: Screen | None = None) -> Finder:
         """Resolve listing IDs through the usual Stop and pre-click checks."""
         def look(identifier: str, monitor: int | None) -> Point:
-            point = self.position(identifier)
-            if point not in area_of(1 if monitor is None else monitor, screen or real_screen()):
-                raise FindError("The control is outside the chosen monitor")
-            return point
+            return on_monitor(self.position(identifier), monitor, screen)
 
         return RecheckingFinder(look)
 
@@ -93,11 +92,10 @@ def list_elements(*, limit: int = 100) -> ElementListing:
         elements=tuple(elements), omitted=len(targets) - len(elements),
     )
     listing._document = page.document_id
-    listing._nodes = {
-        element.id: (target.backend_id, target.role, target.name)
-        for element, target in zip(elements, targets)
-        if target.backend_id is not None
-    }
+    for element, target in zip(elements, targets):
+        identity = target.identity
+        if identity is not None:
+            listing._nodes[element.id] = identity
     return listing
 
 

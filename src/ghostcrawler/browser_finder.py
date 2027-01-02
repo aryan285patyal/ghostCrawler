@@ -1,7 +1,7 @@
 """Match browser controls and translate their page positions into desktop pixels."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ceil, floor, isfinite
 from typing import Literal
 
@@ -13,6 +13,15 @@ from ghostcrawler.screen import Screen, area_of, real_screen
 
 class CoveredByWindow(FindError):
     """A different desktop window covers this control."""
+
+
+@dataclass(frozen=True)
+class ControlIdentity:
+    backend_id: int
+    role: str
+    name: str
+    context: str
+    destination: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -66,6 +75,13 @@ class BrowserTarget:
     backend_id: int | None = None
     checked: bool | Literal["mixed"] | None = None
     selected: bool | None = None
+    destination: str = field(default="", repr=False)
+
+    @property
+    def identity(self) -> ControlIdentity | None:
+        if self.backend_id is None:
+            return None
+        return ControlIdentity(self.backend_id, self.role, self.name, self.context, self.destination)
 
 
 @dataclass(frozen=True)
@@ -88,6 +104,12 @@ class BrowserPage:
         return point
 
 
+def on_monitor(point: Point, monitor: int | None, screen: Screen | None) -> Point:
+    if point not in area_of(1 if monitor is None else monitor, screen or real_screen()):
+        raise FindError("The control is outside the chosen monitor")
+    return point
+
+
 def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None = None) -> Finder:
     """Read the page afresh on each lookup. Only an unambiguous visible control can be used."""
     def look(description: str, monitor: int | None) -> Point:
@@ -95,7 +117,6 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
         name, _, role = wanted.rpartition(" ")
         if not name or role not in ("button", "link"):
             raise FindError('Name a button or link, such as "the Search button"')
-        monitor_area = area_of(1 if monitor is None else monitor, screen or real_screen())
         page = read_page()
         # "the" can be part of the accessible name. Refuse if both readings match.
         names = {name, name.removeprefix("the ")}
@@ -109,9 +130,6 @@ def browser_finder(read_page: Callable[[], BrowserPage], screen: Screen | None =
             reason = "Several matches" if matches else "No match"
             raise FindError(f"{reason} for {description}. Candidates: {choices}")
         target = matches[0]
-        point = page.position(target)
-        if point not in monitor_area:
-            raise FindError("The control is outside the chosen monitor")
-        return point
+        return on_monitor(page.position(target), monitor, screen)
 
     return RecheckingFinder(look)

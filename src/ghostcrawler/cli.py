@@ -97,7 +97,7 @@ def main(
                 if args.json:
                     print(listing.model_dump_json(ensure_ascii=True))
                 else:
-                    print(f"{listing.title!r} ({listing.address!r})")
+                    print(f"{listing.taken_at.isoformat()} {listing.title!r} ({listing.address!r})")
                     for element in listing.elements:
                         flags = ""
                         if element.checked is not None:

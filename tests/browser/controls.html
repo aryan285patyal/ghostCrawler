@@ -23,7 +23,8 @@
 <iframe title="Child controls" src="frame.html"></iframe>
 <label>Account <input autocomplete="off"></label>
 <label>Passphrase <input type="password" autocomplete="off"
-  oninput="received()"></label>
+  onfocus="document.querySelector('#feedback').setAttribute('aria-label','Focused')"
+  oninput="received(this)"></label>
 <button id="feedback" aria-label="Waiting"></button>
 <div role="checkbox" aria-checked="true"><span>Accept</span></div>
 <div contenteditable="true" aria-label="Editor"><span id="private">Private editor content</span></div>
@@ -34,10 +35,22 @@
 <input type="hidden" name="ignored">
 <button disabled>Unavailable</button>
 <div id="host"></div>
+<label>First <b>name</b><input></label>
+<label for="icon"><img alt="Icon label"></label><input id="icon">
+<div role="searchbox" tabindex="0" aria-label="Custom search" style="height:24px"></div>
+<div role="textbox" tabindex="0" id="custom">Private custom content</div>
+<select size="2" aria-label="List"><option>One</option><option>Two</option></select>
+<button aria-hidden="true">Visible action</button>
+<div style="overflow:hidden; width:100px; position:absolute; top:100px; right:20px">
+  <button style="margin-left:150px">Clipped</button>
+  <button style="margin-left:80px">Partial action</button>
+</div>
 <button id="below">Below</button>
 <script>
-  function received() {
+  function received(input) {
     document.querySelector('#feedback').setAttribute('aria-label', 'Input received');
+    document.querySelector('a').href = '#elsewhere';
+    document.querySelector('#custom').textContent = input.value;
     const original = document.querySelector('[role=checkbox]');
     const replacement = original.cloneNode(false);
     replacement.append(original.firstChild);

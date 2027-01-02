@@ -68,9 +68,16 @@ def test_chrome_finds_controls_in_a_real_window(
             "Account", "Passphrase", "Remember", "Region", "Notes", "Unavailable",
             "Shadow action", "Shadow field", "Frame field",
             "Waiting", "Accept", "Editor", "Safe fallback", "Nested action",
+            "First name", "Icon label", "Custom search", "", "List", "Visible action",
+            "Clipped", "Partial action",
         }
-        assert len(names) == 21 and not listing.omitted
+        assert len(names) == 29 and not listing.omitted
         by_name = {element.name: element for element in listing.elements}
+        assert by_name[""].role == "textbox"
+        assert by_name["List"].role == "listbox"
+        assert by_name["Clipped"].state == "out of sight" and not by_name["Clipped"].area
+        partial_action = by_name["Partial action"]
+        assert partial_action.area and listing.position(partial_action.id) in partial_action.area
         assert by_name["Remember"].checked is True
         assert by_name["Accept"].checked is True
         assert by_name["Safe fallback"].role == "textbox"
@@ -83,11 +90,16 @@ def test_chrome_finds_controls_in_a_real_window(
             item = by_name[name]
             assert item.area and listing.position(item.id) in item.area
         assert main(["browser", "list", "--json"]) == 0
-        assert len(ElementListing.model_validate_json(capsys.readouterr().out).elements) == 21
+        initial = capsys.readouterr().out
+        assert len(ElementListing.model_validate_json(initial).elements) == 29
+        assert "Private custom content" not in initial
         typing_mouse = OwnMouse([pid])
         password = "PrivateTest-741!"
-        assert perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
-                       typing_mouse, finder=listing.finder()).ok
+        click = perform(ClickAction(find=by_name["Passphrase"].id, duration_s=0.2),
+                        typing_mouse, finder=listing.finder())
+        assert click.ok, click.error
+        assert front_window() == hwnd
+        assert finder("the Focused button", None)
         assert perform(TypeAction(text=password, typos=0, words_per_minute=500), typing_mouse).ok
         assert main(["browser", "list", "--json"]) == 0
         output = capsys.readouterr()
@@ -98,9 +110,10 @@ def test_chrome_finds_controls_in_a_real_window(
         assert password not in repr(updated)
         assert next(item for item in updated.elements if item.name == "Accept").area == by_name["Accept"].area
         stale_mouse = FakeMouseBackend()
-        stale = perform(ClickAction(find=by_name["Accept"].id), stale_mouse, finder=listing.finder())
-        assert not stale.ok and "changed" in (stale.error or "")
-        assert password not in (stale.error or "") and not stale_mouse.calls
+        for name in ("Accept", "Read more"):
+            stale = perform(ClickAction(find=by_name[name].id), stale_mouse, finder=listing.finder())
+            assert not stale.ok and "changed" in (stale.error or "")
+            assert password not in (stale.error or "") and not stale_mouse.calls
         assert front_window() == hwnd
         assert perform(PressAction(keys="ctrl+r"), typing_mouse).ok
         time.sleep(0.8)

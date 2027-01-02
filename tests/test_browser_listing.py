@@ -42,23 +42,31 @@ def test_a_listing_distinguishes_duplicates_and_reports_omissions(
     assert saved.elements[0].id != first.id
 
 
-@pytest.mark.parametrize("document, node", [("reloaded", 12), ("original", 13)])
+@pytest.mark.parametrize("document, node, destination, context", [
+    ("reloaded", 12, "/one", "row 1"),
+    ("original", 13, "/one", "row 1"),
+    ("original", 12, "/two", "row 1"),
+    ("original", 12, "/one", "row 2"),
+])
 def test_stale_ids_never_click_a_replacement(
-    monkeypatch: pytest.MonkeyPatch, document: str, node: int
+    monkeypatch: pytest.MonkeyPatch, document: str, node: int, destination: str, context: str
 ) -> None:
     view = Viewport(Point(0, 0), 800, 600, 1)
-    def page(doc: str, backend_id: int) -> BrowserPage:
-        target = BrowserTarget("button", "Save", (30, 40), bounds=(20, 30, 40, 50),
-                               backend_id=backend_id)
+
+    def page(doc: str, backend_id: int, href: str, row: str) -> BrowserPage:
+        target = BrowserTarget("link", "Details", (30, 40), bounds=(20, 30, 40, 50),
+                               backend_id=backend_id, destination=href, context=row)
         return BrowserPage(view, (target,), document_id=doc)
 
-    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: page("original", 12))
+    original = page("original", 12, "/one", "row 1")
+    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: original)
     listing = list_elements()
     identifier = listing.elements[0].id
     assert listing.position(identifier) == Point(30, 40)
     with pytest.raises(FindError, match="listing"):
         list_elements().position(identifier)
-    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: page(document, node))
+    changed = page(document, node, destination, context)
+    monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: changed)
     mouse = FakeMouseBackend()
     screen = FakeScreen(Image.new("RGB", (800, 600)))
     result = perform(ClickAction(find=identifier), mouse, finder=listing.finder(screen))
@@ -80,6 +88,7 @@ def test_plain_output_reports_the_limit_and_never_shows_credentials(
     monkeypatch.setattr("ghostcrawler.chrome.read_browser_page", lambda: page)
     assert main(["browser", "list", "--limit", "1"]) == 0
     output = capsys.readouterr().out
+    assert list_elements().taken_at.date().isoformat() in output
     assert "disabled" in output and "1 more elements omitted" in output
     assert "secret" not in output
     assert "\x1b" not in output and "Example\n" not in output

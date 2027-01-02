@@ -53,7 +53,7 @@ flowchart LR
 | **Window** | Build, run and save lists of Actions without the command line |
 | **Screenshot** | Any monitor, at full resolution |
 | **Find things** | A vision model finds what you describe. It can still be wrong. Find saves images, numbered marks and a record under `%LOCALAPPDATA%\ghostcrawler\sightings`. These can contain private screenshots and window titles. Use `--no-save` to skip this |
-| **Chrome buttons and links** | Finds one by its name, without AI, in a separate Chrome, and can click it from an Action file. Keep one tab, with that window in front. It does not scroll. While it is open, other programs on the PC can control it. [How to use it](docs/guide.md#find-a-button-or-link-in-chrome) |
+| **Chrome buttons, links and fields** | In a separate Chrome, without AI: finds a button or link by its name, and can click it from an Action file. Also lists buttons, links and form fields, leaving out what is typed in them; from Python, one can be clicked by its ID. Keep one tab, with that window in front. It does not scroll, and can't read some pages with embedded frames. While it is open, other programs on the PC can control it. [How to use it](docs/guide.md#find-a-button-or-link-in-chrome) |
 | **Use another computer's graphics card** | The vision model can run on another computer of yours. GhostCrawler reaches it through SSH, and only the image and the question go there |
 | **Compare models** | See which vision model finds the most in screenshots you marked yourself |
 | **Bench** | A test page that checks that Moves, clicks, typing and key presses really did what was asked |

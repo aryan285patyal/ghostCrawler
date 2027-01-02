@@ -90,6 +90,26 @@ def main(
         try:
             if args.command == "open":
                 open_chrome(args.address)
+            elif args.command == "list":
+                from ghostcrawler.browser_listing import list_elements
+
+                listing = list_elements(limit=args.limit)
+                if args.json:
+                    print(listing.model_dump_json(ensure_ascii=True))
+                else:
+                    print(f"{listing.taken_at.isoformat()} {listing.title!r} ({listing.address!r})")
+                    for element in listing.elements:
+                        flags = ""
+                        if element.checked is not None:
+                            flags += f" checked={element.checked}"
+                        if element.selected is not None:
+                            flags += f" selected={element.selected}"
+                        print(
+                            f"{element.id} {element.role!r} {element.name!r} "
+                            f"{element.state}{flags} {element.area or ''} {element.context!r}"
+                        )
+                    if listing.omitted:
+                        print(f"{listing.omitted} more elements omitted")
             else:
                 print(chrome_finder(screen)(args.description, args.monitor))
         except (FindError, ScreenError, OSError) as failure:
@@ -527,6 +547,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = browser.add_subparsers(dest="command", required=True)
     opening = commands.add_parser("open", help="start Chrome with a local debugging port")
     opening.add_argument("address")
+    listing = commands.add_parser("list", help="list the controls in GhostCrawler's Chrome")
+    listing.add_argument("--json", action="store_true", help="print one JSON listing")
+    listing.add_argument("--limit", type=int, default=100, help="maximum number of controls (1–500)")
     finding = commands.add_parser("find", help="print the desktop position of a button or link")
     finding.add_argument("description")
     finding.add_argument("--monitor", type=int)

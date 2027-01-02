@@ -457,6 +457,37 @@ control, or a point beyond the viewport stops the Action. GhostCrawler does not 
 or fall back to a model. A frame that Chrome cannot expose to the page reader also
 stops the lookup. Esc still stops a run. Clicks and typing use the real mouse and keyboard.
 
+### List Chrome controls
+
+With the dedicated Chrome window in front, run:
+
+```powershell
+uv run ghostcrawler browser list
+uv run ghostcrawler browser list --json --limit 50
+```
+
+The listing includes the page title, address without credentials, query or fragment,
+and the time of the reading. Each control has an ID, role, accessible name, context,
+state and its visible bounds in physical desktop pixels. Hidden controls are skipped.
+Off-screen controls have no area. The list includes frames and open shadow roots
+that Chrome can inspect. Checkboxes and selections include their state. Text entered
+in form fields is excluded. The default limit is 100, with a maximum of 500.
+The output reports the number of controls omitted by the limit.
+
+Use the live Python listing to resolve an ID. The JSON output is for inspection.
+
+```python
+from ghostcrawler import ClickAction, list_elements, perform
+
+listing = list_elements()
+button = next(item for item in listing.elements if item.name == "Search" and item.role == "button")
+result = perform(ClickAction(find=button.id), finder=listing.finder())
+```
+
+IDs belong to one listing. `listing.position(id)` reads the page again and refuses
+an ID if the document or control changed. The Finder also checks the position at
+arrival, before the click. List the page again after navigation or a reload.
+
 ### Ask a model where something is
 
 An AI model that can see images finds things from a plain-English description. It runs on your own PC, so your screenshots stay there. Ollama also offers models that run on its own servers, with names ending in `cloud`; those are refused unless you add `--allow-remote`. With [Ollama](https://ollama.com/download) installed:

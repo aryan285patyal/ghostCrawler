@@ -105,22 +105,23 @@ def _endpoint() -> int:
         raise FindError(_UNAVAILABLE) from failure
 
 
+def read_browser_page(*, listing: bool = True) -> BrowserPage:
+    port = _endpoint()
+    from ghostcrawler.chrome_page import read_page
+
+    try:
+        pid = int((profile() / "ghostcrawler.pid").read_text("ascii"))
+        pages = [tab for tab in _json(port, "/json/list") if tab["type"] == "page"]
+        if len(pages) != 1:
+            raise FindError("Keep exactly one tab open in GhostCrawler's Chrome")
+        url = pages[0]["webSocketDebuggerUrl"]
+        if url != f"ws://127.0.0.1:{port}/devtools/page/{pages[0]['id']}":
+            raise FindError(_UNAVAILABLE)
+        return read_page(url, pid, listing=listing)
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as failure:
+        raise FindError(_UNAVAILABLE) from failure
+
+
 def chrome_finder(screen: Screen | None = None) -> Finder:
     """Use a fresh read for every lookup, without changing the user's page."""
-    def read() -> BrowserPage:
-        port = _endpoint()
-        from ghostcrawler.chrome_page import read_page
-
-        try:
-            pid = int((profile() / "ghostcrawler.pid").read_text("ascii"))
-            pages = [tab for tab in _json(port, "/json/list") if tab["type"] == "page"]
-            if len(pages) != 1:
-                raise FindError("Keep exactly one tab open in GhostCrawler's Chrome")
-            url = pages[0]["webSocketDebuggerUrl"]
-            if url != f"ws://127.0.0.1:{port}/devtools/page/{pages[0]['id']}":
-                raise FindError(_UNAVAILABLE)
-            return read_page(url, pid)
-        except (OSError, HTTPException, ValueError, KeyError, TypeError) as failure:
-            raise FindError(_UNAVAILABLE) from failure
-
-    return browser_finder(read, screen)
+    return browser_finder(lambda: read_browser_page(listing=False), screen)

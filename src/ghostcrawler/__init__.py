@@ -14,6 +14,7 @@ from ghostcrawler.actions import (
 from ghostcrawler.app_names import list_apps
 from ghostcrawler.apps import App, AppsBackend, AppWindow, AtPoint, FakeAppsBackend, FakeWindow, Profile
 from ghostcrawler.backend import FakeMouseBackend, MouseBackend, press, release
+from ghostcrawler.browser_listing import list_elements
 from ghostcrawler.compare import ModelReport, compare
 from ghostcrawler.find import FindError, FindResult, FindSettings, NotFound, Sighting, find
 from ghostcrawler.geometry import Area, Point
@@ -96,6 +97,7 @@ __all__ = [
     "compare",
     "find",
     "list_apps",
+    "list_elements",
     "load_apps_settings",
     "load_keyboard_settings",
     "load_model_settings",
